@@ -103,9 +103,22 @@ function drawTrend() {
         ? `; the yield itself reads as ${TREND_WORD[raw.label].toLowerCase()}` : "") +
       ". " + bondBadgeClause() + " "
     : "";
+  const fundFacts = state.data.facts || null;
+  const factBits = [];
+  if (fundFacts && Number.isFinite(fundFacts.fee)) factBits.push("yearly fee " + fundFacts.fee + "%");
+  if (fundFacts && Number.isFinite(fundFacts.minAdd)) factBits.push("add from " + fundFacts.minAdd);
+  if (fundFacts && Number.isFinite(fundFacts.redeemDays)) {
+    factBits.push("pays in " + fundFacts.redeemDays + " dealing day" + (fundFacts.redeemDays === 1 ? "" : "s"));
+  }
+  const lagBit = Number.isFinite(state.data.navLagDays) && state.data.navLagDays >= 1
+    ? " The last NAV is " + state.data.navDate + ", "
+      + state.data.navLagDays + " banking day" + (state.data.navLagDays === 1 ? "" : "s") + " behind. "
+    : (state.data.navDate ? " Last NAV " + state.data.navDate + ". " : "");
   const fundNote = state.data.fundSeries
     ? "This line plots the fund's daily unit value, set once a business day; "
       + "there is no volume and no price during the day. "
+      + lagBit
+      + (factBits.length ? factBits.join(", ") + ". " : "")
     : "";
   const plain = plainReading(t) || "";
   el.trendNote.textContent = yieldNote + fundNote +
@@ -158,7 +171,70 @@ function niceTicks(min, max, count) {
   return out;
 }
 
+/* A live quote only moves the newest close. Rebuilding the plot throws away
+   the grid, the volume bars, the hover listeners and the measure line every
+   half minute. This updates the line, the wash and the end mark in place
+   when the price still fits the scale already on screen. Opt-in: dividend
+   marks and alarm lines call drawChart({keep:true}) and must still rebuild. */
+function tryPatchLiveChart() {
+  const measuring = document.getElementById("chartMeasure");
+  if (measuring && !measuring.hidden) return false;
+  const svg = el.plot && el.plot.querySelector("svg");
+  const stamp = svg && svg._apdLive;
+  if (!stamp || !stamp.coords || stamp.n < 1) return false;
+  const d = shownData();
+  const pts = d && d.points;
+  if (!pts || pts.length !== stamp.n) return false;
+  if (String(d.symbol || "") !== stamp.symbol) return false;
+  if (String(d.currency || "") !== stamp.currency) return false;
+  const first = pts[0];
+  const last = pts[pts.length - 1];
+  if (!first || !last || !Number.isFinite(last.c)) return false;
+  if (first.t !== stamp.firstT || last.t !== stamp.lastT) return false;
+  if (last.c < stamp.lo || last.c > stamp.hi) return false;
+  const line = svg.querySelector(".series-line");
+  const area = svg.querySelector(".series-area");
+  if (!line || !area) return false;
+  const y = stamp.yOf(last.c);
+  const end = stamp.coords[stamp.n - 1];
+  end.y = y;
+  end.point = last;
+  const linePath = stamp.coords.map((p, i) =>
+    `${i ? "L" : "M"}${p.x.toFixed(2)} ${p.y.toFixed(2)}`).join(" ");
+  line.setAttribute("d", linePath);
+  const x0 = stamp.coords[0].x.toFixed(2);
+  const x1 = end.x.toFixed(2);
+  const base = stamp.baseY.toFixed(2);
+  area.setAttribute("d", `${linePath} L ${x1} ${base} L ${x0} ${base} Z`);
+  const dot = svg.querySelector(".end-dot");
+  if (dot) dot.setAttribute("cy", y.toFixed(2));
+  const ring = svg.querySelector(".onset-dot");
+  if (ring && Math.abs(Number(ring.getAttribute("cx")) - end.x) < 0.2) {
+    ring.setAttribute("cy", y.toFixed(2));
+  }
+  const endLabel = svg.querySelector(".end-label");
+  if (endLabel) {
+    endLabel.setAttribute("y", y.toFixed(2));
+    endLabel.textContent = formatPrice(last.c, d);
+  }
+  if (state.activeIndex === stamp.n - 1) {
+    const hover = svg.querySelector(".hover-dot");
+    if (hover && hover.getAttribute("visibility") !== "hidden") {
+      hover.setAttribute("cy", y.toFixed(2));
+    }
+    const tip = el.plot.querySelector(".tooltip");
+    const value = tip && tip.querySelector(".tt-value");
+    if (value && !tip.hidden) {
+      value.textContent = formatPrice(last.c, d);
+      const box = svg.getBoundingClientRect();
+      if (box.height) tip.style.top = (y * (box.height / PLOT_H)) + "px";
+    }
+  }
+  return true;
+}
+
 function drawChart(opts = {}) {
+  if (opts.patch && tryPatchLiveChart()) return;
   const d = shownData();   // the peso copy when that view is on (static/peso.js)
   const pts = d.points;
   const n = pts.length;
@@ -237,6 +313,19 @@ function drawChart(opts = {}) {
 
   // --- geometry ---
   const coords = pts.map((p, i) => ({ x: xOf(i), y: yOf(p.c), point: p }));
+  if (n >= 1) {
+    svg._apdLive = {
+      symbol: String(d.symbol || ""),
+      currency: String(d.currency || ""),
+      n,
+      lo, hi,
+      firstT: pts[0].t,
+      lastT: pts[n - 1].t,
+      coords,
+      yOf,
+      baseY: M.top + IH,
+    };
+  }
   const linePath = coords.map((c, i) => `${i ? "L" : "M"}${c.x.toFixed(2)} ${c.y.toFixed(2)}`).join(" ");
 
   // --- volume strip (bottom 18% of plot, behind the price curve) ---
@@ -468,6 +557,50 @@ function drawChart(opts = {}) {
   capture.addEventListener("pointerleave", clear);
   svg.addEventListener("blur", clear);
 
+  // Two clicks measure the past move between those bars. The line is a
+  // picture of bars already drawn. It does not name a target.
+  let measureStart = null;
+  const measureLine = svgEl("line", {
+    class: "measure-line", x1: 0, x2: 0, y1: 0, y2: 0, visibility: "hidden",
+  });
+  svg.append(measureLine);
+  const measureNote = document.getElementById("chartMeasure");
+  const clearMeasure = () => {
+    measureStart = null;
+    measureLine.setAttribute("visibility", "hidden");
+    if (measureNote) { measureNote.hidden = true; measureNote.textContent = ""; }
+  };
+  capture.addEventListener("click", (ev) => {
+    const i = indexFromEvent(ev);
+    if (measureStart === null) {
+      measureStart = i;
+      if (measureNote) {
+        measureNote.hidden = false;
+        measureNote.textContent = "Click a second bar to measure the move.";
+      }
+      return;
+    }
+    if (measureStart === i) { clearMeasure(); return; }
+    const from = coords[Math.min(measureStart, i)];
+    const to = coords[Math.max(measureStart, i)];
+    const move = typeof measureMove === "function"
+      ? measureMove(from.point.c, to.point.c, Math.abs(i - measureStart)) : null;
+    measureLine.setAttribute("x1", from.x);
+    measureLine.setAttribute("y1", from.y);
+    measureLine.setAttribute("x2", to.x);
+    measureLine.setAttribute("y2", to.y);
+    measureLine.setAttribute("visibility", "visible");
+    if (measureNote && move) {
+      const sign = move.change >= 0 ? "+" : "−";
+      const money = formatPrice(Math.abs(move.change), d);
+      const pct = Number.isFinite(move.pct)
+        ? `, ${sign}${Math.abs(move.pct).toFixed(2)}%` : "";
+      measureNote.hidden = false;
+      measureNote.textContent = `${sign}${money} over ${move.bars} bar${move.bars === 1 ? "" : "s"}${pct}. Past bars only.`;
+    }
+    measureStart = null;
+  });
+
   // keyboard: the same readout as hover, reachable without a pointer
   svg.addEventListener("keydown", (ev) => {
     const cur = state.activeIndex === null ? n - 1 : state.activeIndex;
@@ -479,7 +612,7 @@ function drawChart(opts = {}) {
     else if (ev.key === "PageUp") next = Math.min(n - 1, cur + 5);
     else if (ev.key === "Home") next = 0;
     else if (ev.key === "End") next = n - 1;
-    else if (ev.key === "Escape") { clear(); return; }
+    else if (ev.key === "Escape") { clear(); clearMeasure(); return; }
     if (next === null) return;
     ev.preventDefault();
     showAt(next);
@@ -490,6 +623,21 @@ function drawChart(opts = {}) {
 }
 
 /* ---- table view: the WCAG-clean twin of the chart ---- */
+function patchLastTableRow() {
+  const d = shownData();
+  const pts = d && d.points;
+  const rows = el.tableWrap && el.tableWrap.querySelectorAll("tbody tr");
+  if (!pts || pts.length < 2 || !rows || rows.length !== pts.length) {
+    drawTable();
+    return;
+  }
+  const i = pts.length - 1;
+  const cells = rows[i].children;
+  if (!cells || cells.length < 3) { drawTable(); return; }
+  cells[1].textContent = formatPrice(pts[i].c, d);
+  cells[2].textContent = formatDelta(pts[i].c - pts[i - 1].c, d);
+}
+
 function drawTable() {
   const d = shownData();   // the peso copy when that view is on (static/peso.js)
   const pts = d.points;

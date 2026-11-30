@@ -119,6 +119,8 @@ function renderComparePresets() {
     nodes.push(btn);
   }
   compareUI.presets.replaceChildren(...nodes);
+  // replaceChildren drops the ASEAN buttons. Put them back on this same box.
+  if (typeof drawAseanPresets === "function") drawAseanPresets(comparePrimary);
 }
 
 function ratioTrendCall(values) {
@@ -414,6 +416,13 @@ function comparisonPrimaryChanged(data) {
 }
 
 const closeCompareSuggestions = bindAssetSearch(compareUI.symbol, document.getElementById('compareSuggestions'), compareUI.form, loadComparison);
+if (compareUI.panel) {
+  compareUI.panel.addEventListener("toggle", () => {
+    if (!compareUI.panel.open || compareUI.panel.dataset.staleCompare !== "1") return;
+    compareUI.panel.dataset.staleCompare = "";
+    renderComparison();
+  });
+}
 compareUI.clear.addEventListener("click", () => { clearComparison(); compareUI.symbol.focus(); });
 if (compareUI.csv) {
   compareUI.csv.addEventListener("click", () => {

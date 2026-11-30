@@ -91,25 +91,15 @@ threshold describe version 1.
 
 ## Added 2026-11-25 (desk suggestion pack)
 
-- Morning desk extras (`deskextras.js`): break-even hero, heat dots, compact
-  watch, compare health, against-market strip, staleness, sweep presets,
-  ribbon + yield chip, six-pack pages, label-gated alarms, PSE turnover,
-  UITF peer drift, `/api/digest` + `/api/packet`.
-- Full build (`desksuggest.js`): sell-net + board-lot hero, tick-snap alarms,
-  thin-book, PSE Edge link, chance in Why-this-label, digest under badge,
-  PSE countdown, packet day-diff, digest text link, print CSS, against-market
-  on watch rows, label counts, layouts + column presets, turnover heat,
-  range chips, UITF ladder, fund→PSEi strip, PH–UST chip, reminders, watch
-  CSV. Tests `test_desksuggest.js`. Not `trend.classify`. Friendlier/lighter
-  and pre-IPO/FX same-day notes: `docs/agent-notes-history.md`.
+Morning extras and the full suggestion pack (`deskextras.js`, `desksuggest.js`): fees, alarms, digest, layouts, reminders. Tests `test_desksuggest.js`. Not `trend.classify`. Notes: `docs/agent-notes-history.md`.
+
+## Added 2026-11-29 (lighter live chart)
+
+A live price tick updates the last point of the line instead of rebuilding the chart. A closed comparison stays undrawn until it is opened. The price is larger, and the three-month move sits in a pill. A hidden tab skips the rates refresh and the session clock. Not `trend.classify`.
 
 ## Added 2026-11-25 (friendlier + lighter III)
 
-Calmer CSS (quiet nav, soft wash, plain-reading, plot rhythm); short asset
-meta + About fold; plain table headers; Today’s overview; welcome tip;
-keyboard help; live `renderAll` skips; desk visibility + shared sectors;
-label-strip when plot visible; viewport prefetch. `test_friendly_ux.js`.
-Not `trend.classify`. Detail in `docs/agent-notes-history.md`.
+Calmer CSS; short asset meta; plain headers; welcome tip; live `renderAll` skips. `test_friendly_ux.js`. Not `trend.classify`. See `docs/agent-notes-history.md`.
 
 ## Added 2026-11-25 (deskpack)
 

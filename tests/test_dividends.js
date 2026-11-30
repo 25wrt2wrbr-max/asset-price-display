@@ -23,6 +23,9 @@ assert.deepStrictEqual(D.dividendMarks([cash], []), []);
 assert.strictEqual(D.dividendAmountText(cash), "₱0.60 cash");
 assert.strictEqual(D.dividendAmountText({ kind: "Cash", amount: 0.0114, currency: "USD" }), "$0.0114 cash");
 assert.strictEqual(D.dividendAmountText({ kind: "Stock", rate: "10%" }), "stock dividend (10%)");
+assert.strictEqual(
+  D.watchDatesText([{ ticker: "ALI", event: "rights", ex: "2026-12-02", rate: "1:5 at Php 20" }]),
+  "Ex-dates: ALI rights ex 2026-12-02 (1:5 at Php 20).");
 assert.strictEqual(D.dividendAmountText({ kind: "Cash", amount: null, rate: "see circular" }), "cash (see circular)");
 
 assert.ok(D.isPseChartSymbol("PSE:BDO") && D.isPseChartSymbol("edge:tel") && D.isPseChartSymbol("bdo.ps"));

@@ -175,10 +175,17 @@ function drawWatchHeat() {
       dot.className = "heat-dot " + (trend && trend.label ? trend.label : "unknown");
       if (trend && trend.pullback) dot.classList.add("pullback");
       dot.setAttribute("aria-hidden", "true");
+      const word = document.createElement("span");
+      word.className = "heat-word";
+      if (trend && trend.label && typeof TREND_WORD !== "undefined" && TREND_WORD[trend.label]) {
+        word.textContent = TREND_WORD[trend.label];
+      } else if (t.pct !== null) {
+        word.textContent = t.pct > 0 ? "up" : t.pct < 0 ? "down" : "flat";
+      }
       const labelWord = trend && trend.label
         ? (trend.label + (trend.pullback ? ", pullback" : ""))
         : "no label yet";
-      tile.append(sym, val, dot);
+      tile.append(sym, val, dot, word);
       const what = byTurnover
         ? (t.turn == null
           ? (t.quote && t.quote.error ? `no figure: ${t.quote.error}` : "no turnover figure")

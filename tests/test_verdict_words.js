@@ -90,6 +90,18 @@ eq("watch bearish tag",
   context.watchTagPhrase({ label: "bearish", score: -0.3 }).text,
   "Bearish");
 eq("no tag without a label", context.watchTagPhrase(null), null);
+eq("halt line names the notice",
+  context.haltWatchLine([
+    { symbol: "PSE:UNH", halt: { action: "Suspension", circular: "minimum public ownership" } },
+    { symbol: "AAPL", halt: null },
+  ]),
+  "Cannot trade: PSE:UNH suspended (minimum public ownership).");
+eq("no halt line when every name can trade", context.haltWatchLine([]), "");
+const move = context.measureMove(100, 110, 4);
+eq("measure change", move.change, 10);
+eq("measure percent", move.pct, 10);
+eq("measure bars", move.bars, 4);
+eq("no measure on one bar", context.measureMove(100, 110, 0), null);
 
 // The score's parts in plain words.
 eq("plain steady",

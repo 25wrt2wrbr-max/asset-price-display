@@ -285,5 +285,36 @@ class FloorTests(unittest.TestCase):
         self.assertEqual([row["ticker"] for row in payload["rows"]], ["ACN"])
 
 
+class SeedShelfTests(unittest.TestCase):
+    def test_a_restart_drops_names_the_shelf_no_longer_lists(self):
+        import server
+        shelf = {"slugs": ["nvdaon"], "portfolios": ["mag7xon"],
+                 "count": 2, "fetchedAt": 1}
+        stored = {
+            "rows": [
+                {"market": "US", "ticker": "GONE", "direction": "bullish", "since": 1},
+                {"market": "Ondo portfolio", "ticker": "OLDX", "direction": "bullish", "since": 2},
+                {"market": "US", "ticker": "NVDA", "direction": "bullish", "since": 3},
+            ],
+            "bearish": [
+                {"market": "US", "ticker": "GONE", "direction": "bearish", "since": 4},
+                {"market": "US", "ticker": "NVDA", "direction": "bearish", "since": 5},
+            ],
+            "stats": {"US": {"universe": 3, "count": 2}},
+        }
+        state = {"payload": None, "started": 0.0}
+
+        def load(name):
+            return (100, stored) if name == server.RECENT_KEY else None
+
+        with mock.patch.object(server, "_recent_state", state), \
+                mock.patch.object(server.diskcache, "load", side_effect=load), \
+                mock.patch.object(ondolist, "saved", return_value=shelf):
+            server.seed_recent()
+        self.assertEqual([row["ticker"] for row in state["payload"]["rows"]], ["NVDA"])
+        self.assertEqual(
+            [row["ticker"] for row in state["payload"]["bearish"]], ["NVDA"])
+
+
 if __name__ == "__main__":
     unittest.main()

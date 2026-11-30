@@ -101,7 +101,7 @@ def summarize(payload: dict) -> str:
     """One line for the card's note: what was judged, and what answered."""
     rows = len(payload.get("rows") or [])
     stats = payload.get("stats") or {}
-    parts = [f"{rows} rows"]
+    parts = [f"{rows} row" if rows == 1 else f"{rows} rows"]
     # Absent on a sweep stored before bearish rows were kept. A zero is only
     # printed once this scan actually looked.
     if "bearish" in payload:
@@ -162,7 +162,13 @@ def summarize(payload: dict) -> str:
                          + (f", {missing} did not answer" if missing else ""))
         fallback = detail.get("fallback") or []
         if fallback:
-            parts.append(f"{len(fallback)} read from Nasdaq closes — Yahoo did not answer")
+            source = detail.get("fallbackSource") or "Nasdaq"
+            if source == "Nasdaq":
+                parts.append(
+                    f"{len(fallback)} read from Nasdaq closes — Yahoo did not answer")
+            else:
+                parts.append(
+                    f"{len(fallback)} read from {source} — the usual source did not answer")
         hidden = detail.get("hidden")
         if hidden:
             # The floor hides rows, so the note says how many it hid --

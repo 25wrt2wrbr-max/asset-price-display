@@ -98,6 +98,8 @@ class SplitTests(unittest.TestCase):
     def test_a_note_without_the_key_does_not_invent_a_zero(self):
         note = recent.summarize({"rows": [{"ticker": "X"}], "leaning": []})
         self.assertNotIn("bearish", note)
+        self.assertTrue(note.startswith("1 row"))
+        self.assertNotIn("1 rows", note)
 
 
 if __name__ == "__main__":

@@ -95,6 +95,14 @@ class OnsetMannerTests(unittest.TestCase):
         # A censored run has no manner: there is nothing behind its first bar.
         self.assertIsNone(call["manner"])
         self.assertIsNone(call["turnMove"])
+        # The label strip starts on the same bar. Bars before a full window
+        # are unlabelled, so the date is that first labelled bar.
+        labels = onset.history(stamps, closes, [1000.0] * len(closes))
+        start = len(labels) - 1
+        while start > 0 and labels[start - 1] == "bullish":
+            start -= 1
+        self.assertEqual(call["since"], stamps[start])
+        self.assertIsNone(labels[start - 1] if start else None)
 
     def test_flat_series_yields_no_turn(self):
         # A dead-flat price cannot be bullish, so the walk answers None and

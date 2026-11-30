@@ -724,38 +724,33 @@ function deskpackOnDesk(digest, packet, rows) {
   drawWatchListsBox();
 }
 
-/* Arrow keys walk the bar table when the plot is focused; announce change. */
+/* The plot's own keys already walk the bars. This only adds the sentence
+   under "chart in words" after that walk. It must not take the key, or the
+   crosshair steps twice and the page cannot scroll. */
 function wireChartKeyboard() {
   if (document.documentElement.dataset.chartKeys === "1") return;
   document.documentElement.dataset.chartKeys = "1";
   document.addEventListener("keydown", (ev) => {
     if (ev.altKey || ev.metaKey || ev.ctrlKey) return;
-    const tag = (ev.target && ev.target.tagName) || "";
-    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+    if (ev.key !== "ArrowLeft" && ev.key !== "ArrowRight" &&
+        ev.key !== "Home" && ev.key !== "End" && ev.key !== "PageUp" && ev.key !== "PageDown") return;
+    const plot = document.getElementById("plot");
+    if (!plot || !plot.contains(ev.target)) return;
     const d = typeof state !== "undefined" && state.data;
     const pts = d && d.points;
-    if (!pts || pts.length < 2) return;
-    if (ev.key !== "ArrowLeft" && ev.key !== "ArrowRight") return;
-    ev.preventDefault();
-    let i = Number.isFinite(state.activeIndex) ? state.activeIndex : pts.length - 1;
-    i += ev.key === "ArrowLeft" ? -1 : 1;
-    if (i < 0) i = 0;
-    if (i >= pts.length) i = pts.length - 1;
-    state.activeIndex = i;
-    if (typeof drawCrosshair === "function") drawCrosshair();
-    else if (typeof renderPlot === "function") renderPlot();
+    const i = state.activeIndex;
+    if (!pts || !Number.isFinite(i) || i < 0 || i >= pts.length) return;
     const words = document.getElementById("chartInWords");
-    if (words && !words.hidden) {
-      const p = pts[i];
-      const prev = i > 0 ? pts[i - 1] : null;
-      let bit = "";
-      if (prev && prev.c > 0 && Number.isFinite(p.c)) {
-        const pct = (p.c / prev.c - 1) * 100;
-        bit = ` Bar ${i + 1}/${pts.length}: ${pct >= 0 ? "up" : "down"} ${Math.abs(pct).toFixed(2)}%.`;
-      }
-      words.dataset.barNote = bit;
-      words.textContent = chartInWords(d) + bit;
+    if (!words || words.hidden || typeof chartInWords !== "function") return;
+    const p = pts[i];
+    const prev = i > 0 ? pts[i - 1] : null;
+    let bit = "";
+    if (prev && prev.c > 0 && Number.isFinite(p.c)) {
+      const pct = (p.c / prev.c - 1) * 100;
+      bit = ` Bar ${i + 1}/${pts.length}: ${pct >= 0 ? "up" : "down"} ${Math.abs(pct).toFixed(2)}%.`;
     }
+    words.dataset.barNote = bit;
+    words.textContent = chartInWords(d) + bit;
   });
 }
 

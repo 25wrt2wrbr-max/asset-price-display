@@ -716,6 +716,7 @@ from yahoo_chart import (  # noqa: E402,F401
     LIVE_PRINT_MAX_AGE,
     _series_close,
     _within,
+    bars_as_scored,
     chart_quality,
     exchange_day,
     fill_missing_days,
@@ -735,8 +736,14 @@ from yahoo_chart import (  # noqa: E402,F401
     yahoo_meta,
 )
 from fx_charts import (  # noqa: E402,F401
+    FX_ANY_RE,
     ecb_route,
     fx_cross_chart,
+    live_proxy,
+    tv_fx_chart,
+    tv_fx_pair,
+    two_feed_repair,
+    is_two_feed,
     weekend_proxy,
 )
 from search_rank import (  # noqa: E402,F401

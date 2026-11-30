@@ -56,6 +56,20 @@ class QuoteFastPathTests(unittest.TestCase):
         fetch.assert_called_once()
         self.assertEqual(got, answer)
 
+    def test_a_stale_spelling_does_not_hide_a_fresh_one(self):
+        lower = server.chart_key("zzfast", live_quote.CHART_SPAN, live_quote.CHART_INTERVAL)
+        self._put(live_quote.QUOTE_TTL + 5, {"symbol": "zzfast", "points": [{"t": 1, "c": 1.0}]})
+        with server._cache_lock:
+            server._cache[self.key] = (time.time() - 1, self._live_chart())
+        try:
+            with mock.patch.object(live_quote, "_fetch") as fetch:
+                got = live_quote.from_chart("zzfast")
+            fetch.assert_not_called()
+            self.assertEqual(got["price"], 12.5)
+        finally:
+            with server._cache_lock:
+                server._cache.pop(lower, None)
+
     def test_disk_fallback_copy_takes_the_normal_path(self):
         self._put(1.0, self._live_chart(cached=True))
         answer = {"price": 13.0, "t": 99, "symbol": self.SYM}
@@ -83,6 +97,36 @@ class AlarmWriteTests(unittest.TestCase):
             notify.check_alarms("ZZALARM", 101.0)
             self.assertEqual(store.call_count, 2)
             self.assertTrue(notify._alarms[0]["fired"])
+
+    def test_stale_save_keeps_a_firing(self):
+        notify._alarms[0]["fired"] = {"at": 1, "price": 101.0, "dir": "up"}
+        notify._alarms[0]["last"] = 101.0
+        with mock.patch.object(notify.diskcache, "store_plain"):
+            saved = notify.save_alarms([{
+                "id": "z1", "symbol": "ZZALARM", "target": 100.0, "last": 90.0,
+            }])
+        self.assertEqual(saved[0]["fired"]["dir"], "up")
+
+    def test_rearm_clears_a_firing(self):
+        notify._alarms[0]["fired"] = {"at": 1, "price": 101.0, "dir": "up"}
+        notify._alarms[0]["last"] = 101.0
+        with mock.patch.object(notify.diskcache, "store_plain"):
+            saved = notify.save_alarms([{
+                "id": "z1", "symbol": "ZZALARM", "target": 100.0, "last": 101.0,
+                "rearm": True,
+            }])
+        self.assertIsNone(saved[0]["fired"])
+        self.assertNotIn("rearm", saved[0])
+        self.assertEqual(saved[0]["target"], 100.0)
+
+    def test_new_price_clears_a_firing(self):
+        notify._alarms[0]["fired"] = {"at": 1, "price": 101.0, "dir": "up"}
+        with mock.patch.object(notify.diskcache, "store_plain"):
+            saved = notify.save_alarms([{
+                "id": "z1", "symbol": "ZZALARM", "target": 120.0, "last": 101.0,
+            }])
+        self.assertIsNone(saved[0]["fired"])
+        self.assertEqual(saved[0]["target"], 120.0)
 
 
 class WatchStateWriteTests(unittest.TestCase):

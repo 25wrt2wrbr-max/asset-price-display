@@ -36,6 +36,8 @@ window.addEventListener("popstate", () => {
   }
 });
 loadAlarms();
+if (typeof loadQuotation === "function") loadQuotation();
+if (typeof loadWatchDates === "function") loadWatchDates();
 bindAlarmForm();
 drawAlarms();
 if (typeof restoreAlarmsFromServer === "function") restoreAlarmsFromServer();
@@ -82,10 +84,35 @@ setInterval(() => {
 // 120 runs an hour for an open live chart instead of 1,800.
 const QUOTE_POLL = 30 * 1000;  // was 10 s: 120 browser runs an hour, not 360
 let quoteBusy = false;
+
+/* The open chart and its watch row must show the same newest close. */
+function syncOpenWatchQuote(d) {
+  if (!d || !state.watchQuotes || typeof quoteSummary !== "function") return;
+  const sym = String(d.symbol || "").toUpperCase();
+  const last = d.points && d.points[d.points.length - 1];
+  if (!sym || !last) return;
+  for (const key of Object.keys(state.watchQuotes)) {
+    if (String(key).toUpperCase() !== sym) continue;
+    const entry = state.watchQuotes[key];
+    if (!entry || !entry.data || !entry.data.points || !entry.data.points.length) continue;
+    const series = entry.data === d ? d : entry.data;
+    if (series !== d) {
+      const rowLast = series.points[series.points.length - 1];
+      if (!rowLast || rowLast.t !== last.t) continue;
+      rowLast.c = last.c;
+    }
+    state.watchQuotes[key] = quoteSummary(series);
+    if (typeof queueWatchDraw === "function") queueWatchDraw();
+    return;
+  }
+}
 setInterval(async () => {
   const d = state.data;
   if (quoteBusy || document.hidden || !d || state.loading || !chartIsLive()) return;
   if (d.source !== "Yahoo" || d.cached || !d.points || !d.points.length) return;
+  // The newest bar is Coins.ph's price (`liveProxy`); Yahoo's quiet print
+  // would overwrite it. The minute re-read keeps it current.
+  if (d.liveProxy) return;
   const seq = state.chartSeq, sym = state.chartSymbol;
   quoteBusy = true;
   try {
@@ -93,21 +120,32 @@ setInterval(async () => {
     if (seq !== state.chartSeq || sym !== state.chartSymbol || state.data !== d) return;
     const last = d.points[d.points.length - 1];
     if (!Number.isFinite(q.price) || q.price <= 0 || q.price === last.c) return;
-    // A move too small to change any printed figure redraws nothing: the
-    // point is still updated, so the next real move draws from it.
-    const sameText = typeof formatPrice === "function" &&
-      formatPrice(q.price, d) === formatPrice(last.c, d);
+    // A move too small to change a printed figure redraws nothing. The
+    // dollar text can stay put while the window percent, the peso price,
+    // or the 1-day chip changes, so those are part of the check.
+    const before = typeof liveTickSignature === "function" ? liveTickSignature(d) : "";
     last.c = q.price;
-    if (sameText) {  // nothing to redraw, but an alarm level may sit in between
-      if (typeof checkAlarms === "function") checkAlarms(d);
+    if (typeof syncOpenWatchQuote === "function") syncOpenWatchQuote(d);
+    if (before === (typeof liveTickSignature === "function" ? liveTickSignature(d) : "")) {
+      if (typeof checkAlarms === "function" && checkAlarms(d)) drawChart({ keep: true });
       return;
     }
     renderAll({ live: true });
     // The same payload object was patched in place, so the comparison does not
     // see it as new: redraw it with the moved point.
+    // A closed comparison panel is not on screen. Rebuilding its chart and
+    // date table every half minute is pure waste. Opening it redraws once.
     if (typeof renderComparison === "function" && typeof comparePrimary !== "undefined" &&
-        comparePrimary === d && comparePeers.length) renderComparison();
-    if (typeof checkAlarms === "function") { checkAlarms(d); drawAlarmForm(); }
+        comparePrimary === d && comparePeers.length) {
+      const panel = document.getElementById("comparePanel");
+      if (panel && panel.open) renderComparison();
+      else if (panel) panel.dataset.staleCompare = "1";
+    }
+    if (typeof checkAlarms === "function") {
+      // A live patch keeps the old alarm line. A ring means that line must go.
+      if (checkAlarms(d)) drawChart({ keep: true });
+      drawAlarmForm();
+    }
   } catch {} finally { quoteBusy = false; }
 }, QUOTE_POLL);
 // A tab brought back to the front re-reads at once rather than showing a

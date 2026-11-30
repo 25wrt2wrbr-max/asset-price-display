@@ -6,8 +6,9 @@ Why this module exists
 The page's newest row is a Philippine government bond yield, and no source it
 already talks to quotes one. Yahoo has no Philippine yield series; the ECB
 publishes currency fixes; Binance publishes coins. TradingView does quote the
-Philippine 10-year, 5-year and 2-year government bond yields (`TVC:PH10Y`,
-`TVC:PH05Y`, `TVC:PH02Y`), as Refinitiv-sourced daily closes in percent.
+Philippine government bond yields (`TVC:PH02Y`, `TVC:PH03Y`, `TVC:PH04Y`,
+`TVC:PH05Y`, `TVC:PH07Y`, `TVC:PH10Y`, `TVC:PH20Y`), as Refinitiv-sourced
+daily closes in percent.
 
 The project already trusts TradingView for two things -- the scanner that
 answers "what are the most traded listings" (`markets.py`, `pse.py`) and the
@@ -74,17 +75,21 @@ import onset as onset_module
 import pse
 import trend
 
-# The Philippine government bond yields, and what they are called. Two-year,
-# five-year, ten-year: the short, the middle and the long of the curve, so the
-# reader can see whether the whole curve is moving or only one end of it.
+# The Philippine government bond yields, and what they are called. The short
+# end, the middle and the long end, so the reader can see whether the whole
+# curve is moving or only one part of it.
 #
 # TradingView's spelling is the only way to name a bond yield -- the ticker
 # carries a zero (`PH02Y`, not `PH2Y`) because `PH5Y` is a different
-# instrument, or no instrument at all.
+# instrument, or no instrument at all. These are derived yields, not trades.
 BONDS = (
     ("TVC:PH02Y", "Philippines 2-year government bond yield"),
+    ("TVC:PH03Y", "Philippines 3-year government bond yield"),
+    ("TVC:PH04Y", "Philippines 4-year government bond yield"),
     ("TVC:PH05Y", "Philippines 5-year government bond yield"),
+    ("TVC:PH07Y", "Philippines 7-year government bond yield"),
     ("TVC:PH10Y", "Philippines 10-year government bond yield"),
+    ("TVC:PH20Y", "Philippines 20-year government bond yield"),
 )
 
 # The tenors on their own, so the curve can be named once and read two ways:
@@ -135,7 +140,7 @@ def canonical(symbol: str) -> str | None:
     says so rather than raising -- the usual caller is asking "is this mine?",
     which is a yes/no question.
 
-    The bare tenor is matched only against the three in `BONDS`, so this can
+    The bare tenor is matched only against the names in `BONDS`, so this can
     never claim an instrument it does not have a name for.
     """
     text = (symbol or "").strip().upper()

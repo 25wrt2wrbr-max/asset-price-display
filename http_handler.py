@@ -27,6 +27,7 @@ import sectors
 import live_quote
 import labelhistory
 import pse_dividends
+import pse_quotation
 import phrates
 import pse_edge
 import bullish
@@ -278,6 +279,10 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.api_label_history(route.query)
             if route.path == "/api/dividends":
                 return self.api_dividends(route.query)
+            if route.path == "/api/quotation":
+                return self.api_quotation()
+            if route.path == "/api/watch-dates":
+                return self.api_watch_dates(route.query)
             if route.path == "/api/rates":
                 return self.api_rates()
             if route.path == "/api/research-judgment":
@@ -471,6 +476,17 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json(200, labelhistory.history(symbol, fresh=fresh))
         except (LookupError, pse.PseNotFound) as exc:
             return self.fail(404, str(exc))
+
+    def api_watch_dates(self, query: str) -> None:
+        """Upcoming dividend and rights ex-dates for the watched PSE names."""
+        params = urllib.parse.parse_qs(query)
+        raw = (params.get("symbols") or [""])[0]
+        symbols = [part.strip() for part in raw.split(",") if part.strip()][:40]
+        return self.send_json(200, pse_dividends.watch_dates(symbols))
+
+    def api_quotation(self) -> None:
+        """Yesterday's PSE foreign net, from the exchange's quotation report."""
+        return self.send_json(200, pse_quotation.snapshot())
 
     def api_dividends(self, query: str) -> None:
         """Ex-dividend dates for one PSE name (`pse_dividends.py`), read after

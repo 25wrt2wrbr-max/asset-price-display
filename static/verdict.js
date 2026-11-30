@@ -90,6 +90,29 @@ function windowDrawdown(closes) {
   return { maxDrawdown: maxDD, fromHigh, dailyVol };
 }
 
+/* One morning line for watched names that cannot trade. A name with no halt
+   record is left off. The circular is the notice the exchange filed. */
+function haltWatchLine(rows) {
+  const bits = [];
+  for (const row of rows || []) {
+    const halt = row && row.halt;
+    if (!halt || !halt.action) continue;
+    const word = halt.action === "Suspension" ? "suspended" : "halted";
+    const why = halt.circular ? " (" + halt.circular + ")" : "";
+    bits.push((row.symbol || "A name") + " " + word + why);
+  }
+  return bits.length ? "Cannot trade: " + bits.join("; ") + "." : "";
+}
+
+/* The move between two past bars. `bars` is how many bars apart they are.
+   No forecast and no target: the two closes are both already on the chart. */
+function measureMove(fromClose, toClose, bars) {
+  if (!Number.isFinite(fromClose) || !Number.isFinite(toClose) || !(bars > 0)) return null;
+  const change = toClose - fromClose;
+  const pct = fromClose !== 0 ? (change / fromClose) * 100 : null;
+  return { change, pct, bars };
+}
+
 function haltPhrase(halt) {
   if (!halt || !halt.action) return "";
   const kind = halt.action === "Suspension" ? "Trading suspended" : "Trading halted";

@@ -71,4 +71,7 @@ assert.ok(Number.isFinite(counts.median));
 
 assert.match(ds.CHANCE_LINE, /3\.7%/);
 
+const morning = new Date(2026, 10, 29, 1, 0, 0);
+assert.equal(ds.localISODate(morning), "2026-11-29");
+
 console.log("desksuggest: ok");

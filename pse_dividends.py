@@ -206,6 +206,21 @@ def ticker_of(symbol: str) -> str | None:
     return text if re.fullmatch(r"[A-Z0-9]{1,8}", text) else None
 
 
+_CODE_IN_PARENS = re.compile(r"\(([A-Z0-9]{1,8})\)\s*$")
+
+
+def _preferred_code(security: str) -> str:
+    """The ticker a preferred row belongs to.
+
+    `BRNPB Series B` is named by its first word. `Preferred Shares Series H
+    (ALCPH)` is named by the code in parentheses, not by the word Preferred.
+    """
+    found = _CODE_IN_PARENS.search(security or "")
+    if found:
+        return found.group(1)
+    return (security or "").split(" ")[0]
+
+
 def events_for(ticker: str, rows: list[dict], directory: dict) -> list[dict]:
     """The rows that belong to `ticker`, oldest ex-date first.
 
@@ -219,7 +234,7 @@ def events_for(ticker: str, rows: list[dict], directory: dict) -> list[dict]:
         if security == "COMMON":
             mine = company is not None and r.get("company_id") == company
         else:
-            mine = security.split(" ")[0] == ticker
+            mine = _preferred_code(security) == ticker
         if mine:
             out.append({k: r[k] for k in ("kind", "rate", "amount", "currency",
                                           "ex", "record", "pay", "circular")})
@@ -258,3 +273,81 @@ def for_symbol(symbol: str, fresh: bool = False, today: dt.date | None = None) -
         # saying so keeps "no dividends" from reading as a fact.
         "complete": bool(directory),
     }
+
+
+RIGHTS_URL = LIST_URL.replace("=Dividends", "=Rights")
+RIGHTS_KEY = "pse:edge:rights:v1"
+HORIZON_DAYS = 14
+
+
+def _fetch_rights_page(page_no: int) -> str:
+    body = urllib.parse.urlencode({
+        "pageNum": page_no, "sortMode": "date",
+        "dateSortType": "DESC", "cmpySortType": "ASC",
+    }).encode()
+    return pse_edge._request(RIGHTS_URL, body, {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-Requested-With": "XMLHttpRequest",
+        "Referer": pse_edge.BASE + "/disclosureData/dividends_and_rights_info.ax",
+    }).decode("utf-8", "replace")
+
+
+def rights_rows(fresh: bool = False, today: dt.date | None = None) -> list[dict]:
+    """Rights-offer rows, same table shape as dividends. An empty list is a
+    real answer. A site that does not answer keeps the stored copy."""
+    stored = diskcache.load(RIGHTS_KEY)
+    if stored and not fresh and time.time() - stored[0] < TTL:
+        return stored[1]
+    try:
+        rows = fetch_all(today=today, fetch_page=_fetch_rights_page)
+    except pse_edge.EdgeError as exc:
+        faults.note("pse_dividends.rights", exc)
+        if "empty" in str(exc):
+            diskcache.store(RIGHTS_KEY, [])
+            return []
+        return stored[1] if stored else []
+    diskcache.store(RIGHTS_KEY, rows)
+    return rows
+
+
+def upcoming_for(symbols, dividend_rows, rights_rows, directory,
+                 today: dt.date | None = None, horizon: int = HORIZON_DAYS) -> list[dict]:
+    """Ex-dates in the next `horizon` days for these symbols only.
+
+    Dividends and rights share the list. A symbol that is not a PSE name is
+    skipped. Nothing here changes a label.
+    """
+    today = today or dt.date.today()
+    start = today.isoformat()
+    end = (today + dt.timedelta(days=horizon)).isoformat()
+    out = []
+    for symbol in symbols or []:
+        ticker = ticker_of(str(symbol))
+        if not ticker:
+            continue
+        for event_name, rows in (("dividend", dividend_rows), ("rights", rights_rows)):
+            for event in events_for(ticker, rows or [], directory or {}):
+                if start <= event["ex"] <= end:
+                    out.append({"symbol": symbol, "ticker": ticker,
+                                "event": event_name, **event})
+    out.sort(key=lambda row: (row["ex"], row["ticker"], row["event"]))
+    return out
+
+
+def watch_dates(symbols, today: dt.date | None = None) -> dict:
+    """`/api/watch-dates` payload. A dividend-list outage is an error. A
+    rights-list outage leaves rights off and still returns the dividends."""
+    try:
+        dividend_rows, fetched_at, cached = listing()
+    except pse_edge.EdgeError as exc:
+        faults.note("pse_dividends.watch_dates", exc)
+        return {"ok": False, "error": "Dividend dates did not answer.", "dates": []}
+    try:
+        directory = pse_edge.directory()
+    except pse_edge.EdgeError as exc:
+        faults.note("pse_dividends.watch_dates", exc)
+        directory = {}
+    dates = upcoming_for(symbols, dividend_rows, rights_rows(today=today),
+                         directory, today=today)
+    return {"ok": True, "dates": dates, "source": SOURCE,
+            "fetchedAt": fetched_at, "cached": cached}

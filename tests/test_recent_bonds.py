@@ -5,6 +5,16 @@ import recent
 import server
 
 
+class BondNameTests(unittest.TestCase):
+    def test_the_extra_tenors_are_the_same_kind_of_yield(self):
+        import tv
+        for tenor in ("PH03Y", "PH04Y", "PH07Y", "PH20Y"):
+            self.assertEqual(tv.canonical(tenor), "TVC:" + tenor)
+            self.assertTrue(tv.is_bond_symbol("TVC:" + tenor))
+        self.assertIsNone(tv.canonical("PH5Y"))
+        self.assertEqual(len(tv.BONDS), 7)
+
+
 class BondRowTests(unittest.TestCase):
     """A bond row is a falling yield, and only a falling yield."""
 
@@ -17,7 +27,7 @@ class BondRowTests(unittest.TestCase):
              mock.patch.object(recent.onset_module, "onset", return_value={
                  "since": 1, "run": 2, "censored": False,
                  "anchored": True, "manner": "turn", "turnMove": 0.0875,
-                 "score": score, "window": 2}) as walk:
+                 "score": score, "significance": -2.5, "window": 2}) as walk:
             rows, stats = recent.bond_rows()
         return rows, stats, walk
 
@@ -28,6 +38,7 @@ class BondRowTests(unittest.TestCase):
         self.assertEqual(row["note"], "yield falling")
         # The score is the bond-price reading: the yield's own is negated.
         self.assertEqual(row["score"], 0.47)
+        self.assertEqual(row["significance"], 2.5)
         self.assertEqual((row["since"], row["run"]), (1, 2))
         # The manner rides along untouched: it describes the yield's own move,
         # signed in the direction the walk was asked for.
@@ -113,7 +124,10 @@ class SeededBondTests(unittest.TestCase):
         rows = state["payload"]["rows"]
         self.assertEqual([row["ticker"] for row in rows], ["MSFT"])
         # The note is rebuilt from what is actually drawn, not from the copy.
-        self.assertIn("Philippine bond: 3 scanned", state["payload"]["note"])
+        # A stored copy with no universe is filled from the tenor list
+        # scanned now, so the note follows that list instead of the kept row.
+        self.assertIn("Philippine bond: %d scanned" % len(recent.BONDS),
+                      state["payload"]["note"])
         self.assertNotIn("Philippine bond: 1", state["payload"]["note"])
         # The stored copy itself is untouched.
         self.assertEqual(stored["rows"][0]["direction"], "bearish")

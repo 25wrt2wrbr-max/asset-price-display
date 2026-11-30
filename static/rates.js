@@ -244,7 +244,7 @@ async function loadRates() {
 if (typeof window !== "undefined" && typeof document !== "undefined") {
   const start = () => {
     loadRates();
-    setInterval(loadRates, RATES_TTL);
+    setInterval(() => { if (!document.hidden) loadRates(); }, RATES_TTL);
     document.addEventListener("visibilitychange", () => {
       if (!document.hidden && Date.now() - (loadRates.at || 0) > RATES_TTL) loadRates();
     });

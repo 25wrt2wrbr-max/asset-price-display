@@ -71,20 +71,36 @@ def _company_label(symbol: str) -> str:
 
 
 def filings_for(symbol: str) -> list[dict]:
-    """Recent PSE Edge announcements for a ticker (best-effort keyword search)."""
+    """Recent PSE Edge announcements for one company.
+
+    The search box treats `keyword` as a piece of the company name, so `SM`
+    also returns San Miguel and `AC` returns any name containing those letters.
+    The strip shows the title without the company, which made those rows look
+    like the symbol's own filings. The directory's company id is the exact
+    issuer. A ticker with no id is left empty rather than searched by word.
+    """
     ticker = _sym_ticker(symbol)
     if not ticker:
         return []
-    cache_key = "deskpack:filings:" + ticker
+    cache_key = "deskpack:filings:v2:" + ticker
     saved = diskcache.load(cache_key)
     if saved and time.time() - saved[0] < FILINGS_TTL:
         return saved[1] if isinstance(saved[1], list) else []
+    try:
+        record = pse_edge.directory().get(ticker) or {}
+    except pse_edge.EdgeError as exc:
+        faults.note("deskpack.filings", exc)
+        record = {}
+    company_id = str(record.get("company") or "").strip()
+    if not company_id:
+        return saved[1] if saved and isinstance(saved[1], list) else []
 
     end = dt.date.today()
     start = end - dt.timedelta(days=90)
     body = urllib.parse.urlencode({
         "pageNo": "1",
-        "keyword": ticker,
+        "companyId": company_id,
+        "keyword": "",
         "fromDate": start.strftime("%m-%d-%Y"),
         "toDate": end.strftime("%m-%d-%Y"),
         "dateSortType": "DESC",

@@ -75,6 +75,26 @@ FX_SEARCH_EXTRA: dict[str, tuple[str, ...]] = {
 }
 
 
+# Active ISO 4217 currency codes. A typed pair of two of these ("gelphp",
+# "gel/php") is offered as its cross even when Yahoo's index lists nothing for
+# it: Yahoo's search returned no row for "gelphp" (2026-12-01), yet the chart
+# route draws it from its dollar legs (`fx_cross_chart`, `tv_fx_chart`).
+ISO_CURRENCIES = frozenset("""
+AED AFN ALL AMD ANG AOA ARS AUD AWG AZN BAM BBD BDT BGN BHD BIF BMD BND BOB
+BRL BSD BTN BWP BYN BZD CAD CDF CHF CLP CNY COP CRC CUP CVE CZK DJF DKK DOP
+DZD EGP ERN ETB EUR FJD FKP GBP GEL GHS GIP GMD GNF GTQ GYD HKD HNL HTG HUF
+IDR ILS INR IQD IRR ISK JMD JOD JPY KES KGS KHR KMF KPW KRW KWD KYD KZT LAK
+LBP LKR LRD LSL LYD MAD MDL MGA MKD MMK MNT MOP MRU MUR MVR MWK MXN MYR MZN
+NAD NGN NIO NOK NPR NZD OMR PAB PEN PGK PHP PKR PLN PYG QAR RON RSD RUB RWF
+SAR SBD SCR SDG SEK SGD SHP SLE SOS SRD SSP STN SVC SYP SZL THB TJS TMT TND
+TOP TRY TTD TWD TZS UAH UGX USD UYU UZS VES VND VUV WST XAF XCD XOF XPF YER
+ZAR ZMW ZWL
+""".split())
+
+# "gelphp", "gel/php", "gel php", "gel-php", "gelphp=x".
+_PAIR_QUERY_RE = re.compile(r"^([a-z]{3})[/ \-]?([a-z]{3})(?:=x)?$")
+
+
 def fx_search_extra(needle: str) -> list[dict]:
     """Search rows for the peso crosses Yahoo's own index hides.
 
@@ -83,11 +103,24 @@ def fx_search_extra(needle: str) -> list[dict]:
     de-duplicates against `seen` before appending, so a cross Yahoo did list
     is never described twice.
     """
+    symbols = list(S.FX_SEARCH_EXTRA.get(needle) or ())
+    m = _PAIR_QUERY_RE.fullmatch(needle.strip().lower())
+    if m and m.group(1) != m.group(2):
+        base, quote = m.group(1).upper(), m.group(2).upper()
+        if base in ISO_CURRENCIES and quote in ISO_CURRENCIES:
+            # A dollar pair keeps Yahoo's own spelling (`GEL=X`, `EURUSD=X`).
+            if base == "USD":
+                pair = f"{quote}=X"
+            else:
+                pair = f"{base}{quote}=X"
+            if pair not in symbols:
+                symbols.append(pair)
     rows = []
-    for symbol in S.FX_SEARCH_EXTRA.get(needle) or ():
+    for symbol in symbols:
         rows.append({
             "symbol": symbol,
-            "name": f"{symbol[:3]}/{symbol[3:6]}",
+            "name": (f"USD/{symbol[:3]}" if len(symbol) == 5
+                     else f"{symbol[:3]}/{symbol[3:6]}"),
             "exchange": "CCY",
             "type": "CURRENCY",
         })

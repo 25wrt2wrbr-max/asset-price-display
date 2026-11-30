@@ -104,6 +104,25 @@ class MatchTests(unittest.TestCase):
     def setUp(self):
         self.rows = P.parse_page(PAGE1) + P.parse_page(PAGE2)
 
+    def test_a_code_in_parentheses_is_the_preferred_ticker(self):
+        def row(security, circular):
+            return {
+                "company_id": "99", "security": security, "kind": "Cash",
+                "rate": "Php 1", "amount": 1.0, "currency": "PHP",
+                "ex": "2026-12-04", "record": None, "pay": None,
+                "circular": circular,
+            }
+        rows = [
+            row("Preferred Shares Series H (ALCPH)", "H1"),
+            row("Perpetual Preferred 2-Series A (ALTP2)", "P2"),
+            row("BRNPB Series B", "B1"),
+        ]
+        self.assertEqual(P.events_for("ALCPH", rows, {})[0]["circular"], "H1")
+        self.assertEqual(P.events_for("ALTP2", rows, {})[0]["circular"], "P2")
+        self.assertEqual(P.events_for("BRNPB", rows, {})[0]["circular"], "B1")
+        self.assertEqual(P.events_for("PREFERRED", rows, {}), [])
+        self.assertEqual(P.events_for("PERPETUAL", rows, {}), [])
+
     def test_common_rows_by_company_id_preferred_by_code(self):
         alp = P.events_for("ALP", self.rows, DIRECTORY)
         self.assertEqual([e["ex"] for e in alp], ["2026-09-11", "2026-12-04"])
@@ -117,6 +136,19 @@ class MatchTests(unittest.TestCase):
         self.assertEqual(P.ticker_of("glopa.ps"), "GLOPA")
         self.assertIsNone(P.ticker_of("AAPL"))
         self.assertIsNone(P.ticker_of("PSE:M_O"))
+
+    def test_upcoming_keeps_the_next_fortnight_only(self):
+        rights = [{
+            "company_id": "11", "company": "Alpha", "security": "COMMON",
+            "kind": "Rights", "rate": "1:5 at Php 20", "amount": None,
+            "currency": None, "ex": "2026-12-02", "record": None, "pay": None,
+            "circular": "R1",
+        }]
+        got = P.upcoming_for(
+            ["PSE:ALP", "AAPL"], self.rows, rights, DIRECTORY,
+            today=dt.date(2026, 11, 26), horizon=14)
+        self.assertEqual([(row["event"], row["ex"]) for row in got],
+                         [("rights", "2026-12-02"), ("dividend", "2026-12-04")])
 
     def test_payload_next_and_not_pse(self):
         with mock.patch.object(P, "listing", return_value=(self.rows, 1.0, False)), \

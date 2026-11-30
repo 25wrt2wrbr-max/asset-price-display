@@ -7,9 +7,15 @@ Split out of server.py; behaviour unchanged. Every name here is re-exported from
 
 from __future__ import annotations
 
+import math
+import re
+import threading
+import time
+
 import coinsph
 import crypto
 import ecb
+import pse
 import trend
 
 import server as S
@@ -33,24 +39,37 @@ def fx_cross_chart(symbol: str, span: str, interval: str,
     """
     base, quote = symbol[:3], symbol[3:6]
 
+    leg_sources: set[str] = set()
+
     def per_usd(code: str) -> list[dict]:
         # `JPY=X` quotes yen *per* dollar, but `EUR=X` quotes dollars *per*
         # euro -- market convention, not a Yahoo quirk -- so those legs invert.
         data = S.chart_data(f"{code}=X", span, interval)
+        leg_sources.add("TradingView" if str(data.get("source") or "")
+                        .startswith("TradingView") else "Yahoo")
         return [{"t": p["t"], "c": 1.0 / p["c"]} if code in S.USD_QUOTED_BASES else p
                 for p in data["points"]]
 
     base_pts, quote_pts = per_usd(base), per_usd(quote)
-    quote_by_t = {p["t"]: p["c"] for p in quote_pts}
-    points = [{"t": p["t"], "c": round(quote_by_t[p["t"]] / p["c"], 6)}
-              for p in base_pts if p["t"] in quote_by_t]
+
+    # Legs are matched by trading day, not by exact stamp: Yahoo dates an FX
+    # day 23:00 UTC in British summer time and 00:00 UTC in winter, and a leg
+    # from TradingView (`tv_fx_chart`) is on 00:00. Two hours forward puts
+    # all three on the same calendar day; exact stamps matched only the
+    # winter half of a `GELPHP=X` window (25 of ~63 days).
+    def day(t) -> int:
+        return (int(t) + 2 * 3600) // 86400
+
+    quote_by_day = {day(p["t"]): p["c"] for p in quote_pts}
+    points = [{"t": p["t"], "c": round(quote_by_day[day(p["t"])] / p["c"], 6)}
+              for p in base_pts if day(p["t"]) in quote_by_day]
 
     # Each leg's forming daily bar is stamped at its own fetch instant, so the
     # final stamps differ and strict alignment drops today's price. Both last
     # closes *are* today for a daily FX series, so re-append their cross.
     if base_pts and quote_pts:
         live_t = max(base_pts[-1]["t"], quote_pts[-1]["t"])
-        if not points or points[-1]["t"] < live_t:
+        if not points or day(points[-1]["t"]) < day(live_t):
             points.append({"t": live_t,
                            "c": round(quote_pts[-1]["c"] / base_pts[-1]["c"], 6)})
 
@@ -76,8 +95,124 @@ def fx_cross_chart(symbol: str, span: str, interval: str,
         "previousClose": out.get("previousClose") or points[-2]["c"],
         "marketPrice": out.get("marketPrice") or last,
         "points": points,
-        "source": "Yahoo (USD legs)",
+        # A leg Yahoo keeps no history for came from TradingView
+        # (`tv_fx_chart`); the label names every source the line was cut from.
+        "source": ("Yahoo + TradingView (USD legs)"
+                   if "TradingView" in leg_sources else "Yahoo (USD legs)"),
     })
+    return out
+
+
+# A Yahoo currency symbol, either a dollar pair (`GEL=X`) or a cross
+# (`EURGEL=X`). Group 1 is the three or six letters before `=X`.
+FX_ANY_RE = re.compile(r"^([A-Z]{3}|[A-Z]{6})=X$")
+
+
+TV_FX_DAY_SHIFT = 2 * 3600
+
+# The memo keeps Yahoo's one-bar answer, not this series, so without a copy
+# here every read of `GEL=X` -- and of every cross with a lari leg -- would
+# start a browser run. Ten minutes: the daily closes barely move inside that,
+# and the headline price is Yahoo's live quote anyway.
+TV_FX_TTL = 600
+_tv_fx_lock = threading.Lock()
+_tv_fx_cache: dict[tuple, tuple[float, list]] = {}
+
+
+def _tv_fx_rows(tv_symbol: str, count: int, timeframe: str) -> list:
+    key = (tv_symbol, count, timeframe)
+    with _tv_fx_lock:
+        hit = _tv_fx_cache.get(key)
+        if hit and time.time() - hit[0] < TV_FX_TTL:
+            return hit[1]
+    rows = pse.history_many([tv_symbol], count=count,
+                            timeframe=timeframe).get(tv_symbol) or []
+    if rows:
+        with _tv_fx_lock:
+            _tv_fx_cache[key] = (time.time(), rows)
+    return rows
+
+
+def tv_fx_pair(symbol: str) -> str | None:
+    """The six-letter pair TradingView's `FX_IDC:` feed spells this symbol as.
+
+    `GEL=X` is lari per dollar, so `USDGEL`; `EUR=X` is dollars per euro by
+    market convention (`USD_QUOTED_BASES`), so `EURUSD`; a cross is itself.
+    """
+    m = FX_ANY_RE.fullmatch(symbol.strip().upper())
+    if not m:
+        return None
+    code = m.group(1)
+    if len(code) == 6:
+        return code
+    return f"{code}USD" if code in S.USD_QUOTED_BASES else f"USD{code}"
+
+
+def tv_fx_chart(symbol: str, span: str, interval: str,
+                snapshot: dict | None = None) -> dict:
+    """Chart a currency Yahoo quotes but keeps no history for, from TradingView.
+
+    Yahoo answers `GEL=X` (and `USDGEL=X`, `EURGEL=X`) with a live price and
+    a single bar, so the page drew a one-point chart (seen 2026-12-01). Its
+    dollar legs cannot help: the lari leg *is* the one-bar answer. TradingView's
+    `FX_IDC:USDGEL` carries the daily closes, and its last close matched
+    Yahoo's quote (2.5811) to the digit. Yahoo's snapshot -- name, currency,
+    live price -- rides along, as in `fx_cross_chart`.
+
+    Raises LookupError when TradingView has no usable series; the caller then
+    keeps Yahoo's snapshot.
+    """
+    pair = tv_fx_pair(symbol)
+    if pair is None:
+        raise LookupError(f"{symbol!r} is not a currency symbol.")
+    tv_symbol = f"FX_IDC:{pair}"
+    weekly = interval == "1wk"
+    wide = S.FETCH_SPAN.get(span, span)
+    days = pse.RANGE_DAYS.get(wide, pse.RANGE_DAYS["5y"])
+    count = max(60, days // 7 + 8) if weekly else max(60, days * 5 // 7 + 10)
+    timeframe = pse.TIMEFRAME_WEEKLY if weekly else pse.TIMEFRAME_DAILY
+    rows = _tv_fx_rows(tv_symbol, count, timeframe)
+    bars = []
+    for row in rows:
+        try:
+            t, c = int(row[0]), float(row[4])
+        except (IndexError, TypeError, ValueError):
+            continue
+        # TradingView opens an FX day at 22:00 UTC the evening before (Monday
+        # is stamped Sunday 22:00); Yahoo stamps the same day at 00:00 UTC.
+        # Moved onto Yahoo's midnight so a cross divided out of one leg from
+        # each (`GELPHP=X` = `GEL=X` over `PHP=X`) finds shared days.
+        t = (t + TV_FX_DAY_SHIFT) // 86400 * 86400
+        if c > 0:
+            bars.append({"t": t, "c": c})
+    bars.sort(key=lambda p: p["t"])
+    cutoff = time.time() - pse.RANGE_DAYS.get(span, pse.RANGE_DAYS["3mo"]) * 86400
+    points = [p for p in bars if p["t"] >= cutoff]
+    tail = [p for p in bars if p["t"] < cutoff]
+    if len(points) < 2:
+        raise LookupError(f"No TradingView history for {symbol!r}.")
+
+    out = dict(snapshot or {})
+    last = points[-1]["c"]
+    out.update({
+        "symbol": out.get("symbol") or symbol,
+        "name": out.get("name") or f"{pair[:3]}/{pair[3:]}",
+        "currency": out.get("currency") or pair[3:],
+        "exchange": out.get("exchange") or "CCY",
+        "type": "CURRENCY",
+        "priceHint": crypto.price_hint(last),
+        "previousClose": points[-2]["c"],
+        "marketPrice": out.get("marketPrice") or last,
+        "points": points,
+        "historyTail": tail,
+        "source": "TradingView (FX_IDC)",
+    })
+    for field in ("barVolumes", "extendedLastBar", "livePrint"):
+        out.pop(field, None)
+    try:
+        out["trend"] = trend.classify([p["c"] for p in points])
+    except ValueError:
+        out["trend"] = None
     return out
 
 
@@ -178,4 +313,157 @@ def weekend_proxy(card: dict) -> dict:
         # as this minute's.
         "age": int(age),
     }
+    return out
+
+
+def live_proxy(card: dict, now: float | None = None) -> dict:
+    """Use Coins.ph's USDC/PHP price as the peso pair's newest bar while Yahoo is quiet.
+
+    The FX week trades around the clock, but Yahoo's USD/PHP prints thin out
+    after Manila's business day: on 2026-12-01 at 02:44 Manila its last print
+    was 84 minutes old, so the newest bar -- today's, still forming -- read
+    "close" and the page called it settled. It was not; it was a stale print
+    of a session still open. Coins.ph's USDC/PHP book was trading at that
+    minute, so its price for the same UTC day stands in for the newest bar.
+
+    Only the newest bar, only while Yahoo's regular window is open and its own
+    basis is "close", never from a disk copy, and never from a Coins.ph copy
+    older than twice its cache life. `liveProxy` names the source and keeps
+    Yahoo's figure, so the page says whose price it is (as with the weekend).
+    An outage is a no-op: the chart stays what Yahoo drew.
+    """
+    points = card.get("points") or []
+    if not points or card.get("cached"):
+        return card
+    now = time.time() if now is None else now
+    session = card.get("session") or {}
+    if not session.get("coversLastBar") or not S._within(session.get("regular"), now):
+        return card
+    if S.last_bar_basis(card, now) != "close":
+        return card
+    try:
+        bars, age, stale = coinsph.daily()
+    except coinsph.CoinsError:
+        return card
+    if stale or age > 2 * coinsph.CACHE_TTL:
+        return card
+    last = points[-1]
+    day = int(last["t"]) // coinsph.DAY * coinsph.DAY
+    price = bars.get(day)
+    if not price or price <= 0:
+        return card
+    out = dict(card)
+    out["points"] = points[:-1] + [dict(last, c=float(price))]
+    out["liveProxy"] = {
+        "source": "Coins.ph",
+        "pair": "USDC/PHP",
+        "price": float(price),
+        "t": int(last["t"]),
+        "yahooPrice": last.get("c"),
+        "age": int(age),
+    }
+    return out
+
+
+# A daily FX series is two feeds when it keeps jumping by more than this and
+# coming straight back. Measured 2026-12-01: Yahoo's PKR=X mixes ~276.2
+# (the State Bank of Pakistan's 276.41 that day) with ~267.5, a 3.2% gap no
+# market traded, and flips between them 30 times in three months.
+TWO_FEED_JUMP = 0.02       # one leg of a flip, as a log move
+TWO_FEED_BACK = 0.005      # how close the return must land to the bar before
+TWO_FEED_LOOK = 6          # bars a flip may take to come back
+TWO_FEED_MIN = 8           # flips in the newest TWO_FEED_BARS to call it two feeds
+TWO_FEED_BARS = 66         # about three months of weekdays
+# Measured on every saved currency chart 2026-12-01: PKR=X and PKRUSD=X count
+# 15; no other dollar pair counts more than 3 (IDR=X), most count 0.
+
+
+def two_feed_flips(points: list) -> int:
+    """How many times a series jumps past TWO_FEED_JUMP and comes back.
+
+    A flip is a jump of more than 1.5% that a later bar, within six bars,
+    undoes to within 0.5% of the level before it. A real devaluation moves
+    once and stays, so it counts nothing; a series stitched from two feeds
+    at different levels counts every round trip.
+    """
+    closes = []
+    for p in points or []:
+        try:
+            c = float(p["c"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if c > 0:
+            closes.append(c)
+    flips = 0
+    i = 1
+    while i < len(closes):
+        before = closes[i - 1]
+        jump = math.log(closes[i] / before)
+        if abs(jump) > TWO_FEED_JUMP:
+            for k in range(i + 1, min(len(closes), i + 1 + TWO_FEED_LOOK)):
+                if abs(math.log(closes[k] / before)) < TWO_FEED_BACK:
+                    flips += 1
+                    i = k
+                    break
+        i += 1
+    return flips
+
+
+def is_two_feed(symbol: str, points: list) -> bool:
+    """A dollar pair (`PKR=X`, `USDPKR=X`, `PKRUSD=X`) whose recent bars flip."""
+    m = FX_ANY_RE.fullmatch((symbol or "").strip().upper())
+    if not m or (len(m.group(1)) == 6 and "USD" not in (m.group(1)[:3], m.group(1)[3:])):
+        return False
+    return two_feed_flips((points or [])[-TWO_FEED_BARS:]) >= TWO_FEED_MIN
+
+
+def two_feed_repair(symbol: str, span: str, interval: str, yahoo: dict) -> dict:
+    """Yahoo's chart of a two-feed currency, redrawn from TradingView's FX feed.
+
+    Yahoo's line for such a pair is not one market (see TWO_FEED_JUMP), so
+    its bars, its badge and possibly its headline are swapped for
+    `FX_IDC:USDxxx`, which matched the central bank's fix. A pair quoted
+    against the dollar the other way (`PKRUSD=X`) is the dollar pair
+    inverted: TradingView's own `FX_IDC:PKRUSD` sat 1% off the fix.
+    Yahoo's live price is kept only when it agrees with the clean close.
+
+    Raises LookupError or pse.PseError when TradingView has nothing; the
+    caller then keeps Yahoo's chart.
+    """
+    sym = symbol.strip().upper()
+    m = FX_ANY_RE.fullmatch(sym)
+    if not m:
+        raise LookupError(f"{symbol!r} is not a currency symbol.")
+    code = m.group(1)
+    invert = (len(code) == 6 and code[3:] == "USD"
+              and code[:3] not in S.USD_QUOTED_BASES)
+    source = f"{code[:3]}=X" if invert else sym
+    clean = tv_fx_chart(source, span, interval)
+    if invert:
+        flip = lambda rows: [{"t": p["t"], "c": 1.0 / p["c"]}
+                             for p in rows if p.get("c")]
+        clean["points"] = flip(clean["points"])
+        clean["historyTail"] = flip(clean.get("historyTail") or [])
+    points = clean["points"]
+    last = points[-1]["c"]
+    out = dict(yahoo)
+    for field in ("barVolumes", "extendedLastBar", "livePrint", "quality"):
+        out.pop(field, None)
+    live = yahoo.get("marketPrice")
+    if not (isinstance(live, (int, float)) and live > 0
+            and abs(math.log(live / last)) < TWO_FEED_BACK):
+        live = last
+    out.update({
+        "points": points,
+        "historyTail": clean.get("historyTail") or [],
+        "previousClose": points[-2]["c"] if len(points) > 1 else last,
+        "marketPrice": live,
+        "priceHint": crypto.price_hint(last),
+        "source": "TradingView (FX_IDC)",
+        "twoFeedFixed": True,
+    })
+    try:
+        out["trend"] = trend.classify([p["c"] for p in points])
+    except ValueError:
+        out["trend"] = None
     return out

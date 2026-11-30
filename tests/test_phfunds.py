@@ -216,7 +216,19 @@ class ChartPayloadTests(unittest.TestCase):
         self.assertEqual(payload["marketPrice"], payload["points"][-1]["c"])
         self.assertEqual(payload["currency"], "PHP")
         self.assertTrue(payload["fundSeries"])
+        self.assertEqual(payload["navDate"],
+                         datetime.datetime.fromtimestamp(bars[-1]["t"], datetime.timezone.utc).date().isoformat())
+        self.assertIsInstance(payload["navLagDays"], int)
         self.assertNotIn("unit", payload)      # a NAVPU is money, not a percent
+
+    def test_nav_lag_skips_the_weekend(self):
+        friday = datetime.datetime(2026, 11, 27, tzinfo=datetime.timezone.utc)
+        bars = [{"t": int(friday.timestamp()), "c": 1.0}]
+        status = phfunds.nav_status(bars, today=datetime.date(2026, 11, 30))
+        self.assertEqual(status["navDate"], "2026-11-27")
+        self.assertEqual(status["navLagDays"], 1)
+        self.assertEqual(phfunds.fund_facts("BPI-MM")["fee"], 0.50)
+        self.assertIsNone(phfunds.fund_facts("BPI-INFRA"))
 
     def test_the_badge_reads_the_points_drawn(self):
         payload = phfunds._chart_payload("BPI-INFRA", self._bars(), "3mo", "1d")

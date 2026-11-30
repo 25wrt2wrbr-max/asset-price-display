@@ -55,7 +55,8 @@ function fillAssetMeta(d) {
     after: "last bar is the after-hours price",
     weekend: "last bar is Coins.ph's USDC/PHP weekend price",
   }[d.lastBarBasis];
-  if (basisNote) more.push(basisNote);
+  if (d.liveProxy && d.lastBarBasis === "live") more.push("last bar is Coins.ph's USDC/PHP live price (Yahoo is quiet)");
+  else if (basisNote) more.push(basisNote);
   else if (!d.lastBarBasis && d.extendedLastBar) more.push("last bar includes after-hours");
   // A series the source has stopped printing: the hero figure above is that old
   // bar's close, not a price now, and the line has to say so before the reader
@@ -92,6 +93,23 @@ function fillAssetMeta(d) {
       el.assetAbout.hidden = true;
     }
   }
+}
+
+/* Text the live clock is allowed to leave stale. The dollar print, the
+   window percent (peso print when that view is on), and the 1-day chip. */
+function liveTickSignature(d) {
+  const v = typeof shownData === "function" ? shownData() : d;
+  const pts = (v && v.points) || [];
+  const last = pts.length ? pts[pts.length - 1].c : null;
+  const first = pts.length > 1 ? pts[0].c : null;
+  const price = typeof formatPrice === "function" ? formatPrice(last, v) : String(last);
+  const windowPct = first ? ((last / first - 1) * 100).toFixed(2) : "";
+  const raw = (d && d.points) || [];
+  let day = "";
+  if (raw.length > 1 && raw[raw.length - 2].c > 0 && Number.isFinite(raw[raw.length - 1].c)) {
+    day = ((raw[raw.length - 1].c / raw[raw.length - 2].c - 1) * 100).toFixed(1);
+  }
+  return price + "|" + windowPct + "|" + day;
 }
 
 function renderAll(opts = {}) {
@@ -134,35 +152,42 @@ function renderAll(opts = {}) {
     // why a rising yield is bearish.
     const isYield = Boolean(d.yieldSeries || d.unit === "%");
     el.heroDelta.hidden = false;
-    el.heroDelta.textContent = "";
     el.heroDelta.title = isYield
       ? `${SPAN_WORDS[RANGE] || "Window"} move in the plotted yield, ${from} to the latest bar`
       : `${SPAN_WORDS[RANGE] || "Window"} change, ${from} to the latest close`;
 
-    const glyph = document.createElement("span");
-    glyph.setAttribute("aria-hidden", "true");
-    glyph.textContent = up ? "▲" : "▼";
-
-    const val = document.createElement("span");
-    val.className = "delta-val " + (up ? "up" : "down");
     const amount = isYield
       ? `${up ? "+" : "−"}${nf(digitsFor(d)).format(Math.abs(diff))} pt`
       : formatDelta(diff, v);
-    val.textContent = `${amount} (${up ? "+" : "−"}${Math.abs(pct).toFixed(2)}%)`;
-
-    const label = document.createElement("span");
     const words = SPAN_WORDS[RANGE];
-    label.textContent =
+    const labelText =
       `${isYield ? "yield move" : words ? words.toLowerCase() + " move" : "window move"}, since ${from}`;
-
-    el.heroDelta.append(glyph, val, label);
+    // Reuse the three nodes on a live tick. Building them again every half
+    // minute allocates for a line whose shape never changes.
+    let glyph = el.heroDelta.querySelector("[data-delta='g']");
+    let val = el.heroDelta.querySelector("[data-delta='v']");
+    let label = el.heroDelta.querySelector("[data-delta='l']");
+    if (!glyph || !val || !label) {
+      el.heroDelta.textContent = "";
+      glyph = document.createElement("span");
+      glyph.dataset.delta = "g";
+      glyph.setAttribute("aria-hidden", "true");
+      val = document.createElement("span");
+      val.dataset.delta = "v";
+      label = document.createElement("span");
+      label.dataset.delta = "l";
+      el.heroDelta.append(glyph, val, label);
+    }
+    glyph.textContent = up ? "▲" : "▼";
+    val.className = "delta-val " + (up ? "up" : "down");
+    val.textContent = `${amount} (${up ? "+" : "−"}${Math.abs(pct).toFixed(2)}%)`;
+    label.textContent = labelText;
   } else {
     el.heroDelta.hidden = true;
   }
 
   if (!live) {
     if (typeof drawPesoToggle === "function") drawPesoToggle();
-    drawQuickStats();
     drawProfitOdds();
     drawMinInvest();
     drawLastVolume();
@@ -170,16 +195,20 @@ function renderAll(opts = {}) {
     drawHalt();
     drawQuality();
   }
+  // The 1-day chip is the newest close over the one before it, so a live
+  // tick has to redraw it. The badge and the odds stay on the full re-read.
+  drawQuickStats();
   // Fee / break-even lines follow the newest close on live ticks too.
   drawPseFees();
   // Sell-net / board-lot hero lines track the live price.
   if (typeof desksuggestOnChart === "function") desksuggestOnChart(d);
-  drawChart({ keep: live });
+  drawChart({ keep: live, patch: live });
+  if (live && !el.tableWrap.hidden && typeof patchLastTableRow === "function") patchLastTableRow();
   if (!live && typeof loadLabelStrip === "function") loadLabelStrip(d.symbol);
   if (!live && typeof loadDividends === "function") loadDividends(d.symbol);
   if (!live && typeof loadBenchmarkLine === "function") loadBenchmarkLine(d);
   if (!live && typeof loadBeatCash === "function") loadBeatCash(d);
-  if (!live || !el.tableWrap.hidden) drawTable();
+  if (!live) drawTable();
   if (!live) comparisonPrimaryChanged(d);
   const journal = document.getElementById("journalBtn");
   const pin = document.getElementById("sixPackPin");

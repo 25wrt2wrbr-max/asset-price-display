@@ -177,6 +177,7 @@
             </span>
           </div>
         </div>
+        <p class="chart-measure" id="chartMeasure" hidden></p>
 
         <div class="table-wrap" id="tableWrap" hidden></div>
         <!-- The past year's labels, one slice per bar (static/labelstrip.js). -->
@@ -337,6 +338,9 @@
           </form>
         </details>
 
+        <p class="watch-hint" id="quotationLine" hidden></p>
+        <p class="watch-hint halt-watch" id="haltWatchLine" hidden></p>
+        <p class="watch-hint" id="watchDatesLine" hidden></p>
         <ul class="watch-list" id="watchList" aria-label="Watchlist"></ul>
         <p class="watch-stats" id="watchStats" hidden></p>
         <div class="watch-heat" id="watchHeat" hidden>
@@ -359,7 +363,8 @@
         <section id="alarmSection" aria-labelledby="alarmHeading" hidden>
           <h3 id="alarmHeading">Price alarms</h3>
           <ul class="alarm-list" id="alarmList"></ul>
-          <p class="watch-hint">Checked every minute, even while you look at other assets. Saved in this browser.</p>
+          <p class="watch-hint" id="alarmEditNote" role="status"></p>
+          <p class="watch-hint">Checked every minute, even while you look at other assets. A triggered alarm can be armed again, or set to a new price. Saved in this browser.</p>
         </section>
       </section>
     </aside>
@@ -453,6 +458,7 @@
 <script src="static/peso.js"></script>
 <script src="static/benchmark.js"></script>
 <script src="static/watchlist.js"></script>
+<script src="static/quotation.js"></script>
 <script src="static/heatmap.js"></script>
 <script src="static/watch-changes.js"></script>
 <script src="static/alarms.js"></script>

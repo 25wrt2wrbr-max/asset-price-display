@@ -66,6 +66,12 @@ class MarketStatusTests(unittest.TestCase):
     def test_summary_names_the_fallback(self):
         note = recent.summarize({"rows": [], "stats": {"US": {"universe": 4, "fallback": ["A", "B"]}}})
         self.assertIn("2 read from Nasdaq closes", note)
+        ph = recent.summarize({"rows": [], "stats": {"Philippines": {
+            "universe": 10, "count": 2,
+            "fallback": ["PSE:TEL", "PSE:BDO"],
+            "fallbackSource": "PSE Edge"}}})
+        self.assertIn("2 read from PSE Edge", ph)
+        self.assertNotIn("Nasdaq", ph)
 
 
 class DiskcacheByteCapTests(unittest.TestCase):

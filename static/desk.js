@@ -41,7 +41,10 @@ function quoteFreshness(data) {
     return {
       kind: "live",
       text: word,
-      title: (data.source ? "via " + data.source + " · " : "") + "Newest bar is still moving (" + word + ")",
+      title: (data.liveProxy && data.liveProxy.source
+          ? "via " + data.liveProxy.source + " " + (data.liveProxy.pair || "") + " · "
+          : data.source ? "via " + data.source + " · " : "")
+        + "Newest bar is still moving (" + word + ")",
     };
   }
   if (basis === "close" || !basis) {

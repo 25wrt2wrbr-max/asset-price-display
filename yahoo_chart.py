@@ -554,6 +554,13 @@ def last_bar_basis(data: dict, now: float | None = None) -> str:
     if points and (data.get("weekendProxy") or {}).get("stamps"):
         if points[-1]["t"] == data["weekendProxy"]["stamps"][-1]:
             return "weekend"
+    # The peso pair's newest bar carries Coins.ph's USDC/PHP price because
+    # Yahoo's print went quiet while the FX week is open (`live_proxy`): a
+    # price trading now, never from a disk copy.
+    proxy = data.get("liveProxy") or {}
+    if (proxy and points and proxy.get("t") == points[-1].get("t")
+            and not data.get("cached")):
+        return "live"
     session = data.get("session") or {}
     if not points or not session.get("coversLastBar"):
         return "close"
@@ -586,6 +593,39 @@ def last_bar_basis(data: dict, now: float | None = None) -> str:
 def _within(window, now: float) -> bool:
     """Whether `now` falls inside a `[start, end]` window (None-safe)."""
     return bool(window) and len(window) == 2 and window[0] <= now < window[1]
+
+
+def bars_as_scored(bars, raw_meta: dict | None, now: float | None = None):
+    """`(stamps, closes, volumes)` as the chart scores them.
+
+    The stored bars stay the official closes. While pre-market or after-hours
+    is open and Yahoo has not published today's bar, this appends the same
+    print `live_point` draws, so a table row and the chart it opens are one
+    series. Callers score this copy. They do not store it.
+    """
+    stamps, closes, volumes = bars[0], bars[1], bars[2]
+    if not stamps:
+        return stamps, closes, volumes
+    last = int(stamps[-1])
+    meta = raw_meta or {}
+    card = {
+        "points": [{"t": int(stamp), "c": float(close)}
+                   for stamp, close in zip(stamps, closes)],
+        "livePrint": live_print(meta, last),
+        "session": session_window(meta, last),
+    }
+    drawn = live_point(card, now=now)
+    if drawn is card:
+        return stamps, closes, volumes
+    added = len(drawn["points"]) - len(card["points"])
+    vols = list(volumes)
+    if added > 0:
+        vols.extend([None] * added)
+    return (
+        [point["t"] for point in drawn["points"]],
+        [point["c"] for point in drawn["points"]],
+        vols,
+    )
 
 
 def live_point(card: dict, now: float | None = None) -> dict:

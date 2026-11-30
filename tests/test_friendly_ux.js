@@ -21,6 +21,23 @@ const page = read("static/page.js");
 assert.match(page, /function fillAssetMeta/);
 assert.match(page, /if \(!live\) fillAssetMeta/);
 assert.match(page, /A live quote tick only moves the newest close/);
+assert.match(page, /drawChart\(\{ keep: live, patch: live \}\)/);
+assert.match(page, /data-delta/);
+
+const chart = read("static/chart.js");
+assert.match(chart, /function tryPatchLiveChart/);
+assert.match(chart, /if \(opts\.patch && tryPatchLiveChart\(\)\) return/);
+
+const main = read("static/main.js");
+assert.match(main, /panel\.open/);
+assert.match(main, /staleCompare/);
+
+const rates = read("static/rates.js");
+assert.match(rates, /if \(!document\.hidden\) loadRates\(\)/);
+
+const suggest = read("static/desksuggest.js");
+assert.match(suggest, /if \(document\.hidden\) return/);
+assert.match(suggest, /morningDesk/);
 
 const tables = read("static/tables.js");
 assert.match(tables, /Turn began/);

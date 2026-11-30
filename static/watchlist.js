@@ -149,6 +149,7 @@ function saveWatch() {
   watchHadLocal = true;
   try { localStorage.setItem(WATCH_KEY, JSON.stringify(state.watch)); } catch {}
   declareWatch();
+  if (typeof loadWatchDates === "function") loadWatchDates();
 }
 
 function parseWatchItems(raw) {
@@ -780,6 +781,35 @@ function startDragScroll() {
   dragScrollRaf = requestAnimationFrame(dragScrollStep);
 }
 
+/* Where an up/down button sends a row: the slot of its nearest *shown*
+   neighbour, so a group filter never makes a press swap with a hidden row and
+   look like it did nothing. -1 when there is no neighbour that way. */
+function watchStepTarget(order, shown, symbol, dir) {
+  const at = shown.indexOf(symbol);
+  if (at < 0) return -1;
+  const next = shown[at + (dir < 0 ? -1 : 1)];
+  if (next === undefined) return -1;
+  return order.indexOf(next);
+}
+
+/* The order the rail drew its rows in, read back from the rows themselves. */
+function shownWatchSymbols() {
+  return [...el.watchList.children].map((li) => li.dataset.symbol).filter(Boolean);
+}
+
+function stepWatch(symbol, dir) {
+  const order = state.watch.map((it) => it.symbol);
+  const to = watchStepTarget(order, shownWatchSymbols(), symbol, dir);
+  if (to < 0 || !reorderWatch(symbol, to)) return;
+  // The repaint threw the pressed button away; focus its twin on the moved row,
+  // or the other arrow when the row has reached an end.
+  const row = [...el.watchList.children].find((li) => li.dataset.symbol === symbol);
+  if (!row) return;
+  const want = row.querySelector(dir < 0 ? ".watch-up" : ".watch-down");
+  const other = row.querySelector(dir < 0 ? ".watch-down" : ".watch-up");
+  (want && !want.disabled ? want : other || want)?.focus();
+}
+
 /* Focus and the DOM order are rebuilt by every repaint, so a keyboard nudge
    restores both by hand: move the row it acted on, then put focus back. */
 function nudgeWatch(symbol, step) {
@@ -812,6 +842,8 @@ function drawWatchList() {
     empty.textContent = "Nothing saved yet. Chart a symbol, then press Add to watchlist.";
     list.append(empty);
     el.watchHint.textContent = "";
+    const haltEmpty = document.getElementById("haltWatchLine");
+    if (haltEmpty) { haltEmpty.hidden = true; haltEmpty.textContent = ""; }
     syncWatchToggle();
     if (typeof drawWatchHeat === "function") drawWatchHeat();
     if (typeof syncTableStars === "function") syncTableStars();
@@ -838,12 +870,23 @@ function drawWatchList() {
   });
   el.watchHint.textContent = (
     state.watch.length > 1
-      ? "Click a symbol to chart it. Drag the grip — or focus it and press ↑/↓ — to reorder."
+      ? "Click a symbol to chart it. Use the ▲/▼ buttons or drag the grip to reorder."
       : "Click a symbol to chart its last three months."
   ) + (activeWatchItem() ? " The highlighted row is the chart on screen." : "")
     + (anyVerdict ? " Each tag is that row's three-month verdict" +
         (anyLean ? ", and a lighter tag is a lean it has not confirmed — only a steady lean gets one." : ".") : "")
     + (anyOdds ? " The chance figure is each chart's own three-month estimate." : "");
+
+  const haltLine = document.getElementById("haltWatchLine");
+  if (haltLine && typeof haltWatchLine === "function") {
+    const text = haltWatchLine(state.watch.map((item) => {
+      const quote = state.watchQuotes[item.symbol];
+      const halt = quote && quote.data && quote.data.halt;
+      return halt ? { symbol: item.symbol, halt } : null;
+    }).filter(Boolean));
+    haltLine.hidden = !text;
+    haltLine.textContent = text;
+  }
 
   state.watch.forEach((item) => {
     const quote = state.watchQuotes[item.symbol];
@@ -880,6 +923,7 @@ function drawWatchList() {
 
     const li = document.createElement("li");
     li.className = "watch-item" + (active ? " is-active" : "");
+    li.dataset.symbol = item.symbol;
 
     const pick = document.createElement("button");
     pick.type = "button";
@@ -968,6 +1012,25 @@ function drawWatchList() {
     const name = document.createElement("span");
     name.className = "watch-name";
     name.textContent = item.name;
+    const rowHalt = quote && quote.data && quote.data.halt;
+    if (rowHalt && rowHalt.action) {
+      const h = document.createElement("span");
+      h.className = "halt-tag";
+      h.textContent = rowHalt.action === "Suspension" ? "Suspended" : "Halted";
+      h.title = (typeof haltPhrase === "function" ? haltPhrase(rowHalt) : rowHalt.action)
+        + " (via PSE Edge).";
+      id.append(h);
+    }
+    if (typeof quotationNote === "function") {
+      const qn = quotationNote(item.symbol);
+      if (qn) {
+        const qSpan = document.createElement("span");
+        qSpan.className = "watch-foreign";
+        qSpan.textContent = qn.text;
+        qSpan.title = qn.title;
+        name.append(document.createTextNode(" · "), qSpan);
+      }
+    }
 
     const chg = document.createElement("span");
     if (quote && quote.data && Number.isFinite(quote.pct)) {
@@ -1145,8 +1208,32 @@ function drawWatchList() {
       setStatus(`Removed ${item.symbol} from the watchlist.`);
     });
 
-    li.append(grip, pick, remove);
+    // Up/down buttons: one press moves the row one place. Ends are set after
+    // the loop, once the drawn order is known.
+    const steps = document.createElement("span");
+    steps.className = "watch-steps";
+    for (const [cls, glyph, dir, word] of [["watch-up", "▲", -1, "up"], ["watch-down", "▼", 1, "down"]]) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "watch-step " + cls;
+      b.textContent = glyph;
+      b.title = `Move ${word}`;
+      b.setAttribute("aria-label", `Move ${item.symbol} ${word}`);
+      b.addEventListener("click", (ev) => { ev.stopPropagation(); stepWatch(item.symbol, dir); });
+      steps.append(b);
+    }
+
+    li.append(grip, steps, pick, remove);
     list.append(li);
+  });
+
+  // The first shown row cannot go up, the last cannot go down.
+  const drawn = [...list.querySelectorAll(":scope > .watch-item")];
+  drawn.forEach((li, i) => {
+    const up = li.querySelector(".watch-up");
+    const down = li.querySelector(".watch-down");
+    if (up) up.disabled = i === 0;
+    if (down) down.disabled = i === drawn.length - 1;
   });
 
   if (!list.children.length && state.watch.length) {

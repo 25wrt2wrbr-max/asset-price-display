@@ -13,6 +13,33 @@ const DIVIDEND_TTL = 6 * 60 * 60 * 1000;
 const dividendState = { symbol: null, data: null };
 let dividendTimer = null;
 
+function watchDatesText(dates) {
+  if (!dates || !dates.length) return "";
+  const bits = dates.slice(0, 6).map((d) => {
+    const what = d.event === "rights" ? "rights" : (d.kind || "dividend");
+    const extra = d.rate ? " (" + d.rate + ")" : "";
+    return (d.ticker || d.symbol) + " " + what + " ex " + d.ex + extra;
+  });
+  return "Ex-dates: " + bits.join("; ") + ".";
+}
+
+function drawWatchDates(dates) {
+  const line = document.getElementById("watchDatesLine");
+  if (!line) return;
+  const text = watchDatesText(dates);
+  line.hidden = !text;
+  line.textContent = text;
+}
+
+function loadWatchDates() {
+  const line = document.getElementById("watchDatesLine");
+  if (!line || typeof requestJSON !== "function" || typeof state === "undefined") return;
+  const symbols = (state.watch || []).map((item) => item.symbol).filter(isPseChartSymbol);
+  if (!symbols.length) { drawWatchDates([]); return; }
+  const url = "/api/watch-dates?symbols=" + encodeURIComponent(symbols.join(","));
+  requestJSON(url).then((body) => drawWatchDates(body && body.dates)).catch(() => {});
+}
+
 function isPseChartSymbol(symbol) {
   return /^(PSE:|EDGE:)/i.test(String(symbol || "")) || /\.PS$/i.test(String(symbol || ""));
 }
@@ -167,5 +194,5 @@ async function fetchDividends(symbol) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { dividendMarks, dividendAmountText, dividendSentence, isPseChartSymbol, manilaDay };
+  module.exports = { dividendMarks, dividendAmountText, dividendSentence, isPseChartSymbol, manilaDay, watchDatesText };
 }

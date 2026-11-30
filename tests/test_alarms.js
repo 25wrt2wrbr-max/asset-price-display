@@ -47,4 +47,29 @@ app.checkAlarms(bar('PSE:ALI', 31, { trend: { label: 'bearish' } }));
 assert.deepEqual(rung, []);  // crossed but still bearish
 app.checkAlarms(bar('PSE:ALI', 32, { trend: { label: 'bullish' } }));
 assert.deepEqual(rung, ['PSE:ALI:up']);
-console.log('Price alarm crossing, reload, one-shot and label-gate checks passed.');
+
+// A triggered alarm can be armed again, at the same price or a new one.
+const firedId = vm.runInContext('alarms.find((a) => a.symbol === "BTC-USD").id', app);
+assert.equal(app.rearmAlarm(firedId, 100).ok, true);
+assert.equal(vm.runInContext('alarms.find((a) => a.id === ' + JSON.stringify(firedId) + ').fired', app), null);
+app.checkAlarms(bar('BTC-USD', 130));          // still above 100: no new cross
+assert.deepEqual(rung, ['PSE:ALI:up']);
+app.checkAlarms(bar('BTC-USD', 90));
+assert.deepEqual(rung, ['PSE:ALI:up', 'BTC-USD:down']);
+
+assert.ok(vm.runInContext('alarms.find((a) => a.id === ' + JSON.stringify(firedId) + ').fired', app));
+assert.equal(app.rearmAlarm(firedId, 150).ok, true);
+assert.equal(vm.runInContext('alarms.find((a) => a.id === ' + JSON.stringify(firedId) + ').target', app), 150);
+app.checkAlarms(bar('BTC-USD', 140));
+assert.equal(rung.length, 2);
+app.checkAlarms(bar('BTC-USD', 150));
+assert.deepEqual(rung, ['PSE:ALI:up', 'BTC-USD:down', 'BTC-USD:up']);
+
+// The price it sits on is not a new trigger. A blank price is not either.
+app.state.data = bar('BTC-USD', 150);
+assert.equal(app.rearmAlarm(firedId, 150).reason, 'now');
+assert.ok(vm.runInContext('alarms.find((a) => a.id === ' + JSON.stringify(firedId) + ').fired', app));
+assert.equal(app.rearmAlarm(firedId, 'nope').reason, 'bad');
+assert.ok(vm.runInContext('alarms.find((a) => a.id === ' + JSON.stringify(firedId) + ').fired', app));
+
+console.log('Price alarm crossing, reload, one-shot, label-gate and re-arm checks passed.');

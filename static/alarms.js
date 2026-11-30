@@ -15,6 +15,10 @@ const ALARM_POLL = 60 * 1000;
 
 let alarms = [];
 let alarmAudio = null;
+/* Ids the user just armed again. The next save tells the server to drop the
+   fired flag. A plain save must not, or a tab that has not heard about a
+   firing yet would wipe it. */
+let pendingRearm = new Set();
 
 function loadAlarms() {
   try {
@@ -42,8 +46,15 @@ function syncAlarmBadge() {
 }
 
 function syncAlarmsToServer() {
-  if (typeof postJSON !== "function") return;
-  postJSON("/api/alarms", alarms).catch(() => {});
+  if (typeof postJSON !== "function") {
+    pendingRearm.clear();
+    return;
+  }
+  const ids = [...pendingRearm];
+  const body = alarms.map((a) => ids.includes(a.id) ? { ...a, rearm: true } : a);
+  postJSON("/api/alarms", body).then(() => {
+    ids.forEach((id) => pendingRearm.delete(id));
+  }).catch(() => {});
 }
 
 async function restoreAlarmsFromServer() {
@@ -67,7 +78,7 @@ async function restoreAlarmsFromServer() {
     let changed = false;
     for (const local of alarms) {
       const srv = byId.get(local.id);
-      if (srv && srv.fired && !local.fired) {
+      if (srv && srv.fired && !local.fired && !pendingRearm.has(local.id)) {
         local.fired = srv.fired;
         local.last = srv.last;
         changed = true;
@@ -152,6 +163,49 @@ function addAlarm(data, target, needLabel) {
   return a;
 }
 
+function alarmSnapData(a) {
+  if (typeof state !== "undefined" && state.data && alarmSym(state.data.symbol) === alarmSym(a.symbol)) {
+    return state.data;
+  }
+  return { symbol: a.symbol, currency: a.currency, unit: a.unit };
+}
+
+/* The newest live price for this symbol, when the open chart is that asset.
+   A disk copy is not used, same rule as firing. */
+function liveAlarmPrice(symbol) {
+  if (typeof state === "undefined" || !state.data) return null;
+  if (alarmSym(state.data.symbol) !== alarmSym(symbol)) return null;
+  return alarmPrice(state.data);
+}
+
+/* Arm a triggered alarm again, at `target` (the old level, or a new one).
+   The last live price becomes the new reference, so it waits for a fresh
+   cross instead of ringing for the cross that already happened. */
+function rearmAlarm(id, target) {
+  const a = alarms.find((x) => x.id === id);
+  if (!a) return { ok: false, reason: "missing" };
+  const snapped = snapAlarmTarget(alarmSnapData(a), target);
+  if (!Number.isFinite(snapped) || (snapped <= 0 && a.unit !== "%")) {
+    return { ok: false, reason: "bad" };
+  }
+  const live = liveAlarmPrice(a.symbol);
+  if (live !== null && live === snapped) {
+    return { ok: false, reason: "now" };
+  }
+  a.target = snapped;
+  a.fired = null;
+  if (live !== null) a.last = live;
+  pendingRearm.add(a.id);
+  saveAlarms();
+  redrawChartForAlarm(a.symbol);
+  return { ok: true, alarm: a };
+}
+
+function alarmEditNote(text) {
+  const note = document.getElementById("alarmEditNote");
+  if (note) note.textContent = text || "";
+}
+
 function removeAlarm(id) {
   const gone = alarms.find((a) => a.id === id);
   alarms = alarms.filter((a) => a.id !== id);
@@ -168,6 +222,7 @@ function checkAlarms(data) {
   const key = alarmSym(data.symbol);
   const labelNow = data.trend && data.trend.label;
   let changed = false;
+  let rang = false;
   for (const a of alarms) {
     if (a.fired || alarmSym(a.symbol) !== key) continue;
     const dir = alarmCrossed(a.last, price, a.target);
@@ -177,6 +232,7 @@ function checkAlarms(data) {
       // with the right label can still count as a cross.
       if (a.needLabel && labelNow !== a.needLabel) continue;
       changed = true;
+      rang = true;
       a.last = price;
       a.fired = { at: Date.now(), price, dir };
       ringAlarm(a);
@@ -187,6 +243,13 @@ function checkAlarms(data) {
     if (a.last !== price) { a.last = price; changed = true; }
   }
   if (changed) { saveAlarms(); drawAlarms(); }
+  return rang;
+}
+
+function alarmInputValue(a) {
+  const sample = { unit: a.unit, currency: a.currency, symbol: a.symbol, priceHint: a.priceHint };
+  if (typeof digitsFor === "function") return Number(a.target).toFixed(digitsFor(sample));
+  return String(a.target);
 }
 
 function alarmFmt(value, a) {
@@ -216,10 +279,29 @@ function ringAlarm(a) {
     const p = document.createElement("p");
     p.className = "alarm-ring";
     p.textContent = "🔔 " + text + " ";
+    const again = document.createElement("button");
+    again.type = "button"; again.className = "ghost-btn"; again.textContent = "Arm again";
+    again.addEventListener("click", () => {
+      const result = rearmAlarm(a.id, a.target);
+      if (!result.ok) {
+        alarmEditNote(result.reason === "now"
+          ? "That is the price now. Type a level above or below it in the alarm list."
+          : "Type a price in the alarm list to arm it again.");
+        return;
+      }
+      p.remove();
+      banner.hidden = !banner.children.length;
+      alarmEditNote("");
+      drawAlarms();
+      drawAlarmForm();
+    });
     const ok = document.createElement("button");
     ok.type = "button"; ok.className = "ghost-btn"; ok.textContent = "Dismiss";
     ok.addEventListener("click", () => { p.remove(); banner.hidden = !banner.children.length; });
-    p.append(ok);
+    const actions = document.createElement("span");
+    actions.className = "alarm-ring-actions";
+    actions.append(again, ok);
+    p.append(actions);
     banner.append(p);
     banner.hidden = false;
   }
@@ -276,8 +358,43 @@ function drawAlarms() {
     open.addEventListener("click", () => { el.input.value = a.symbol; loadChart(a.symbol); });
     const what = document.createElement("span");
     what.className = "alarm-what";
+    let edit = null;
     if (a.fired) {
-      what.textContent = `went off ${a.fired.dir === "up" ? "▲" : "▼"} at ${alarmFmt(a.fired.price, a)} (level ${alarmFmt(a.target, a)})`;
+      what.textContent = `went off ${a.fired.dir === "up" ? "▲" : "▼"} at ${alarmFmt(a.fired.price, a)}`;
+      edit = document.createElement("span");
+      edit.className = "alarm-edit";
+      const input = document.createElement("input");
+      input.type = "text";
+      input.inputMode = "decimal";
+      input.autocomplete = "off";
+      input.spellcheck = false;
+      input.className = "alarm-price";
+      input.value = alarmInputValue(a);
+      input.setAttribute("aria-label", `Price for the ${a.symbol} alarm`);
+      const arm = document.createElement("button");
+      arm.type = "button";
+      arm.className = "watch-io-btn";
+      arm.textContent = "Arm again";
+      arm.setAttribute("aria-label", `Arm the ${a.symbol} alarm again at this price`);
+      const apply = () => {
+        const target = Number(String(input.value).replace(/,/g, ""));
+        const result = rearmAlarm(a.id, target);
+        if (result.ok) {
+          alarmEditNote("");
+          drawAlarms();
+          drawAlarmForm();
+          return;
+        }
+        input.setAttribute("aria-invalid", "true");
+        alarmEditNote(result.reason === "now"
+          ? "That is the price now. Pick a level above or below it."
+          : "Type a price to arm the alarm at.");
+      };
+      arm.addEventListener("click", apply);
+      input.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter") { ev.preventDefault(); apply(); }
+      });
+      edit.append(input, arm);
     } else {
       const side = Number.isFinite(a.last) ? (a.target >= a.last ? "▲ " : "▼ ") : "";
       const gate = a.needLabel ? ` · only while ${a.needLabel}` : "";
@@ -290,7 +407,9 @@ function drawAlarms() {
     del.textContent = a.fired ? "Clear" : "Remove";
     del.setAttribute("aria-label", `${del.textContent} alarm on ${a.symbol} at ${alarmFmt(a.target, a)}`);
     del.addEventListener("click", () => { removeAlarm(a.id); drawAlarmForm(); });
-    li.append(open, what, del);
+    li.append(open, what);
+    if (edit) li.append(edit);
+    li.append(del);
     list.append(li);
   }
   drawAlarmForm();

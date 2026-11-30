@@ -341,6 +341,16 @@ select.theme-pick { appearance: auto; padding-right: 8px; }
 /* No hover to reveal it on a touchscreen, so it is always visible there. */
 @media (hover: none) { .watch-grip { opacity: 1; } }
 
+/* Up/down buttons: always visible, so a row can be moved without dragging. */
+.watch-steps { flex: none; display: flex; flex-direction: column; gap: 1px; margin-left: -4px; }
+.watch-step {
+  cursor: pointer; background: none; border: 0; border-radius: 5px;
+  color: var(--text-secondary); font-size: 11px; line-height: 1; padding: 3px 6px;
+}
+.watch-step:hover:not(:disabled) { color: var(--text-primary); background: color-mix(in srgb, var(--text-primary) 8%, transparent); }
+.watch-step:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.watch-step:disabled { opacity: 0.25; cursor: default; }
+
 /* Rows reflow live under the pointer, so the lift is shadow + tint only. */
 .watch-item.is-dragging {
   background: color-mix(in srgb, var(--series-1) 14%, transparent);
@@ -795,6 +805,9 @@ main.card { border-radius: var(--radius-lg); }
 .recent td, .recent th { padding: 5px 9px; white-space: nowrap; text-align: left; }
 .recent td:nth-child(1), .recent th:nth-child(1) { width: 11.8%; }
 .recent td:nth-child(2), .recent th:nth-child(2) { width: 20.5%; white-space: normal; }
+.recent .pin-name { position: sticky; left: 0; z-index: 2; background: var(--surface-1); }
+.recent thead .pin-name { z-index: 3; }
+.heat-word { display: block; font-size: 10px; line-height: 1.2; color: var(--text-secondary); }
 .recent td:nth-child(3), .recent th:nth-child(3) { width: 13.2%; }
 .recent td:nth-child(4), .recent th:nth-child(4) { width: 11.8%; }
 .recent td:nth-child(5), .recent th:nth-child(5) { width: 6.2%; }
@@ -941,7 +954,7 @@ footer code { font-size: 12px; }
 .compare-form input { width: 12em; max-width: 100%; border: 1px solid var(--axis); border-radius: 8px; background: var(--surface-1); padding: 6px 10px; }
 .compare-status:empty { margin: 0; }
 .compare-panel summary { cursor: pointer; }
-.compare-panel svg { display: block; width: 100%; height: auto; }
+#comparePlot > svg { display: block; width: 100%; height: auto; }
 .compare-peer { stroke: var(--text-primary); stroke-dasharray: 7 4; }
 .compare-s1 { stroke: var(--series-1); }
 .compare-s2 { stroke: var(--series-2); }
@@ -956,7 +969,7 @@ footer code { font-size: 12px; }
 .compare-key:hover { border-color: var(--axis); }
 .compare-key.is-base { border-color: var(--text-primary); font-weight: 600; }
 .compare-key:focus-visible, .compare-remove:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.compare-swatch { display: block; overflow: visible; }
+.compare-swatch { display: block; flex: none; width: 24px; height: 8px; overflow: visible; }
 .compare-swatch line { stroke-width: 2.5; }
 .compare-remove { font: inherit; font-size: 14px; line-height: 1; color: var(--text-secondary); background: none; border: 0; padding: 2px 5px; cursor: pointer; border-radius: 4px; }
 .compare-remove:hover { color: var(--text-primary); background: color-mix(in srgb, var(--text-primary) 8%, transparent); }
@@ -969,12 +982,18 @@ footer code { font-size: 12px; }
 #alarmSection { border-top: 1px solid var(--border); margin-top: 12px; padding-top: 12px; }
 #alarmSection h3 { font-size: 14px; margin: 0 0 6px; }
 .alarm-list { list-style: none; margin: 0; padding: 0; }
-.alarm-row { display: flex; align-items: center; gap: 8px; padding: 4px 0; font-size: 12.5px; }
+.watch-foreign { color: var(--text-secondary); font-weight: 500; }
+.halt-watch { color: var(--warn-fg); }
+.alarm-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 4px 0; font-size: 12.5px; }
 .alarm-row .alarm-what { flex: 1; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 .alarm-row.is-fired .alarm-what { color: var(--text-primary); font-weight: 600; }
+.alarm-edit { display: inline-flex; align-items: center; gap: 4px; }
+.alarm-edit input { font: inherit; font-size: 12.5px; width: 7em; padding: 2px 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-1); color: inherit; }
+.alarm-edit input[aria-invalid="true"] { border-color: var(--warn-line); }
 .alarm-open { font: inherit; font-weight: 600; background: none; border: 0; padding: 0; color: inherit; cursor: pointer; text-decoration: underline; }
 .alarm-banner { position: sticky; top: 0; z-index: 50; }
 .alarm-ring { margin: 0 0 6px; padding: 10px 14px; border-radius: 8px; border: 1px solid var(--warn-line); background: var(--warn-bg); color: var(--warn-fg); font-weight: 600; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.alarm-ring-actions { display: inline-flex; gap: 8px; flex: none; }
 
 /* ---- phone width: 16px gutters (body), smaller hero, button under the field ---- */
 @media (max-width: 640px) {
@@ -997,6 +1016,9 @@ footer code { font-size: 12px; }
 .alarm-line { stroke: var(--warn-line); stroke-width: 1.5; stroke-dasharray: 5 4; pointer-events: none; }
 .alarm-tag { font-size: 11px; fill: var(--star); font-weight: 600; pointer-events: none; }
 .onset-dot { fill: var(--surface-1); stroke: var(--series-1); stroke-width: 2.5; }
+.measure-line { stroke: var(--text-primary); stroke-width: 1.5; stroke-dasharray: 3 3; pointer-events: none; }
+.chart-measure { margin: 4px 0 0; font-size: 12.5px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.chart-measure[hidden] { display: none; }
 .onset-dot.is-bullish { stroke: var(--delta-up); }
 .onset-dot.is-bearish { stroke: var(--delta-down); }
 .tt-sub { font-size: 11px; color: var(--text-muted); margin-top: 2px; font-variant-numeric: tabular-nums; }
@@ -1760,3 +1782,49 @@ body.desk-focus .leaders.bearish { opacity: 0.92; }
 #labelHistory input[type="range"], .history-window { width: 100%; }
 .history-window { height: 5rem; }
 #scanCoverage summary, #labelHistory summary, .label-strip { cursor: pointer; }
+
+/* Clearer price, easier jumps, cheaper paint on the long page (2026-11-29).
+   The price is the one number the eye should hit first. The move sits in a
+   pill so the colour reads before the sentence. Section links are real
+   buttons, still unpinned. Off-screen folds skip layout until they are near. */
+.hero {
+  font-size: clamp(44px, 6.2vw, 64px);
+  letter-spacing: -0.045em;
+  margin-top: 12px;
+}
+.hero-delta {
+  width: fit-content;
+  max-width: 100%;
+  margin-top: 8px;
+  padding: 5px 12px 5px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-primary) 4%, var(--surface-1));
+  border: 1px solid var(--border);
+}
+.plot {
+  margin-top: 18px;
+  padding: 8px 6px 6px;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--series-1) 5%, var(--surface-1)), var(--surface-1) 42px);
+  border: 1px solid var(--border);
+}
+.asset-name { font-size: clamp(22px, 2.4vw, 28px); letter-spacing: -0.03em; }
+.section-nav a {
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border-color: var(--border);
+  background: var(--surface-1);
+}
+.section-nav a.is-active {
+  border-color: color-mix(in srgb, var(--series-1) 45%, var(--border));
+  background: color-mix(in srgb, var(--series-1) 12%, var(--surface-1));
+}
+#symbol:focus-visible, .go:focus-visible, .section-nav a:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+/* Closed research folds and the label strip sit under the chart. Skip their
+   layout until the reader is close. Sizes are typical, not exact. */
+.label-history,
+.sources-fold { content-visibility: auto; contain-intrinsic-size: auto 160px; }

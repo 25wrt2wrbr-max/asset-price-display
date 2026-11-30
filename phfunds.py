@@ -274,6 +274,42 @@ SOURCE_NAMES = {
 }
 
 DAY = 86400
+_MANILA = datetime.timezone(datetime.timedelta(hours=8))
+
+# Dealing facts printed by the manager. Only a fund with a figure here shows
+# one. fee is the yearly trust fee in percent, minAdd is the smallest extra
+# subscription in the fund's currency, redeemDays is the dealing-day count
+# the manager prints ("Day 1" is 1). Unknown funds are left out, not guessed.
+# BPI Money Market Fund, September 2026 disclosure and the fund page:
+# trust fee 0.50% a year, additional investment PHP 1,000, redemption
+# settlement day 1 end-of-day.
+FACTS: dict[str, dict] = {
+    "BPI-MM": {"fee": 0.50, "minAdd": 1000, "redeemDays": 1},
+}
+
+
+def nav_status(bars: list[dict], today: datetime.date | None = None) -> dict:
+    """The last NAV date, and how many weekdays it sits behind `today`.
+
+    Weekends are not counted. A date that is today, or later, is not behind.
+    """
+    if not bars:
+        return {"navDate": None, "navLagDays": None}
+    last = max(bars, key=lambda bar: bar["t"])
+    nav_day = datetime.datetime.fromtimestamp(int(last["t"]), datetime.timezone.utc).date()
+    today = today or datetime.datetime.now(_MANILA).date()
+    lag = 0
+    cursor = nav_day
+    while cursor < today:
+        cursor += datetime.timedelta(days=1)
+        if cursor.weekday() < 5:
+            lag += 1
+    return {"navDate": nav_day.isoformat(), "navLagDays": lag}
+
+
+def fund_facts(code: str) -> dict | None:
+    facts = FACTS.get(code)
+    return dict(facts) if facts else None
 
 
 class FundError(RuntimeError):
@@ -721,6 +757,8 @@ def _chart_payload(code: str, bars: list[dict], span: str, interval: str,
         # traded price (it reads price history, and a daily-struck asset value
         # has none of the intraday or volume structure that box is built on).
         "fundSeries": True,
+        **nav_status(ordered),
+        **({"facts": fund_facts(code)} if fund_facts(code) else {}),
         "source": SOURCE_NAMES.get(entry["source"], entry["source"]),
         # Seconds the reading predates the request, when the publisher did not
         # answer and a stored copy was served instead. Zero for a fresh fetch or

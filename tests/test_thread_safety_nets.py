@@ -1,6 +1,7 @@
 """Safety nets for background work: the memo's single-flight always closes,
 and the row warmer outlives an unexpected error."""
 import threading
+import time
 import unittest
 from unittest import mock
 
@@ -41,6 +42,49 @@ class FlightAlwaysClosesTest(unittest.TestCase):
             with self.assertRaises(OSError):
                 memo.cached("t:flight", producer, 60)
         self.assertNotIn("t:flight", server._flights)
+
+
+class RefreshWaiterTest(unittest.TestCase):
+    def test_a_waiter_with_no_copy_is_not_handed_none(self):
+        key = "t:refresh-waiter"
+        server._cache.pop(key, None)
+        server._flights.pop(key, None)
+        gate = threading.Event()
+        stamps = [
+            {"symbol": "X", "points": [{"t": 1, "c": 1.0}]},
+            None,
+        ]
+
+        def produce():
+            gate.wait(2)
+            raise server.UpstreamError("down")
+
+        def stamp_copy(*_args, **_kwargs):
+            return stamps.pop(0) if stamps else None
+
+        holder = []
+
+        def wait():
+            try:
+                holder.append(memo.cached(key, produce, 60))
+            except server.UpstreamError as exc:
+                holder.append(exc)
+
+        with mock.patch.object(server, "_stamp_copy", side_effect=stamp_copy):
+            leader = memo.cached(key, produce, 60)
+            self.assertEqual(leader["symbol"], "X")
+            waiter = threading.Thread(target=wait)
+            waiter.start()
+            for _ in range(50):
+                if key in server._flights and server._flights[key].done.is_set() is False:
+                    if waiter.is_alive():
+                        break
+                time.sleep(0.01)
+            gate.set()
+            waiter.join(3)
+        self.assertTrue(holder)
+        self.assertIsInstance(holder[0], server.UpstreamError)
+        self.assertNotIn(key, server._flights)
 
 
 class WarmerRestartsTest(unittest.TestCase):

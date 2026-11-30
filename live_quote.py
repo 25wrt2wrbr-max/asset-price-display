@@ -111,22 +111,24 @@ def from_chart(symbol: str) -> dict | None:
         if not hit:
             continue
         stored, data = hit
+        # A stale or settled spelling must not hide a fresh live chart
+        # stored under the other spelling.
         if time.time() - stored >= QUOTE_TTL:
-            return None
+            continue
         if not isinstance(data, dict) or data.get("cached"):
-            return None
+            continue
         try:
             card = S.live_point(dict(data))
             basis = S.last_bar_basis(card)
             if basis not in LIVE_BASES:
-                return None
+                continue
             price = card["points"][-1]["c"]
         except (KeyError, IndexError, TypeError) as exc:
             faults.note("live_quote.from_chart", exc)
-            return None
+            continue
         if (not isinstance(price, (int, float)) or isinstance(price, bool)
                 or price <= 0):
-            return None
+            continue
         # A live bar's print time is the session's last trade; an extended
         # print has no stamp of its own here, so it is dated to the read.
         printed = (card.get("session") or {}).get("lastPrint")

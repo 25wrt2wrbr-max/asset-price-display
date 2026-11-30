@@ -196,6 +196,7 @@ function drawRecent(payload, listKey, view) {
     const th = document.createElement("th");
     th.scope = "col";
     th.textContent = heading;
+    if (heading === "Asset") th.className = "pin-name";
     if (heading === "Turn began") th.title = "The day the current trend run began";
     if (heading === "Days in trend") th.title = "How many trading days the current trend has lasted";
     if (heading === "3-mo change") {
@@ -234,8 +235,10 @@ function drawRecent(payload, listKey, view) {
 
     // The asset cell stacks a ticker over its name, so it is the one cell
     // allowed to wrap -- a long instrument name held on one line would need a
-    // column wider than the five others leave over.
+    // column wider than the five others leave over. It stays pinned when the
+    // table slides sideways.
     const label = document.createElement("td");
+    label.className = "pin-name";
     const starBtn = makeRowStar(row);
     const button = document.createElement("button");
     button.type = "button";
@@ -247,6 +250,22 @@ function drawRecent(payload, listKey, view) {
     const name = document.createElement("span");
     name.className = "tick-sub";
     name.textContent = row.name || "";
+    if (row.navDate || row.facts) {
+      const bits = [];
+      if (row.navDate) {
+        bits.push("NAV " + row.navDate
+          + (row.navLagDays >= 1
+            ? ", " + row.navLagDays + " banking day" + (row.navLagDays === 1 ? "" : "s") + " behind"
+            : ""));
+      }
+      const facts = row.facts || {};
+      if (Number.isFinite(facts.fee)) bits.push("fee " + facts.fee + "% a year");
+      if (Number.isFinite(facts.minAdd)) bits.push("add from " + facts.minAdd);
+      if (Number.isFinite(facts.redeemDays)) {
+        bits.push("pays in " + facts.redeemDays + " dealing day" + (facts.redeemDays === 1 ? "" : "s"));
+      }
+      if (bits.length) name.append(document.createTextNode(" · " + bits.join(", ")));
+    }
     if (starBtn) label.append(starBtn);
     label.append(button, name);
     if (row.halt && row.halt.action) {
@@ -838,7 +857,7 @@ function drawLeaning(payload) {
   // The row count is every market. The subtitle names the filter that decides
   // whether a name is on this list at all (`onset.steady_lean`); the note under
   // the table spells out the rule and the Ondo shelf, so this stays short.
-  sub.textContent = `${rows.length} rows · steady leans only`;
+  sub.textContent = `${rows.length} row${rows.length === 1 ? "" : "s"} · steady leans only`;
   head.append(title, sub);
   card.append(head);
 

@@ -367,11 +367,14 @@ def _fetch_us_pass(plan: dict[str, bool], now: float, out: dict[str, tuple],
                 out[ticker] = us_bars.series(record)
                 continue
             meta = S.yahoo_meta(payload)
+            raw_meta = (((payload.get("chart") or {}).get("result") or [None])[0]
+                        or {}).get("meta") or {}
             zone = _us_zone(payload)
             if plan[ticker]:
                 us_bars.put(ticker, bars, meta, zone, now, full=True)
                 landed_full = True
-                out[ticker] = bars + (meta,)
+                # Score the live print. Store the official bars only.
+                out[ticker] = tuple(S.bars_as_scored(bars, raw_meta, now)) + (meta,)
                 continue
             record = us_bars.get(ticker)
             joined = None if record is None else us_bars.merge(
@@ -382,7 +385,7 @@ def _fetch_us_pass(plan: dict[str, bool], now: float, out: dict[str, tuple],
                 continue
             us_bars.put(ticker, joined, meta, zone or record.get("tz") or "",
                         now, full=False)
-            out[ticker] = tuple(joined) + (meta,)
+            out[ticker] = tuple(S.bars_as_scored(joined, raw_meta, now)) + (meta,)
     return refetch, landed_full
 
 
@@ -515,11 +518,15 @@ def seed_recent() -> None:
         # the next sweep re-decides.
         shelf = ondolist.saved()
         if shelf:
-            seeded["rows"] = [
-                row for row in seeded["rows"]
-                if row.get("market") not in recent.ONDO_CHECKED_MARKETS
-                or ondolist.carries(row.get("ticker"), shelf)
-                or row.get("market") == "Ondo portfolio"]
+            def _on_shelf(row):
+                if row.get("market") not in recent.ONDO_CHECKED_MARKETS:
+                    return True
+                return bool(ondolist.carries(row.get("ticker"), shelf))
+
+            seeded["rows"] = [row for row in seeded["rows"] if _on_shelf(row)]
+            if isinstance(seeded.get("bearish"), list):
+                seeded["bearish"] = [
+                    row for row in seeded["bearish"] if _on_shelf(row)]
         if legacy or yield_side:
             # The stored copy's United States rows came from a turnover
             # ranking, not the shelf. The note is rebuilt from the stats, so

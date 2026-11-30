@@ -324,6 +324,37 @@ def chart_data(symbol: str, span: str, interval: str) -> dict:
                                    if k not in ("cached", "fetchedAt",
                                                 "cacheError")})
 
+        # Still one bar: a currency Yahoo quotes but keeps no history for at
+        # all, not even on a dollar leg (`GEL=X`, the lari, 2026-12-01). Its
+        # daily closes come from TradingView's FX feed instead; a miss there
+        # keeps Yahoo's snapshot, the same contract as the cross above.
+        if (S.FX_ANY_RE.fullmatch(symbol.strip().upper())
+                and len(data.get("points") or []) < 2):
+            try:
+                data = S.tv_fx_chart(symbol.upper(), span, interval, data)
+            except (LookupError, pse.PseError):
+                pass
+            else:
+                S._store_chart(url, {k: v for k, v in data.items()
+                                   if k not in ("cached", "fetchedAt",
+                                                "cacheError")})
+
+        # A currency whose Yahoo line is two feeds stitched together: PKR=X
+        # flips between ~276 (the State Bank of Pakistan's rate) and ~267
+        # every few days (2026-12-01). Redrawn from TradingView's FX feed,
+        # badge included; a miss there keeps Yahoo's chart. Checked on every
+        # read, so an older bad disk copy is repaired too; a repaired series
+        # no longer flips, so it is not fetched twice.
+        if interval == "1d" and S.is_two_feed(symbol, data.get("points")):
+            try:
+                data = S.two_feed_repair(symbol, span, interval, data)
+            except (LookupError, pse.PseError) as exc:
+                faults.note("chart_route.two_feed", exc)
+            else:
+                S._store_chart(url, {k: v for k, v in data.items()
+                                   if k not in ("cached", "fetchedAt",
+                                                "cacheError")})
+
     # The cache holds one shared dict; the range/interval stamps are per
     # response, so callers get a copy, never the entry itself.
     out = dict(data)
@@ -341,6 +372,11 @@ def chart_data(symbol: str, span: str, interval: str) -> dict:
     # because the badge reads the series the plot draws.
     if interval == "1d":
         out = S.live_point(out)
+    # The peso pair on a weekday night: the FX week is open but Yahoo's print
+    # has gone quiet, so Coins.ph's USDC/PHP price stands in for the newest
+    # bar (see `live_proxy`). Before the re-score, like the two above.
+    if interval == "1d" and coinsph.is_usd_php(symbol):
+        out = S.live_proxy(out)
     if pse.is_pse_symbol(symbol) and out.get("source") == "TradingView" and not out.get("longTermContext"):
         out["longTermContext"] = {"status": "insufficient",
                                   "reason": "Longer history was not saved in this cached chart"}

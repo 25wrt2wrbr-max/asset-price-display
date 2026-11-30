@@ -77,17 +77,17 @@ def _revalidate_worker(key: str, produce, ttl: float, usable, flight: _Flight) -
     """Background refresh after stale-while-revalidate.
 
     A transport failure leaves the stamped disk copy already served to the
-    page; the flight closes without an error so waiters without a disk copy
-    retry on their next call rather than inheriting a stuck failure.
+    page. Waiters who have no copy of their own raise that failure. The
+    flight is closed either way, so the next call tries again.
     """
     try:
         try:
             value = produce()
         except Exception as exc:
-            # Keep last-good memo if present; never promote a transient outage
-            # into "not bullish" for table consumers.
-            if not S.is_transient(exc):
-                flight.error = exc
+            # The leader already returned its disk copy. A waiter with no
+            # copy must raise, not receive None. The flight is closed below,
+            # so the next call tries again instead of keeping the failure.
+            flight.error = exc
             return
         if usable is not None and not usable(value):
             return

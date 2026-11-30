@@ -177,6 +177,24 @@ class ShippedPayloadTests(unittest.TestCase):
         weekly = server.slim_chart(payload(), "AAPL", "3mo", "1wk")
         self.assertIsNone(weekly["livePrint"])
 
+    def test_the_table_series_ends_on_the_same_print(self):
+        body = payload()
+        raw = body["chart"]["result"][0]["meta"]
+        official = server.yahoo_bars(body, "AAPL")
+        scored = server.bars_as_scored(official, raw, now=PRE_MARKET)
+        chart = server.live_point(server.slim_chart(body, "AAPL"), now=PRE_MARKET)
+        self.assertEqual(list(scored[0]), [point["t"] for point in chart["points"]])
+        self.assertEqual(list(scored[1]), [point["c"] for point in chart["points"]])
+        self.assertEqual(scored[1][-1], 322.13)
+        self.assertEqual(official[1][-1], 338.32)
+        self.assertEqual(
+            trend.classify(list(scored[1]))["label"],
+            trend.classify([point["c"] for point in chart["points"]])["label"])
+        after = server.bars_as_scored(official, raw, now=AFTER_HOURS)
+        self.assertEqual(after[1][-1], 322.13)
+        quiet = server.bars_as_scored(official, raw, now=OVERNIGHT)
+        self.assertEqual(list(quiet[1]), list(official[1]))
+
     def test_the_route_draws_it_and_rescores_the_drawn_series(self):
         before = card()
         with mock.patch.object(server, "cached", return_value=before), \

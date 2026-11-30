@@ -544,7 +544,12 @@ def bond_rows() -> tuple[list[dict], dict]:
             "run": run["run"],
             "censored": run["censored"],
             "spark": run.get("spark"),
-            "significance": run.get("significance"),
+            # The walk scored the yield. A falling yield is a bullish bond,
+            # so the drift t is flipped with the score. None stays None.
+            "significance": (-run["significance"]
+                             if isinstance(run.get("significance"), (int, float))
+                             and not isinstance(run.get("significance"), bool)
+                             else run.get("significance")),
             "manner": run["manner"],
             "turnMove": run["turnMove"],
             "pullback": run.get("pullback"),
@@ -656,6 +661,8 @@ def fund_rows() -> tuple[list[dict], dict]:
         if side == "bearish" and code in phfunds.ACCRUAL_FUNDS:
             continue
         fund = phfunds.record(code)
+        status = phfunds.nav_status(bars)
+        facts = phfunds.fund_facts(code)
         rows.append({
             "market": "Philippine fund",
             # The row is a link: `FUND:<CODE>` is what the chart route reads,
@@ -690,6 +697,9 @@ def fund_rows() -> tuple[list[dict], dict]:
             # digits that moved this month, so the row carries its own
             # precision for the table to honour.
             "priceHint": phfunds.price_hint(bars),
+            "navDate": status["navDate"],
+            "navLagDays": status["navLagDays"],
+            **({"facts": facts} if facts else {}),
             "chartable": True,
             # Seconds the reading predates this sweep, when the publisher did
             # not answer and a stored copy was shown instead. Zero for a fresh

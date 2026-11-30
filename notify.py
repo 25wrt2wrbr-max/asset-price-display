@@ -188,21 +188,43 @@ def load_alarms() -> list[dict]:
         return [dict(a) for a in _alarms]
 
 
+def _rearm_ids(items) -> set[str]:
+    """Alarm ids the user asked to arm again. A missing flag is not a request:
+    an older tab can still post the list from before the server fired it."""
+    if not isinstance(items, list):
+        return set()
+    ids: set[str] = set()
+    for raw in items:
+        if isinstance(raw, dict) and raw.get("rearm") is True:
+            ids.add(str(raw.get("id") or "")[:64])
+    return ids
+
+
 def save_alarms(items) -> list[dict]:
-    """Replace the stored alarm list from the browser (preserving any server-fired
-    state if the same alarm ID was already triggered on the server)."""
+    """Replace the stored alarm list from the browser.
+
+    A firing the server already recorded is kept when the browser copy is
+    still unfired at the same price. That copy is usually a tab that has not
+    heard about the firing yet. A `rearm` flag, or a different target, is the
+    user setting the alarm again, and the fired flag is cleared.
+    """
     global _alarms
+    rearm_ids = _rearm_ids(items)
     cleaned = _clean_alarms(items)
     with _lock:
         if _alarms is None:
             _alarms = _clean_alarms(diskcache.load_plain(ALARMS_KEY))
-        prior_fired = {a["id"]: a["fired"] for a in _alarms if a.get("fired")}
-        prior_last = {a["id"]: a["last"] for a in _alarms if a.get("last") is not None}
+        prior = {a["id"]: a for a in _alarms}
         for a in cleaned:
-            if not a.get("fired") and a["id"] in prior_fired:
-                a["fired"] = prior_fired[a["id"]]
-            if a.get("last") is None and a["id"] in prior_last:
-                a["last"] = prior_last[a["id"]]
+            old = prior.get(a["id"])
+            if old and old.get("fired") and (
+                a["id"] in rearm_ids or old.get("target") != a["target"]
+            ):
+                a["fired"] = None
+            elif not a.get("fired") and old and old.get("fired"):
+                a["fired"] = old["fired"]
+            if a.get("last") is None and old and old.get("last") is not None:
+                a["last"] = old["last"]
         _alarms = cleaned
         diskcache.store_plain(ALARMS_KEY, _alarms)
         return [dict(a) for a in _alarms]

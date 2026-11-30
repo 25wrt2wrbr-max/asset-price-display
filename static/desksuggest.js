@@ -271,8 +271,17 @@ function addReminder(symbol, date, note) {
   return list;
 }
 
+/* Calendar day in the reader's own zone. UTC would hide a reminder dated
+   today until 08:00 in the Philippines, because toISOString is still yesterday. */
+function localISODate(d) {
+  const x = d || new Date();
+  const m = String(x.getMonth() + 1).padStart(2, "0");
+  const day = String(x.getDate()).padStart(2, "0");
+  return x.getFullYear() + "-" + m + "-" + day;
+}
+
 function dueReminders(today) {
-  const day = today || new Date().toISOString().slice(0, 10);
+  const day = today || localISODate();
   return loadReminders().filter((r) => r.date <= day);
 }
 
@@ -296,12 +305,23 @@ function drawPseSessionChip(session) {
   }
   const hit = pseSessionChip(_sessionSnap);
   if (!hit) { chip.hidden = true; chip.textContent = ""; return; }
-  chip.hidden = false;
-  ribbon.hidden = false;   // the ribbon may hold only this chip
-  chip.textContent = hit.text;
-  chip.title = hit.title || "";
+  const title = hit.title || "";
+  if (chip.hidden || chip.textContent !== hit.text || chip.title !== title) {
+    chip.hidden = false;
+    ribbon.hidden = false;   // the ribbon may hold only this chip
+    chip.textContent = hit.text;
+    chip.title = title;
+  }
   if (!_sessionTimer) {
-    _sessionTimer = setInterval(() => drawPseSessionChip(null), 30 * 1000);
+    _sessionTimer = setInterval(() => {
+      if (document.hidden) return;
+      const desk = document.getElementById("morningDesk");
+      if (!desk || desk.hidden) return;
+      drawPseSessionChip(null);
+    }, 30 * 1000);
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) drawPseSessionChip(null);
+    });
   }
 }
 
@@ -655,7 +675,7 @@ if (typeof document !== "undefined") {
 if (typeof module !== "undefined") {
   module.exports = {
     formatCountdown, pseSessionChip, thinBookWarn, pseEdgeUrl, phUstSpread,
-    fundPeerLadder, packetDayDiff, watchLabelCounts, CHANCE_LINE, THIN_BOOK_PHP,
-    WATCH_COLUMN_PRESETS,
+    fundPeerLadder, packetDayDiff, watchLabelCounts, localISODate,
+    CHANCE_LINE, THIN_BOOK_PHP, WATCH_COLUMN_PRESETS,
   };
 }

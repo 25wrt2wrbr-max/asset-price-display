@@ -568,10 +568,23 @@ def onset(stamps: list[int], closes: list[float], volumes: list,
                      window_at(stamps, last, days=days,
                                months=months)) == want
 
+    def _covered(end: int) -> bool:
+        # Same rule as `history_windows`: a bar whose 90-day cutoff is before
+        # the first fetched stamp has no full window. Dating a run to that
+        # stub would disagree with the label strip.
+        cutoff = (months_back(stamps[end], months) if months
+                  else stamps[end] - days * DAY)
+        return stamps[0] <= cutoff
+
     start = last
-    while start - 1 >= 0 and label(closes, volumes,
-                                   window_at(stamps, start - 1, days=days,
-                                             months=months)) == want:
+    hit_floor = False
+    while start - 1 >= 0:
+        if not _covered(start - 1):
+            hit_floor = True
+            break
+        if label(closes, volumes,
+                 window_at(stamps, start - 1, days=days, months=months)) != want:
+            break
         start -= 1
 
     used = window_now(stamps, last, days=days, months=months)
@@ -604,12 +617,16 @@ def onset(stamps: list[int], closes: list[float], volumes: list,
     # Why the run began: read at its first bar, over the bars before it, never
     # over today's -- the question is what changed when the label flipped.
     manner, turn_move = turn(closes, start, want)
+    # A run that stops because the older bars have no full window is a floor.
+    # There is no honest "why it turned" on a stub the strip does not label.
+    if hit_floor:
+        manner, turn_move = None, None
 
     # The data floor. Below MIN_RETURNS + 1 bars the tested window is a
     # stub of the series' first days, so a stop inside it is the walk
     # running out of judgable history, not a bar that judged against the
     # run. The date is a floor; say so.
-    censored = start <= trend.MIN_RETURNS
+    censored = start <= trend.MIN_RETURNS or hit_floor
 
     return {
         "since": stamps[start],

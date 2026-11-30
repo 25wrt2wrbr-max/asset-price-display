@@ -11,6 +11,49 @@ import moli_client
 import memo
 
 
+class FilingsTests(unittest.TestCase):
+    def test_search_uses_the_company_id(self):
+        captured = {}
+        page = (
+            "<tr><td>SM Investments Corporation</td>"
+            "<td><a onclick=\"openPopup('9')\">Buy back</a></td>"
+            "<td></td><td>Nov 1, 2026</td></tr>"
+        )
+
+        class Resp:
+            status = 200
+
+            def read(self):
+                return page.encode()
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        def urlopen(req, timeout=0):
+            captured["body"] = req.data.decode()
+            return Resp()
+
+        with mock.patch.object(deskpack.pse_edge, "directory",
+                                return_value={"SM": {"company": "599"}}), \
+                mock.patch.object(deskpack.urllib.request, "urlopen", urlopen), \
+                mock.patch.object(deskpack.diskcache, "load", return_value=None):
+            rows = deskpack.filings_for("PSE:SM")
+        self.assertIn("companyId=599", captured["body"])
+        self.assertNotIn("keyword=SM", captured["body"])
+        self.assertEqual(rows[0]["company"], "SM Investments Corporation")
+        self.assertEqual(rows[0]["title"], "Buy back")
+
+    def test_a_ticker_with_no_company_id_is_not_searched_by_word(self):
+        with mock.patch.object(deskpack.pse_edge, "directory", return_value={}), \
+                mock.patch.object(deskpack.urllib.request, "urlopen") as urlopen, \
+                mock.patch.object(deskpack.diskcache, "load", return_value=None):
+            self.assertEqual(deskpack.filings_for("PSE:NOPE"), [])
+        urlopen.assert_not_called()
+
+
 class DeskpackEnrichTests(unittest.TestCase):
     def test_enrich_digest_adds_desk_fields(self):
         digest = {"ok": True, "summary": "test"}

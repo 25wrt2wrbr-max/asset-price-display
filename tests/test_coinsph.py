@@ -177,6 +177,67 @@ class ServerWiringTests(unittest.TestCase):
             self.assertIs(server.weekend_proxy(card), card)
 
 
+class LiveProxyTests(unittest.TestCase):
+    """A weekday night: the FX week is open, Yahoo's print has gone quiet."""
+
+    # Monday 2026-11-30 18:44 UTC (Tuesday 02:44 Manila), as measured.
+    NOW = _ts("2026-11-30", 18) + 44 * 60
+
+    def _card(self, last_print_age=5042, cached=False):
+        printed = self.NOW - last_print_age
+        card = {
+            "symbol": "PHP=X",
+            "points": [_point("2026-11-27", 63.63), {"t": printed, "c": 63.635}],
+            "source": "Yahoo",
+            "session": {"regular": [_ts("2026-11-30"), _ts("2026-12-01") - 60],
+                        "coversLastBar": True, "lastPrint": printed},
+        }
+        if cached:
+            card["cached"] = True
+        return card
+
+    def _bars(self):
+        return ({_ts("2026-11-29"): 63.63, _ts("2026-11-30"): 63.48}, 11.0, False)
+
+    def test_a_stale_yahoo_print_takes_the_coins_price_and_reads_live(self):
+        with mock.patch.object(coinsph, "daily", return_value=self._bars()):
+            out = server.live_proxy(self._card(), now=self.NOW)
+        self.assertEqual(out["points"][-1]["c"], 63.48)
+        self.assertEqual(out["points"][0]["c"], 63.63)       # older bar untouched
+        self.assertEqual(out["liveProxy"]["source"], "Coins.ph")
+        self.assertEqual(out["liveProxy"]["yahooPrice"], 63.635)
+        self.assertEqual(server.last_bar_basis(out, now=self.NOW), "live")
+
+    def test_a_fresh_yahoo_print_is_left_alone(self):
+        card = self._card(last_print_age=60)
+        with mock.patch.object(coinsph, "daily", return_value=self._bars()):
+            self.assertIs(server.live_proxy(card, now=self.NOW), card)
+
+    def test_a_disk_copy_is_left_alone(self):
+        card = self._card(cached=True)
+        with mock.patch.object(coinsph, "daily", return_value=self._bars()):
+            self.assertIs(server.live_proxy(card, now=self.NOW), card)
+
+    def test_a_coins_outage_keeps_the_close(self):
+        card = self._card()
+        with mock.patch.object(coinsph, "daily", side_effect=coinsph.CoinsError("down")):
+            out = server.live_proxy(card, now=self.NOW)
+        self.assertIs(out, card)
+        self.assertEqual(server.last_bar_basis(out, now=self.NOW), "close")
+
+    def test_an_old_coins_copy_is_not_called_live(self):
+        card = self._card()
+        bars, _, _ = self._bars()
+        with mock.patch.object(coinsph, "daily", return_value=(bars, 3600.0, True)):
+            self.assertIs(server.live_proxy(card, now=self.NOW), card)
+
+    def test_a_closed_window_is_left_alone(self):
+        card = self._card()
+        later = _ts("2026-12-01") + 3600
+        with mock.patch.object(coinsph, "daily", return_value=self._bars()):
+            self.assertIs(server.live_proxy(card, now=later), card)
+
+
 class ParseTests(unittest.TestCase):
     """The endpoint answers in milliseconds; a day key is a second."""
 
