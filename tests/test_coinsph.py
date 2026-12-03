@@ -170,7 +170,8 @@ class ServerWiringTests(unittest.TestCase):
 
     def test_an_unfillable_symbol_is_returned_unchanged(self):
         card = self._card()
-        with mock.patch.object(coinsph, "fill", side_effect=coinsph.CoinsError("down")):
+        with mock.patch.object(coinsph, "fill", side_effect=coinsph.CoinsError("down")), \
+                mock.patch.object(coinsph, "is_weekend", return_value=False):
             self.assertIs(server.weekend_proxy(card), card)
         with mock.patch.object(coinsph, "fill", return_value=(
                 card["points"], [], 0.0)):
@@ -230,6 +231,38 @@ class LiveProxyTests(unittest.TestCase):
         bars, _, _ = self._bars()
         with mock.patch.object(coinsph, "daily", return_value=(bars, 3600.0, True)):
             self.assertIs(server.live_proxy(card, now=self.NOW), card)
+
+    def test_a_new_day_before_yahoo_starts_its_bar_reads_live(self):
+        # Tuesday 2026-12-01 00:19 UTC: today's window is open, Yahoo's newest
+        # bar is still Monday's, and Coins.ph is trading today.
+        now = _ts("2026-12-01") + 19 * 60
+        card = {
+            "symbol": "PHP=X",
+            "points": [_point("2026-11-27", 63.63), _point("2026-11-30", 63.556)],
+            "source": "Yahoo",
+            "session": {"regular": [_ts("2026-12-01"), _ts("2026-12-02") - 60],
+                        "coversLastBar": False, "lastPrint": now - 5 * 3600},
+        }
+        bars = ({_ts("2026-11-30"): 63.48, _ts("2026-12-01"): 63.52}, 11.0, False)
+        with mock.patch.object(coinsph, "daily", return_value=bars):
+            out = server.live_proxy(card, now=now)
+        self.assertEqual(out["points"][-1], {"t": _ts("2026-12-01"), "c": 63.52})
+        self.assertEqual(out["points"][-2]["c"], 63.556)      # Yahoo's close kept
+        self.assertIsNone(out["liveProxy"]["yahooPrice"])
+        self.assertEqual(server.last_bar_basis(out, now=now), "live")
+
+    def test_a_new_day_with_no_coins_bar_keeps_the_close(self):
+        now = _ts("2026-12-01") + 19 * 60
+        card = {
+            "symbol": "PHP=X",
+            "points": [_point("2026-11-30", 63.556)],
+            "source": "Yahoo",
+            "session": {"regular": [_ts("2026-12-01"), _ts("2026-12-02") - 60],
+                        "coversLastBar": False},
+        }
+        with mock.patch.object(coinsph, "daily",
+                               return_value=({_ts("2026-11-30"): 63.48}, 11.0, False)):
+            self.assertIs(server.live_proxy(card, now=now), card)
 
     def test_a_closed_window_is_left_alone(self):
         card = self._card()

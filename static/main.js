@@ -65,7 +65,8 @@ setInterval(() => { if (!document.hidden) loadSectors(); }, RECENT_TTL);
 // chart starts the fast clock at once instead of after the slow wait.
 function chartIsLive() {
   const basis = state.data && state.data.lastBarBasis;
-  return basis === "live" || basis === "pre" || basis === "after";
+  return basis === "live" || basis === "pre" || basis === "after"
+    || basis === "overnight" || basis === "weekend";
 }
 setInterval(() => {
   if (document.hidden || !state.chartSymbol || state.loading) return;
@@ -112,7 +113,7 @@ setInterval(async () => {
   if (d.source !== "Yahoo" || d.cached || !d.points || !d.points.length) return;
   // The newest bar is Coins.ph's price (`liveProxy`); Yahoo's quiet print
   // would overwrite it. The minute re-read keeps it current.
-  if (d.liveProxy) return;
+  if (d.liveProxy || d.lastBarBasis === "weekend") return;
   const seq = state.chartSeq, sym = state.chartSymbol;
   quoteBusy = true;
   try {

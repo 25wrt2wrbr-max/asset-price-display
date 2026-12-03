@@ -20,6 +20,7 @@ import crypto
 import faults
 import nasdaq_bars
 import ondo
+import ondo_quote
 import onset as onset_module
 import phfunds
 import preipo
@@ -32,6 +33,16 @@ import trend
 import tv
 
 import server as S
+
+# Currencies shown with more decimals than their size alone would give.
+# KRW/PHP sits near 0.04, where the size rule gives four (0.0403); six
+# shows the daily moves (0.040312).
+FX_EXTRA_DECIMALS = {"KRWPHP=X": 6}
+
+# Oldest saved chart (seconds) that may be served ahead of a fetch: none. A
+# saved copy could show a rise that had already turned down. A copy goes out
+# only when the fetch fails, stamped `cached`, and the page does not draw it.
+CHART_MAX_STALE = 0
 
 
 def chart_key(symbol: str, span: str, interval: str) -> str:
@@ -118,7 +129,8 @@ def chart_data(symbol: str, span: str, interval: str) -> dict:
         def bond_produce():
             return tv.chart(symbol, span, interval)
 
-        data = S.cached(S.chart_key(symbol, span, interval), bond_produce)
+        data = S.cached(S.chart_key(symbol, span, interval), bond_produce,
+                        max_stale=CHART_MAX_STALE)
     elif phfunds.is_fund_symbol(symbol):
         # A fund is the third instrument neither Yahoo nor TradingView quotes:
         # it has no ticker and no exchange, only the NAVPU its manager strikes
@@ -130,7 +142,8 @@ def chart_data(symbol: str, span: str, interval: str) -> dict:
         def fund_produce():
             return phfunds.chart(symbol, span, interval)
 
-        data = S.cached(S.chart_key(symbol, span, interval), fund_produce)
+        data = S.cached(S.chart_key(symbol, span, interval), fund_produce,
+                        max_stale=CHART_MAX_STALE)
     elif symbol.strip().upper().startswith(phfunds.PREFIX):
         # A `FUND:` spelling this module does not know is a verdict about the
         # symbol, not something to ask Yahoo about: Yahoo has never quoted a
@@ -145,7 +158,8 @@ def chart_data(symbol: str, span: str, interval: str) -> dict:
         def token_produce():
             return ondo.chart(symbol, span, interval)
 
-        data = S.cached(S.chart_key(symbol, span, interval), token_produce)
+        data = S.cached(S.chart_key(symbol, span, interval), token_produce,
+                        max_stale=CHART_MAX_STALE)
     elif symbol.strip().upper().startswith(ondo.PREFIX):
         # The same verdict the fund prefix earns: an `ONDO:` spelling this
         # module does not know is about the symbol, not about the wire.
@@ -156,7 +170,8 @@ def chart_data(symbol: str, span: str, interval: str) -> dict:
         def pse_produce():
             return pse.chart(symbol, span, interval)
 
-        data = S.cached(S.chart_key(symbol, span, interval), pse_produce)
+        data = S.cached(S.chart_key(symbol, span, interval), pse_produce,
+                        max_stale=CHART_MAX_STALE)
     else:
         url = S.chart_key(symbol, span, interval)
         # What Yahoo is asked for, versus what the chart draws: one span wider,
@@ -174,6 +189,18 @@ def chart_data(symbol: str, span: str, interval: str) -> dict:
             except LookupError as exc:
                 yahoo_error = exc          # Yahoo has no such instrument
             except S.UpstreamError:
+                # A coin has its own live source, so a Yahoo outage need not
+                # hide its chart: Binance answers over plain HTTPS.
+                if symbol.strip().upper().endswith("-USD"):
+                    coin_chart = crypto.try_chart(symbol, span, interval)
+                    if coin_chart is not None:
+                        return coin_chart
+                # A currency has one too: TradingView's FX feed, read now.
+                if S.FX_ANY_RE.fullmatch(symbol.strip().upper()):
+                    fx_chart = S.fx_outage_chart(symbol.strip().upper(),
+                                                 span, interval)
+                    if fx_chart is not None:
+                        return fx_chart
                 # When Yahoo/Moli is down for a daily US equity/ETF, fall back
                 # to Nasdaq daily closes so clicking a Nasdaq-rescued row on
                 # the recent table opens the same series on a cold cache.
@@ -258,6 +285,18 @@ def chart_data(symbol: str, span: str, interval: str) -> dict:
                 if S.FX_CROSS_RE.fullmatch(symbol.upper()):
                     pair = symbol.upper()[:-2]
                     if "USD" not in (pair[:3], pair[3:]):
+                        # TradingView's FX_IDC feed first: weekdays only (no
+                        # phantom Sunday), and today's bar is still forming,
+                        # where the ECB fix is once a day and lags a day
+                        # (INRPHP=X stuck on yesterday's fix, 2026-12-02).
+                        try:
+                            live = S.tv_fx_chart(symbol.upper(), span, interval, yahoo)
+                            # Yahoo's cross quote is the composed one, and goes
+                            # quiet; the headline is the feed's newest close.
+                            live["marketPrice"] = live["points"][-1]["c"]
+                            return live
+                        except (LookupError, pse.PseError) as exc:
+                            faults.note("chart_route.tv_cross", exc)
                         substituted = S.ecb_route(symbol, span, interval, yahoo)
                         if substituted is not None:
                             return substituted
@@ -272,7 +311,7 @@ def chart_data(symbol: str, span: str, interval: str) -> dict:
             raise yahoo_error
 
         try:
-            data = S.cached(url, produce)
+            data = S.cached(url, produce, max_stale=CHART_MAX_STALE)
         except LookupError:
             # A bare token ticker is not one of Yahoo's symbols and Yahoo has no
             # spelling for the token at all, so "ousg" typed into the search box
@@ -287,7 +326,8 @@ def chart_data(symbol: str, span: str, interval: str) -> dict:
             if not token_symbol:
                 raise
             data = S.cached(S.chart_key(token_symbol, span, interval),
-                          lambda: ondo.chart(token_symbol, span, interval))
+                          lambda: ondo.chart(token_symbol, span, interval),
+                          max_stale=CHART_MAX_STALE)
 
         # A currency cross Yahoo quotes but has no history for -- one bar,
         # not a series -- is divided out of its dollar legs instead. Guarded
@@ -394,7 +434,8 @@ def chart_data(symbol: str, span: str, interval: str) -> dict:
                 old = int(out.get("priceHint") or 0)
             except (TypeError, ValueError):
                 old = 0
-            out["priceHint"] = max(old, crypto.price_hint(last_c))
+            out["priceHint"] = max(old, crypto.price_hint(last_c),
+                                   FX_EXTRA_DECIMALS.get(symbol.strip().upper(), 0))
     try:
         call = trend.classify([p["c"] for p in points])
     except (KeyError, TypeError, ValueError):
@@ -520,5 +561,19 @@ def chart_data(symbol: str, span: str, interval: str) -> dict:
     # chart served from the memory memo or from a disk copy cannot claim to be
     # live on the strength of what was true when it was fetched.
     out["lastBarBasis"] = S.last_bar_basis(out)
+    # US overnight: Yahoo has no price, but the share's Ondo token trades. Its
+    # price per share (token price / shares per token) is shown beside the
+    # chart, never drawn as a bar, so the label stays on the closes the
+    # recent table scores too (see `ondo_quote`).
+    out.pop("ondoOvernight", None)
+    if (out["lastBarBasis"] == "overnight" and interval == "1d"
+            and not out.get("cached") and points):
+        try:
+            quote = ondo_quote.overnight(out.get("symbol") or symbol,
+                                         points[-1].get("c"))
+            if quote:
+                out["ondoOvernight"] = quote
+        except Exception as exc:
+            faults.note("chart_route.ondo_overnight", exc)
     return out
 

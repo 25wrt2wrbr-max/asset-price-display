@@ -85,6 +85,34 @@ class EdgeError(Exception):
     """PSE Edge did not answer, or answered with nothing usable."""
 
 
+_bg_lock = threading.Lock()
+_bg_running: set[str] = set()
+
+
+def refresh_later(name: str, fn):
+    """Run `fn()` once on a background thread, unless a run called `name`
+    is already going. Lets a reader get the stored copy at once while the
+    slow paged read (10-20 s at `SPACING`) happens behind it. Returns the
+    thread, or None when one was already running."""
+    with _bg_lock:
+        if name in _bg_running:
+            return None
+        _bg_running.add(name)
+
+    def run() -> None:
+        try:
+            fn()
+        except Exception as exc:              # noqa: BLE001 - logged, stored copy stays
+            faults.note("pse_edge.refresh_later " + name, exc)
+        finally:
+            with _bg_lock:
+                _bg_running.discard(name)
+
+    thread = threading.Thread(target=run, name="edge-refresh-" + name, daemon=True)
+    thread.start()
+    return thread
+
+
 def _request(url: str, body: bytes | None = None, extra: dict | None = None) -> bytes:
     """One request, spaced from the last, timed in `sourcestats`."""
     global _last_call
@@ -143,6 +171,10 @@ def directory(fresh: bool = False) -> dict[str, dict]:
     key = "pse:edge:directory:v1"
     stored = diskcache.load(key)
     if stored and not fresh and time.time() - stored[0] < DIRECTORY_TTL:
+        return stored[1]
+    if stored and not fresh:
+        # Stale: serve it now, re-read the twelve pages in the background.
+        refresh_later("directory", lambda: directory(fresh=True))
         return stored[1]
     try:
         records: dict[str, dict] = {}

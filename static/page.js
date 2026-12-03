@@ -54,8 +54,11 @@ function fillAssetMeta(d) {
     pre: "last bar is a pre-market price",
     after: "last bar is the after-hours price",
     weekend: "last bar is Coins.ph's USDC/PHP weekend price",
+    overnight: "overnight session: still trading, but last bar is the last close (no overnight price here)",
   }[d.lastBarBasis];
-  if (d.liveProxy && d.lastBarBasis === "live") more.push("last bar is Coins.ph's USDC/PHP live price (Yahoo is quiet)");
+  const ondoWords = typeof ondoOvernightWords === "function" ? ondoOvernightWords(d) : "";
+  if (ondoWords) more.push("overnight price via Ondo: " + ondoWords + "; the chart line and the trend label use the last close");
+  else if (d.liveProxy && d.lastBarBasis === "live") more.push("last bar is Coins.ph's USDC/PHP live price (Yahoo is quiet)");
   else if (basisNote) more.push(basisNote);
   else if (!d.lastBarBasis && d.extendedLastBar) more.push("last bar includes after-hours");
   // A series the source has stopped printing: the hero figure above is that old
@@ -133,7 +136,12 @@ function renderAll(opts = {}) {
 
   // hero figure — proportional figures, never tabular-nums at display size
   el.hero.hidden = false;
-  el.hero.textContent = formatPrice(last.c, v);
+  // Overnight (US shares), the price now is Ondo's per-share figure; the
+  // line below and the window move stay on the closes. Not in the peso view,
+  // whose points are converted and would not match a dollar figure.
+  const overnight = v === d && typeof ondoOvernightPrice === "function" ? ondoOvernightPrice(d) : null;
+  el.hero.textContent = formatPrice(overnight != null ? overnight : last.c, v);
+  el.hero.title = overnight != null ? "Overnight price via Ondo: " + ondoOvernightWords(d) : "";
 
   // The delta is the *window's* move -- the first drawn close to the latest --
   // not the last session's. It is the same pair the watchlist row and the

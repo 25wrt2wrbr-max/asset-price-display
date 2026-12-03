@@ -25,13 +25,14 @@ A real-time badge would be useless if one print could flip it; the hold band
 described under "The trend badge" is what makes it safe — a one-sigma move in
 the newest price changes the label 0.4% of the time (version 1: 9.3%).
 
-The refresh is silent: no dimmed plot, no "Loading…", no disabled button, and a
-background refresh that *fails* changes nothing on screen, including the status
-line. Every load carries a sequence number, so a slow answer that a newer request
-has already replaced is dropped rather than drawn, and only the newest
-reader-initiated request owns the busy state. A quiet refresh can still report one
-thing: a disk fallback ("data last retrieved …"), because that is the fact the
-reader must not miss.
+The refresh is silent: no dimmed plot, no "Loading…", no disabled button. Every
+load carries a sequence number, so a slow answer that a newer request has already
+replaced is dropped rather than drawn, and only the newest reader-initiated
+request owns the busy state.
+
+No old chart is ever drawn. A saved copy (`cached`), a failed re-read or an
+overdue screen (a hidden tab, a sleeping laptop) hides the whole chart card; the
+status line says why and the page tries again every 30 s.
 
 The server's chart cache is 60 s (`CACHE_TTL`), so a tick of this timer always
 reaches the source — this is a real refetch, not a re-render of a memo.

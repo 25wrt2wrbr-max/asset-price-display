@@ -106,7 +106,8 @@ def _revalidate_worker(key: str, produce, ttl: float, usable, flight: _Flight) -
         flight.done.set()
 
 
-def cached(key: str, produce, ttl: float = S.CACHE_TTL, usable=None):
+def cached(key: str, produce, ttl: float = S.CACHE_TTL, usable=None,
+           max_stale: float | None = None):
     """Memoize `produce()` for `ttl` seconds, fetching it at most once per key.
 
     The single-flight part is what makes this more than a memo. The page asks
@@ -136,6 +137,11 @@ def cached(key: str, produce, ttl: float = S.CACHE_TTL, usable=None):
     truthful, current, and never written to disk. A disk copy is held to the
     same bar, so a payload poisoned before the guard existed cannot come back
     to life as a fallback.
+
+    `max_stale` is for payloads a reader acts on (the chart): a disk copy older
+    than this many seconds is never served ahead of a fetch. The caller waits
+    for the live answer, and gets the old copy only if that fetch fails,
+    stamped with the real error so the page says it is old.
     """
     now = time.time()
     with S._cache_lock:
@@ -160,6 +166,9 @@ def cached(key: str, produce, ttl: float = S.CACHE_TTL, usable=None):
         except Exception as exc:  # noqa: BLE001 - disk or usable check, any kind
             faults.note("memo stale copy", exc)
             stale = None
+        if (stale is not None and max_stale is not None
+                and now - stale["fetchedAt"] > max_stale):
+            stale = None
         if stale is not None:
             stale["revalidate"] = True
 
@@ -178,7 +187,14 @@ def cached(key: str, produce, ttl: float = S.CACHE_TTL, usable=None):
         # instead of starting a duplicate fetch.
         flight.done.wait()
         if flight.error is not None:
-            raise flight.error
+            # The flight may have been a background refresh, which rescues
+            # nothing itself: this waiter still deserves the dated old copy.
+            fallback = (S._stamp_copy(
+                key, str(flight.error) or type(flight.error).__name__, usable)
+                if S.is_transient(flight.error) else None)
+            if fallback is None:
+                raise flight.error
+            return fallback
         return flight.value
 
     try:

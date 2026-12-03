@@ -179,6 +179,10 @@ def listing(fresh: bool = False) -> tuple[list[dict], float, bool]:
             return stored[1], stored[0], False
         if stored and time.monotonic() - _last_failure < RETRY_AFTER and _last_failure:
             return stored[1], stored[0], True
+        if stored and not fresh:
+            # Stale, not failed: serve it now, refresh the pages behind it.
+            pse_edge.refresh_later("dividends", lambda: listing(fresh=True))
+            return stored[1], stored[0], False
         try:
             rows = fetch_all()
         except pse_edge.EdgeError as exc:
@@ -297,6 +301,9 @@ def rights_rows(fresh: bool = False, today: dt.date | None = None) -> list[dict]
     real answer. A site that does not answer keeps the stored copy."""
     stored = diskcache.load(RIGHTS_KEY)
     if stored and not fresh and time.time() - stored[0] < TTL:
+        return stored[1]
+    if stored and not fresh:
+        pse_edge.refresh_later("rights", lambda: rights_rows(fresh=True, today=today))
         return stored[1]
     try:
         rows = fetch_all(today=today, fetch_page=_fetch_rights_page)

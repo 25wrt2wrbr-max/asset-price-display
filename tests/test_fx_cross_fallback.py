@@ -15,7 +15,7 @@ def legs(symbol, span, interval):
 
 class CrossFallback(unittest.TestCase):
     def run_symbol(self, symbol):
-        with mock.patch.object(server, "cached", lambda url, produce: produce()), \
+        with mock.patch.object(server, "cached", lambda url, produce, **_kw: produce()), \
              mock.patch.object(server, "yahoo_chart", side_effect=LookupError("none")), \
              mock.patch.object(server, "chart_data", legs):
             return chart_route.chart_data(symbol, "3mo", "1d")
@@ -38,7 +38,7 @@ class CrossFallback(unittest.TestCase):
         self.assertGreaterEqual(out["priceHint"], 6)
 
     def test_unknown_cross_still_fails(self):
-        with mock.patch.object(server, "cached", lambda url, produce: produce()), \
+        with mock.patch.object(server, "cached", lambda url, produce, **_kw: produce()), \
              mock.patch.object(server, "yahoo_chart", side_effect=LookupError("none")), \
              mock.patch.object(server, "chart_data", side_effect=LookupError("leg")):
             with self.assertRaises(LookupError):

@@ -95,6 +95,7 @@ function drawTrend() {
       : "";
   const pullNote = pullWord ? pullNoteSentence(t.label) + " " : "";
   const liveNote = state.data.lastBarBasis && state.data.lastBarBasis !== "close"
+    && state.data.lastBarBasis !== "overnight"
     ? "The verdict includes the newest price and updates as it moves. " : "";
   const raw = state.data.yieldTrend;
   const yieldNote = state.data.yieldSeries

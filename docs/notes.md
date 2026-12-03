@@ -16,7 +16,8 @@
   [above](philippine-stocks.md#why-it-is-held-warm-by-a-background-thread)).
 - **Every cache answer is also kept on disk** under `.cache/` (30-day horizon,
   see `diskcache.py`), so with the internet down the page serves the last good
-  copy dated "data last retrieved …" instead of empty tables. The guard runs in
+  copy dated "data last retrieved …" instead of empty tables (the chart is the
+  exception: it is never drawn from a saved copy). The guard runs in
   both directions: the most-traded tables report an outage *inside* the payload
   (one error card per dead section) rather than raising, so `cached` checks the
   answer for real rows before letting it overwrite the disk copy — a

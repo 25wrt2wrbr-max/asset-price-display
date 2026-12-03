@@ -172,7 +172,7 @@ class ChartRouteTests(unittest.TestCase):
 
     def _run(self, yahoo, coin):
         """`chart_data` with the wire mocked and `cached` running the producer."""
-        def inline(key, producer):
+        def inline(key, producer, **_kw):
             return producer()
         with mock.patch.object(server, "cached", side_effect=inline), \
              mock.patch.object(server, "yahoo_chart", return_value=yahoo), \
@@ -222,6 +222,20 @@ class ChartRouteTests(unittest.TestCase):
         self.assertEqual(out["source"], "Yahoo")
         ask.assert_not_called()
         close.assert_not_called()
+
+
+class YahooOutageTests(unittest.TestCase):
+    def test_a_coin_charts_from_its_own_source_when_yahoo_is_down(self):
+        server._cache.clear()
+        with mock.patch.object(server, "yahoo_chart",
+                               side_effect=server.UpstreamError("down")), \
+             mock.patch.object(server.crypto, "try_chart",
+                               return_value=_coin()), \
+             mock.patch.object(server.diskcache, "load", return_value=None), \
+             mock.patch.object(server.diskcache, "store"):
+            data = server.chart_data("BEAM-USD", "3mo", "1d")
+        self.assertEqual(data["source"], "Kraken")
+        self.assertFalse(data.get("cached"))
 
 
 class WarmerTests(unittest.TestCase):

@@ -148,6 +148,44 @@ class MemoSwrTests(unittest.TestCase):
         self.assertEqual(calls, [1])
 
 
+class OldCopyNeverDrawnAsCurrentTests(unittest.TestCase):
+    """`max_stale`: an old saved chart is never served ahead of a fetch."""
+
+    def _old_copy(self, key):
+        server._cache.pop(key, None)
+        with mock.patch.object(diskcache.time, "time",
+                               return_value=time.time() - 3600):
+            diskcache.store(key, {"points": [{"t": 1, "c": 1.0}]})
+
+    def test_old_copy_waits_for_the_fresh_fetch(self):
+        key = "test:maxstale:fresh:v1"
+        self._old_copy(key)
+        out = memo.cached(key, lambda: {"points": [{"t": 2, "c": 2.0}]},
+                          ttl=1.0, max_stale=0)
+        self.assertEqual(out["points"][-1]["c"], 2.0)
+        self.assertNotIn("cached", out)
+        self.assertNotIn("revalidate", out)
+
+    def test_old_copy_on_outage_says_it_is_old(self):
+        key = "test:maxstale:outage:v1"
+        self._old_copy(key)
+
+        def down():
+            raise server.UpstreamError("down")
+
+        out = memo.cached(key, down, ttl=1.0, max_stale=0)
+        self.assertTrue(out["cached"])
+        self.assertEqual(out["cacheError"], "down")
+        self.assertNotIn("revalidate", out)
+
+    def test_chart_route_passes_the_bound(self):
+        with mock.patch.object(server, "cached",
+                               side_effect=RuntimeError("stop")) as spy:
+            with self.assertRaises(RuntimeError):
+                server.chart_data("PG", "3mo", "1d")
+        self.assertEqual(spy.call_args.kwargs["max_stale"], 0)
+
+
 class ChaosOutageTests(unittest.TestCase):
     """A transport failure must rescue disk — never become 'not bullish'."""
 

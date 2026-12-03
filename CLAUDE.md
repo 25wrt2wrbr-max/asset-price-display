@@ -65,7 +65,7 @@ threshold describe version 1.
   5-day peso turnover / PSE Edge backup / sector table / compare / tiles.
   Detail in `docs/agent-notes-history.md`. None touches `trend.classify`.
 
-## Added 2026-11-24 (speed, polish, second pass)
+## Added 2026-11-24 (speed, polish)
 
 - Redraw skips, ETag/304 on JSON, Moli process groups and `MAX_BROWSERS`,
   server-down banner, row-warmer pacing. Detail in `docs/agent-notes-history.md`.
@@ -85,34 +85,45 @@ threshold describe version 1.
 - **Against its market**: `static/benchmark.js`, PSEi / SPY / BTC via the
   compare panel's `comparisonTable` + `ratioTrendCall`. Never a row label.
 - `run_tests.py` `JS_TESTS` lists every node test the full run executes.
-- After review: the strip re-reads once when the badge changes and waits 500 ms
-  before asking; peso rates skip Coins.ph weekend bars; alarm lines sit at the
-  peso level but print the dollar target.
-
 ## Added 2026-11-25 (desk suggestion pack)
 
 Morning extras and the full suggestion pack (`deskextras.js`, `desksuggest.js`): fees, alarms, digest, layouts, reminders. Tests `test_desksuggest.js`. Not `trend.classify`. Notes: `docs/agent-notes-history.md`.
 
-## Added 2026-11-29 (lighter live chart)
+## Added 2026-12-01 (US overnight: Ondo price)
 
-A live price tick updates the last point of the line instead of rebuilding the chart. A closed comparison stays undrawn until it is opened. The price is larger, and the three-month move sits in a pill. A hidden tab skips the rates refresh and the session clock. Not `trend.classify`.
+`ondo_quote.py` → `ondoOvernight`: Ondo token price ÷ `sharesMultiplier`, overnight
+only. Hero/watchlist/chip; never a bar or scored.
 
-## Added 2026-11-25 (friendlier + lighter III)
+## Added 2026-12-02 (live no-USD crosses)
 
-Calmer CSS; short asset meta; plain headers; welcome tip; live `renderAll` skips. `test_friendly_ux.js`. Not `trend.classify`. See `docs/agent-notes-history.md`.
+A cross with no dollar leg (INRPHP=X, EURPHP=X) now charts from TradingView
+`FX_IDC` (weekdays only, today's bar forming, `liveLastBar` via
+`fx_charts.fx_day_open`); headline = its newest close. ECB fix is the fallback.
 
-## Added 2026-11-25 (deskpack)
+## Added 2026-12-01 (speed: PSE Edge lists)
 
-Full suggestion pack — not `trend.classify`. Server `deskpack.py` +
-`static/deskpack.js` + fee helpers `pseBoardLot` / `pseCashPlan`. UI: cash
-buy planner, T+2 settle, morning pulse, overnight gap, commodity shelf,
-holdings ledger, named watchlists, scan/focus, share/print brief, chart in
-words, filings strip, BSP/BTr chips, ASEAN compare presets, arrow-key bar
-walk, mobile sheet rail. APIs `/api/filings`, `/api/deskpack`; digest
-enrichment. Yahoo 429 circuit + slot-wait; memo stale-while-revalidate;
-auto next free port; `Start Asset Price Display.command`. Tests
-`test_deskpack.py` / `test_deskpack.js`. Detail in
-`docs/agent-notes-history.md`.
+`pse_edge.refresh_later`: an expired dividend list, rights list or PSE Edge
+directory is served at once and re-read in the background (one run at a
+time); was a 10-20 s wait. `fresh=True` / no copy stay synchronous.
+`export/trend.js` onset got Python's `_covered` floor (parity 0 mismatches).
+
+## Added 2026-11-25 (friendlier III, deskpack)
+
+`test_friendly_ux.js`; `deskpack.py` + `static/deskpack.js`. See `docs/agent-notes-history.md`.
+
+## Added 2026-12-03 (no old chart, ever)
+
+A chart drawn from old bars can mislead a buy (rule: show nothing until
+the latest data is confirmed). `chart_data` passes `max_stale=0` to
+`memo.cached` (no stale-while-revalidate); a `cached` payload, a failed
+re-read or an overdue screen (funds' once-a-day values excepted) hides the whole chart card (`.unconfirmed`,
+`static/core.js`) and retries every 30 s. So no offline chart view. Do not
+bring back drawing saved copies. Tests `test_unconfirmed_chart.js`.
+
+## Added 2026-12-03 (a click must show something)
+
+Every click shows feedback: `#chartNotice`, scroll to card. Quiet re-reads
+never cancel a click. `-USD` coins fall back to Binance.
 
 ## Added 2026-11-26 (ex-dividend markers)
 
@@ -136,9 +147,7 @@ by code. Lazy, after the chart. Never touches `trend.classify`.
 
 ## Added 2026-11-26 (overview at a glance)
 
-`static/glance.js`: Today's overview drawn as pills, rate tiles, aligned
-health bars and shaped watch chips; full sentences on hover / aria-label.
-Pure builders tested in `tests/test_glance.js`. Not `trend.classify`.
+`static/glance.js`; tests `test_glance.js`. Not `trend.classify`.
 
 ## Layout (2026-11-16) — read this before looking for a file
 
@@ -248,7 +257,9 @@ port it is on.
 4. **A run that reaches past the fetched history is `censored`** — "bullish for at
    least this long" — never dated to the oldest bar fetched.
 5. **A run is measured in bars, not days.**
-6. **Never report git state.** Say which files are on disk and what the user must
+6. **Never draw an old chart** (user rule 2026-12-03). Hide it until the latest
+   data is confirmed; no saved copy, even with a date on it.
+7. **Never report git state.** Say which files are on disk and what the user must
    do; commits are not part of the conversation.
 
 ## Recently bullish assets (built 2026-10-29)

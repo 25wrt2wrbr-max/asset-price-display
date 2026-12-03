@@ -48,6 +48,7 @@ assert.equal(ctx.quoteFreshness({ staleDays: 3, staleBar: "2026-01-01" }).kind, 
 assert.equal(ctx.quoteFreshness({ lastBarBasis: "live", source: "Yahoo" }).kind, "live");
 assert.equal(ctx.quoteFreshness({ lastBarBasis: "close", source: "PSE Edge" }).text, "delayed");
 assert.equal(ctx.quoteFreshness({ lastBarBasis: "close", source: "TradingView" }).kind, "settled");
+assert.equal(ctx.quoteFreshness({ lastBarBasis: "overnight", source: "Yahoo" }).text, "overnight");
 
 ctx.setWatchMeta("aapl", { note: "earnings watch", flag: "amber", group: "US" });
 assert.equal(JSON.stringify(ctx.getWatchMeta("AAPL")),

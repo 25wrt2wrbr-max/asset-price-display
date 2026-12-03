@@ -31,7 +31,10 @@ function quoteSummary(data) {
   const from = first ? dayFmt.format(toDate(first.t)) : "";
   return {
     data,
-    price: last.c,
+    // Overnight, a US share's price now is Ondo's per-share figure; the
+    // window move beside it stays close to close.
+    price: typeof ondoOvernightPrice === "function" && ondoOvernightPrice(data) != null
+      ? ondoOvernightPrice(data) : last.c,
     diff,
     pct,
     up: diff === null ? null : diff >= 0,

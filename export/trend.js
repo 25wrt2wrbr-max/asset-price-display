@@ -479,9 +479,19 @@
     // The walk's first step reads the latest bar through the anchored window.
     var anchored = labelOver(closes, volumes, windowAt(stamps, last, months)) === want;
 
+    // Port of onset.onset's _covered: a bar whose window cutoff is before the
+    // first fetched stamp has no full window, so the walk stops there and the
+    // date is a floor (same rule as the label strip).
+    function covered(end) {
+      var cutoff = months ? monthsBack(stamps[end], months)
+                          : stamps[end] - WINDOW_DAYS * DAY;
+      return stamps[0] <= cutoff;
+    }
     var start = last;
-    while (start - 1 >= 0 &&
-           labelOver(closes, volumes, windowAt(stamps, start - 1, months)) === want) {
+    var hitFloor = false;
+    while (start - 1 >= 0) {
+      if (!covered(start - 1)) { hitFloor = true; break; }
+      if (labelOver(closes, volumes, windowAt(stamps, start - 1, months)) !== want) break;
       start -= 1;
     }
 
@@ -507,7 +517,7 @@
 
     // Why the run began: read at its first bar, over the bars before it, never
     // over today's -- the question is what changed when the label flipped.
-    var why = turn(closes, start, want);
+    var why = hitFloor ? {manner: null, move: null} : turn(closes, start, want);
 
     // The data floor: below MIN_RETURNS + 1 bars the tested window cannot
     // carry the momentum signal, so a stop there is the walk running out of
@@ -516,7 +526,7 @@
     return {
       since: stamps[start],
       run: last - start + 1,
-      censored: start <= MIN_RETURNS,
+      censored: start <= MIN_RETURNS || hitFloor,
       anchored: anchored,
       manner: why.manner,
       turnMove: why.move === null ? null : round4(why.move),

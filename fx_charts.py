@@ -15,6 +15,7 @@ import time
 import coinsph
 import crypto
 import ecb
+import faults
 import pse
 import trend
 
@@ -119,11 +120,12 @@ _tv_fx_lock = threading.Lock()
 _tv_fx_cache: dict[tuple, tuple[float, list]] = {}
 
 
-def _tv_fx_rows(tv_symbol: str, count: int, timeframe: str) -> list:
+def _tv_fx_rows(tv_symbol: str, count: int, timeframe: str,
+                fresh: bool = False) -> list:
     key = (tv_symbol, count, timeframe)
     with _tv_fx_lock:
         hit = _tv_fx_cache.get(key)
-        if hit and time.time() - hit[0] < TV_FX_TTL:
+        if not fresh and hit and time.time() - hit[0] < TV_FX_TTL:
             return hit[1]
     rows = pse.history_many([tv_symbol], count=count,
                             timeframe=timeframe).get(tv_symbol) or []
@@ -148,8 +150,28 @@ def tv_fx_pair(symbol: str) -> str | None:
     return f"{code}USD" if code in S.USD_QUOTED_BASES else f"USD{code}"
 
 
+def fx_day_open(bar_t: int, now: float | None = None) -> bool:
+    """Whether a daily FX bar stamped `bar_t` (00:00 UTC) is still trading.
+
+    The FX week runs Sunday 22:00 to Friday 22:00 UTC. A Monday bar starts
+    forming at Sunday 22:00, so a bar dated today or tomorrow is open while
+    that window is.
+    """
+    now = time.time() if now is None else now
+    today = int(now) // 86400 * 86400
+    if int(bar_t) not in (today, today + 86400):
+        return False
+    weekday = time.gmtime(now).tm_wday          # Monday 0 ... Sunday 6
+    hour = time.gmtime(now).tm_hour
+    if weekday == 5 or (weekday == 4 and hour >= 22):
+        return False
+    if weekday == 6:
+        return hour >= 22 and int(bar_t) == today + 86400
+    return int(bar_t) == today
+
+
 def tv_fx_chart(symbol: str, span: str, interval: str,
-                snapshot: dict | None = None) -> dict:
+                snapshot: dict | None = None, fresh: bool = False) -> dict:
     """Chart a currency Yahoo quotes but keeps no history for, from TradingView.
 
     Yahoo answers `GEL=X` (and `USDGEL=X`, `EURGEL=X`) with a live price and
@@ -171,7 +193,7 @@ def tv_fx_chart(symbol: str, span: str, interval: str,
     days = pse.RANGE_DAYS.get(wide, pse.RANGE_DAYS["5y"])
     count = max(60, days // 7 + 8) if weekly else max(60, days * 5 // 7 + 10)
     timeframe = pse.TIMEFRAME_WEEKLY if weekly else pse.TIMEFRAME_DAILY
-    rows = _tv_fx_rows(tv_symbol, count, timeframe)
+    rows = _tv_fx_rows(tv_symbol, count, timeframe, fresh)
     bars = []
     for row in rows:
         try:
@@ -209,11 +231,36 @@ def tv_fx_chart(symbol: str, span: str, interval: str,
     })
     for field in ("barVolumes", "extendedLastBar", "livePrint"):
         out.pop(field, None)
+    # The newest bar is the FX day still trading (Monday 00:00 to Friday
+    # 22:00 UTC): its close is the latest quote, so it reads "live" and the
+    # page re-reads it every minute, the way a Binance day does.
+    out["liveLastBar"] = fx_day_open(points[-1]["t"])
     try:
         out["trend"] = trend.classify([p["c"] for p in points])
     except ValueError:
         out["trend"] = None
     return out
+
+
+def fx_outage_chart(symbol: str, span: str, interval: str) -> dict | None:
+    """A currency chart read from TradingView *now*, for when Yahoo does not answer.
+
+    Never from the ten-minute row copy: the page draws only the latest prices.
+    None when TradingView has nothing, or its newest bar is not current (the
+    FX day trading now, or Friday's over a weekend); the outage then stands.
+    """
+    try:
+        data = tv_fx_chart(symbol, span, interval, fresh=True)
+    except (LookupError, pse.PseError, S.UpstreamError) as exc:
+        faults.note("fx outage backup", exc)
+        return None
+    if interval == "1d" and not data.get("liveLastBar"):
+        now = time.time()
+        today = int(now) // 86400 * 86400
+        trading = fx_day_open(today, now) or fx_day_open(today + 86400, now)
+        if trading or now - data["points"][-1]["t"] > 3 * 86400:
+            return None
+    return data
 
 
 def ecb_route(symbol: str, span: str, interval: str,
@@ -297,12 +344,23 @@ def weekend_proxy(card: dict) -> dict:
     try:
         filled, stamps, age = coinsph.fill(points)
     except coinsph.CoinsError:
+        # On a weekend today's price is Coins.ph's: without it the latest data
+        # is not confirmed, so the card is stamped and the page hides it.
+        if coinsph.is_weekend(coinsph.manila_day(time.time())):
+            return dict(card, cached=True, cacheError="Coins.ph did not answer")
         return card               # an outage, not a verdict: draw what Yahoo gave
     if not stamps:
         return card
 
     out = dict(card)
     out["points"] = filled
+    # Today's weekend bar is the price now. From an old Coins.ph copy it is
+    # not confirmed, so the card is stamped and the page does not draw it.
+    now = time.time()
+    if stamps[-1] == coinsph.manila_day(now) and age > 2 * coinsph.CACHE_TTL:
+        out["cached"] = True
+        out["fetchedAt"] = int(now - age)
+        out["cacheError"] = "Coins.ph did not answer"
     out["weekendProxy"] = {
         "source": "Coins.ph",
         "pair": "USDC/PHP",
@@ -337,29 +395,44 @@ def live_proxy(card: dict, now: float | None = None) -> dict:
         return card
     now = time.time() if now is None else now
     session = card.get("session") or {}
-    if not session.get("coversLastBar") or not S._within(session.get("regular"), now):
+    if not S._within(session.get("regular"), now):
         return card
-    if S.last_bar_basis(card, now) != "close":
-        return card
+    last = points[-1]
+    today = int(now) // coinsph.DAY * coinsph.DAY
+    # Measured 2026-12-01 08:19 Manila: today's FX window had opened at 00:00
+    # UTC but Yahoo had not started today's bar, so the chart still ended on
+    # yesterday's close and the watchlist read "settled". On a weekday, a
+    # Coins.ph price for today stands in as today's newest bar.
+    starts_today = (not session.get("coversLastBar")
+                    and int(last["t"]) < today
+                    and not coinsph.is_weekend(today))
+    if not starts_today:
+        if not session.get("coversLastBar"):
+            return card
+        if S.last_bar_basis(card, now) != "close":
+            return card
     try:
         bars, age, stale = coinsph.daily()
     except coinsph.CoinsError:
         return card
     if stale or age > 2 * coinsph.CACHE_TTL:
         return card
-    last = points[-1]
-    day = int(last["t"]) // coinsph.DAY * coinsph.DAY
+    day = today if starts_today else int(last["t"]) // coinsph.DAY * coinsph.DAY
     price = bars.get(day)
     if not price or price <= 0:
         return card
     out = dict(card)
-    out["points"] = points[:-1] + [dict(last, c=float(price))]
+    if starts_today:
+        out["points"] = points + [{"t": day, "c": float(price)}]
+        out["session"] = dict(session, coversLastBar=True)
+    else:
+        out["points"] = points[:-1] + [dict(last, c=float(price))]
     out["liveProxy"] = {
         "source": "Coins.ph",
         "pair": "USDC/PHP",
         "price": float(price),
-        "t": int(last["t"]),
-        "yahooPrice": last.get("c"),
+        "t": day if starts_today else int(last["t"]),
+        "yahooPrice": None if starts_today else last.get("c"),
         "age": int(age),
     }
     return out

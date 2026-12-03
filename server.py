@@ -740,6 +740,7 @@ from fx_charts import (  # noqa: E402,F401
     ecb_route,
     fx_cross_chart,
     live_proxy,
+    fx_outage_chart,
     tv_fx_chart,
     tv_fx_pair,
     two_feed_repair,

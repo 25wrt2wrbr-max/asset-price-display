@@ -159,6 +159,22 @@ const BASIS_WORDS = {
   weekend: "USDC/PHP",
 };
 
+/* Ondo's overnight price per share (server: ondo_quote.py), or null. It is
+   shown as the price now; the chart line and the label stay on the closes. */
+function ondoOvernightPrice(d) {
+  const q = d && d.ondoOvernight;
+  return q && Number.isFinite(q.price) && q.price > 0 ? q.price : null;
+}
+
+/* "$129.81 a DISon token ÷ 1.0101 shares per token = $128.52 a share". */
+function ondoOvernightWords(d) {
+  const q = d && d.ondoOvernight;
+  if (!ondoOvernightPrice(d)) return "";
+  const fmt = (x) => (typeof formatPrice === "function" ? formatPrice(x, d) : String(x));
+  const ratio = Number(q.sharesPerToken);
+  return `${fmt(q.tokenPrice)} a ${q.token} token ÷ ${ratio.toFixed(4)} shares per token = ${fmt(q.price)} a share`;
+}
+
 function basisWord(basis, data) {
   if (BASIS_WORDS[basis]) return BASIS_WORDS[basis];
   // A fund has no session and no exchange: its one value a business day is a
@@ -413,14 +429,72 @@ function chartQuietSig(d) {
     pp.probability, pp.cost,
     h.action, quality,
     d.livePrice, d.prePrice, d.afterPrice,
+    d.ondoOvernight && d.ondoOvernight.price,
     d.minInvestment, d.boardLot, d.marketPrice,
     d.staleDays, d.staleBar,
   ].join("\0");
 }
 
+/* No chart is shown until the latest prices are confirmed. A saved copy, a
+   failed re-read and a screen left asleep all hide the chart, label and price:
+   a rise drawn from old bars can already have turned down. */
+const CONFIRM_RETRY_MS = 30 * 1000;
+let confirmTimer = 0;
+
+function hideChart() {
+  document.getElementById("chartTop").classList.add("unconfirmed");
+}
+
+/* The message inside the chart card; no text hides it. */
+function chartNotice(text, { busy = false, retry = false } = {}) {
+  const box = document.getElementById("chartNotice");
+  if (!box) return;
+  box.hidden = !text;
+  box.classList.toggle("is-busy", busy);
+  document.getElementById("chartNoticeText").textContent = text || "";
+  const btn = document.getElementById("chartRetry");
+  btn.hidden = !retry;
+  btn.onclick = retry ? () => loadChart(state.chartSymbol) : null;
+}
+
+/* A real click or form submit brings the chart card into view, so a table row
+   far down the page visibly does something. The j/k keys click rows by script
+   (not trusted) and keep their own place. */
+function revealChartCard() {
+  const ev = typeof window === "object" ? window.event : null;
+  if (!ev || !ev.isTrusted || (ev.type !== "click" && ev.type !== "submit")) return;
+  const card = document.getElementById("chartTop");
+  const top = card.getBoundingClientRect().top;
+  if (top < 0 || top > window.innerHeight * 0.5) {
+    card.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
+  }
+}
+
+function withholdChart(symbol, copy) {
+  hideChart();
+  state.data = null;
+  state.chartSymbol = symbol;
+  const last = copy && copy.fetchedAt ? " Last good read: " + retrievedAt(copy.fetchedAt) + "." : "";
+  const words = `Latest prices for ${symbol} are not confirmed, so no chart is shown.${last} Trying again in 30 seconds.`;
+  setStatus(words);
+  chartNotice(words, { retry: true });
+  state.outageShown = true;
+  clearTimeout(confirmTimer);
+  const again = () => {
+    if (state.chartSymbol !== symbol) return;
+    // A click is being answered: wait, so it is neither cut off nor forgotten.
+    if (state.loading) confirmTimer = setTimeout(again, CONFIRM_RETRY_MS);
+    else loadChart(symbol, { quiet: true, pushHistory: false });
+  };
+  confirmTimer = setTimeout(again, CONFIRM_RETRY_MS);
+}
+
 async function loadChart(symbol, { quiet = false, pushHistory = true, scanCall = null } = {}) {
   const wanted = symbol.trim();
   if (!wanted) return;
+  // A background re-read must never cancel what the reader just clicked: that
+  // click's answer would be dropped and the page would stay on "Loading".
+  if (quiet && state.loading) return;
   const seq = ++state.chartSeq;
   const readSeq = ++watchReadSeq;
 
@@ -428,9 +502,22 @@ async function loadChart(symbol, { quiet = false, pushHistory = true, scanCall =
   // A background refresh is not an action the reader took, so it does not dim
   // the plot, does not say "Loading", and does not disable the button.
   if (state.data && !quiet) el.plot.classList.add("is-stale");
+  // An overdue re-read (a tab left hidden, a sleeping laptop) means the chart
+  // on screen is old: take it down before asking.
+  if (state.data && Date.now() - (state.chartLoadedAt || 0) >
+      (chartIsLive() ? CHART_LIVE_TTL : CHART_TTL) + 60 * 1000) {
+    hideChart();
+    if (quiet) {
+      setStatus("Checking the latest prices…");
+      chartNotice("Checking the latest prices…", { busy: true });
+      state.outageShown = true;
+    }
+  }
   if (!quiet) {
     setStatus("Loading " + wanted + "…");
     setBusy(true);
+    chartNotice(`Getting the latest prices for ${wanted}… this can take up to a minute.`, { busy: true });
+    revealChartCard();
   }
 
   try {
@@ -439,6 +526,18 @@ async function loadChart(symbol, { quiet = false, pushHistory = true, scanCall =
     // A slow answer that a newer request has already replaced must not land:
     // the reader asked for something else while this was in flight.
     if (seq !== state.chartSeq) return;
+    // A saved copy (`cached`) is not the latest data: never draw it.
+    if (data.cached) {
+      if (!quiet) {
+        el.input.value = data.symbol;
+        const hash = `#symbol=${encodeURIComponent(data.symbol)}`;
+        if (pushHistory && location.hash !== hash) {
+          try { history.pushState({ symbol: data.symbol }, "", hash); } catch {}
+        }
+      }
+      withholdChart(data.symbol, data);
+      return;
+    }
     if (!quiet || state.chartSymbol !== data.symbol) state.scanCall = scanCall;
     const comparison = document.getElementById("scanComparison");
     if (comparison) {
@@ -449,8 +548,7 @@ async function loadChart(symbol, { quiet = false, pushHistory = true, scanCall =
         const time = (seconds) => seconds ? " at " + new Date(seconds * 1000).toLocaleString() : "";
         const read = chartMemo.get(memoKey(wanted));
         comparison.textContent = "Scan" + time(scan.at) + " · " + scan.label +
-          ". Chart " + (data.cached && data.fetchedAt ? "copy saved" + time(data.fetchedAt) :
-          "read by browser" + time(read && read.at / 1000)) + " · " + label + ".";
+          ". Chart read by browser" + time(read && read.at / 1000) + " · " + label + ".";
       }
     }
     // A background re-read that came back the same changes nothing on screen.
@@ -459,6 +557,9 @@ async function loadChart(symbol, { quiet = false, pushHistory = true, scanCall =
     if (quiet && state.data && data && state.chartSymbol === data.symbol) {
       if (chartQuietSig(data) === chartQuietSig(state.data)) {
         state.chartLoadedAt = Date.now();
+        document.getElementById("chartTop").classList.remove("unconfirmed");
+        chartNotice("");
+        if (state.outageShown) { setStatus(""); state.outageShown = false; }
         return;
       }
     }
@@ -466,6 +567,10 @@ async function loadChart(symbol, { quiet = false, pushHistory = true, scanCall =
     state.chartSymbol = data.symbol;   // what the refresh clock re-asks for
     state.chartLoadedAt = Date.now();  // and when it last got an answer
     state.activeIndex = null;
+    clearTimeout(confirmTimer);
+    // Shown again before drawing: the chart measures its own width.
+    document.getElementById("chartTop").classList.remove("unconfirmed");
+    chartNotice("");
     if (!quiet && pushHistory) {
       el.input.value = data.symbol;
       const hash = `#symbol=${encodeURIComponent(data.symbol)}`;
@@ -480,30 +585,20 @@ async function loadChart(symbol, { quiet = false, pushHistory = true, scanCall =
     if (typeof checkAlarms === "function") { checkAlarms(data); drawAlarmForm(); }  // armed alarms read every fresh price
     drawWatchList();                            // repaint the active-row highlight
     if (!quiet) scheduleReveal();               // and bring it into view if it is below the fold
-    // A disk fallback arrives over a successful HTTP response — the server
-    // answered, it just could not reach the source. Name the outage in the
-    // status line (not styled as an error: the chart *did* load) so the reader
-    // knows the bars they see stopped arriving at `fetchedAt`.
-    // A copy served while a fresh fetch runs behind it (`revalidate`) is not
-    // an outage: say nothing and ask again in a few seconds for the new bars.
-    if (data.cached && data.fetchedAt && !data.revalidate) {
-      setStatus(`Source unreachable — showing data last retrieved ${retrievedAt(data.fetchedAt)}.`);
-      state.outageShown = true;
-    } else if (!quiet || state.outageShown) {
+    if (!quiet || state.outageShown) {
       setStatus("");
       state.outageShown = false;
     }
-    if (data.revalidate) {
-      const sym = data.symbol;
-      setTimeout(() => {
-        if (state.chartSymbol === sym) loadChart(sym, { quiet: true, pushHistory: false });
-      }, 4000);
-    }
   } catch (err) {
-    // A background refresh that failed changed nothing on screen, so it stays
-    // quiet: it must not overwrite a message the reader is reading, and the
-    // bars in front of them are still the ones that last loaded.
-    if (!quiet || !state.data) setStatus(err.message, true);
+    // A superseded request says nothing. A failed re-read of the charted
+    // asset means its bars can no longer be confirmed, so they come down.
+    if (seq !== state.chartSeq) return;
+    if (state.chartSymbol && (quiet || memoKey(wanted) === memoKey(state.chartSymbol))) {
+      withholdChart(state.chartSymbol);
+    } else {
+      setStatus(err.message, true);
+      chartNotice(err.message);
+    }
   } finally {
     // Only the newest non-quiet request owns the busy state: a background
     // refresh never set it, and a superseded load hands it to its successor.

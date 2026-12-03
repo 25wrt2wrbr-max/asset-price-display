@@ -30,11 +30,12 @@ for p in (ROOT / "lab", ROOT):
 JS_TESTS = (
     "test_verdict_words.js", "test_watch_changes.js", "test_alarms.js",
     "test_desk.js", "test_spark_canvas.js", "test_etag_memo.js",
-    "test_chart_quiet_sig.js",
+    "test_chart_quiet_sig.js", "test_ondo_overnight.js",
     "test_psefees.js", "test_labelstrip.js", "test_peso.js", "test_benchmark.js",
     "test_comparison.js", "test_heatmap.js", "test_server_banner.js", "test_rates.js", "test_dividends.js",
     "test_deskextras.js", "test_desksuggest.js", "test_deskpack.js",
     "test_deskbackup.js", "test_friendly_ux.js", "test_glance.js", "test_quotation.js",
+    "test_unconfirmed_chart.js",
 )
 
 

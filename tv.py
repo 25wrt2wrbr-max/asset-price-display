@@ -324,21 +324,17 @@ def chart(symbol: str, span: str = "3mo", interval: str = "1d") -> dict:
 
     bars, age = cached_bars(canonical_symbol)
     stale = 0
-    if not weekly and bars is not None and age <= BOND_CACHE_TTL:
-        pass                                   # fresh enough: no fetch at all
-    else:
-        try:
-            bars = history(canonical_symbol, count=count,
-                           interval=WEEKLY if weekly else INTERVAL)
-            if not weekly:
-                store_bars(canonical_symbol, bars)
-        except TvError:
-            if bars is None or age > BOND_CACHE_KEEP:
-                raise
-            # The wire did not answer and a stored copy is still worth
-            # showing. The payload reports its age rather than passing it off
-            # as today's reading.
-            stale = int(age)
+    # The chart always asks: a saved copy is never passed off as the latest.
+    try:
+        bars = history(canonical_symbol, count=count,
+                       interval=WEEKLY if weekly else INTERVAL)
+        if not weekly:
+            store_bars(canonical_symbol, bars)
+    except TvError:
+        if bars is None or age > BOND_CACHE_KEEP:
+            raise
+        # The wire did not answer: the copy goes out stamped with its age.
+        stale = int(age)
     payload = _chart_payload(canonical_symbol, bars, span, interval, stale)
     return _mark_stale(payload, age) if stale else payload
 

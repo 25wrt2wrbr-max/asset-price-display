@@ -114,6 +114,13 @@
 
   <div class="layout">
       <main class="card" id="chartTop">
+        <!-- What the last click is doing, said where the reader is looking
+             (the status line sits far above a table row). -->
+        <div class="chart-notice" id="chartNotice" role="status" hidden>
+          <span class="chart-notice-spin" aria-hidden="true"></span>
+          <span id="chartNoticeText"></span>
+          <button type="button" class="ghost-btn" id="chartRetry" hidden>Try again now</button>
+        </div>
         <div class="six-pack-wrap" id="sixPackWrap" hidden>
           <div class="six-pack" id="sixPack" aria-label="Pinned six-pack"></div>
           <div class="six-pack-nav" id="sixPackNav" hidden>

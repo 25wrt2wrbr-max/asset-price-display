@@ -47,6 +47,25 @@ function quoteFreshness(data) {
         + "Newest bar is still moving (" + word + ")",
     };
   }
+  if (basis === "overnight" && typeof ondoOvernightPrice === "function" && ondoOvernightPrice(data)) {
+    return {
+      kind: "live",
+      text: "overnight",
+      title: "via Ondo · overnight session (8 pm to 4 am New York) · "
+        + ondoOvernightWords(data)
+        + " · the chart line and the trend label use the last close",
+    };
+  }
+  if (basis === "overnight") {
+    return {
+      kind: "overnight",
+      text: "overnight",
+      title: (data.source ? "via " + data.source + " · " : "")
+        + "Overnight session (8 pm to 4 am New York): the stock still trades, "
+        + "for example as a token at app.ondo.finance, but the chart source has no price "
+        + "for these hours, so the number shown is the last session's close",
+    };
+  }
   if (basis === "close" || !basis) {
     return {
       kind: "settled",

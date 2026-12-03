@@ -487,7 +487,7 @@ def session_window(meta: dict, last_stamp: int) -> dict | None:
     return session
 
 
-def last_bar_basis(data: dict, now: float | None = None) -> str:
+def _basis(data: dict, now: float | None = None) -> str:
     """What the newest drawn bar's number *is*: live, pre-market, after-hours,
     a weekend price, or a closing price.
 
@@ -588,6 +588,44 @@ def last_bar_basis(data: dict, now: float | None = None) -> str:
     if S._within(session.get("post"), now):
         return "after"
     return "close"
+
+
+
+def last_bar_basis(data: dict, now: float | None = None) -> str:
+    """See `_basis`. A US share's `close` during the overnight session reads
+    `overnight` instead: the newest bar is still the last close, but the
+    market is not settled (see `us_overnight`)."""
+    basis = _basis(data, now)
+    if basis == "close" and data.get("points") and us_overnight(
+            data, time.time() if now is None else now):
+        return "overnight"
+    return basis
+
+def us_overnight(data: dict, now: float) -> bool:
+    """Whether a US share's chart is being read during the overnight session.
+
+    From 20:00 to 04:00 New York on a night between two trading days, US
+    shares keep trading on overnight venues (and tokens such as Ondo's track
+    them), but Yahoo publishes no price for those hours: the newest bar is the
+    last session's close. That is not a settled market, so it gets its own
+    word. Only payloads with Yahoo's pre/post windows (exchange-listed shares
+    and funds) qualify; futures, coins, funds and bonds never do.
+    """
+    session = data.get("session") or {}
+    symbol = str(data.get("symbol") or "")
+    if not (session.get("pre") or session.get("post")) or symbol.endswith("=F"):
+        return False
+    import market_days
+    local = dt.datetime.fromtimestamp(now, ZoneInfo("America/New_York"))
+    day = local.date()
+    if local.hour >= 20:
+        return (market_days.nyse_open_day(day + dt.timedelta(days=1))
+                and (market_days.nyse_open_day(day) or day.weekday() == 6))
+    if local.hour < 4:
+        return (market_days.nyse_open_day(day)
+                and (market_days.nyse_open_day(day - dt.timedelta(days=1))
+                     or day.weekday() == 0))
+    return False
 
 
 def _within(window, now: float) -> bool:

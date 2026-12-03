@@ -131,7 +131,7 @@ To install Moli, see `~/.claude/skills/moli-webfetch/SKILL.md`.
 | `faults.py` | `note(where, exc)`: a failure the code carries on past is printed once on the console (then at most every ten minutes, with a count) instead of swallowed. |
 | `http_handler.py` | The HTTP handler and `main`. Routes: `/api/chart`, `/api/search`, `/api/top`, `/api/bullish`, `/api/cryptobull`, `/api/recent`, `/api/health`, and `POST /api/watch`. Serves only `index.html`, `jpy-php.html` and `static/` — not the source or the cache. |
 | `moli_client.py` | The Moli browser client (`moli_get`, `moli_batch_get`, …) and `health`, what the last browser run did. |
-| `warm.py` | The row warmer: keeps every table row's chart fetched so it opens offline. |
+| `warm.py` | The row warmer: keeps every table row's chart fetched (a saved copy is never drawn as a chart). |
 | `netwatch.py` | Notices a dropped and restored connection and re-reads what went stale. |
 | `watchlist.py` | The watchlist the page declares, kept for the warmers. |
 | `quality.py` | Data-quality checks on a daily series (gap, jump, frozen run, missing volume…). They flag; they never change a label. |

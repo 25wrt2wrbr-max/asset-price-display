@@ -139,11 +139,13 @@ class LivePointTests(unittest.TestCase):
 
     def test_nothing_is_drawn_when_nothing_is_trading(self):
         # 01:00 New York: the post session is over and Yahoo reports the
-        # regular close again, so there is no print to draw.
+        # regular close again, so there is no print to draw. The market is
+        # not settled, though: US shares trade overnight on other venues, and
+        # the basis says so rather than "close".
         before = card()
         out = server.live_point(before, now=OVERNIGHT)
         self.assertIs(out, before)
-        self.assertEqual(server.last_bar_basis(out, now=OVERNIGHT), "close")
+        self.assertEqual(server.last_bar_basis(out, now=OVERNIGHT), "overnight")
 
     def test_after_the_bell_the_point_is_the_after_hours_print(self):
         out = server.live_point(card(), now=AFTER_HOURS)

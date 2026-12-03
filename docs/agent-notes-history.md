@@ -2343,3 +2343,50 @@ last two closes from disk charts for the watchlist plus commodities;
 serves stamped disk with `cacheError: revalidating` while a daemon thread
 refreshes. `compare.js` gains `^STI` and `^JKSE` presets. Tests
 `tests/test_deskpack.py`.
+
+## Moved from CLAUDE.md 2026-12-01: deskpack (2026-11-25) feature list
+
+Full suggestion pack — not `trend.classify`. Server `deskpack.py` +
+`static/deskpack.js` + fee helpers `pseBoardLot` / `pseCashPlan`. UI: cash
+buy planner, T+2 settle, morning pulse, overnight gap, commodity shelf,
+holdings ledger, named watchlists, scan/focus, share/print brief, chart in
+words, filings strip, BSP/BTr chips, ASEAN compare presets, arrow-key bar
+walk, mobile sheet rail. APIs `/api/filings`, `/api/deskpack`; digest
+enrichment. Yahoo 429 circuit + slot-wait; memo stale-while-revalidate;
+auto next free port; `Start Asset Price Display.command`. Tests
+`test_deskpack.py` / `test_deskpack.js`. Detail in
+`docs/agent-notes-history.md`.
+
+## Moved from CLAUDE.md 2026-12-03
+
+## Added 2026-11-25 (deskpack)
+
+Full suggestion pack, not `trend.classify`: `deskpack.py` +
+`static/deskpack.js`, fee helpers `pseBoardLot` / `pseCashPlan`, APIs
+`/api/filings`, `/api/deskpack`. Yahoo 429 circuit + slot-wait; memo
+stale-while-revalidate; auto next free port. Tests `test_deskpack.*`. Feature list in
+`docs/agent-notes-history.md`.
+
+## Added 2026-11-26 (overview at a glance)
+
+`static/glance.js`: Today's overview drawn as pills, rate tiles, aligned
+health bars and shaped watch chips; full sentences on hover / aria-label.
+Pure builders tested in `tests/test_glance.js`. Not `trend.classify`.
+
+### Five page features, after review (2026-11-25)
+
+- After review: the strip re-reads once when the badge changes and waits 500 ms
+  before asking; peso rates skip Coins.ph weekend bars; alarm lines sit at the
+  peso level but print the dollar target.
+
+## Added 2026-11-29 (lighter live chart)
+
+A live price tick updates the last point of the line instead of rebuilding the chart. A closed comparison stays undrawn until it is opened. The price is larger, and the three-month move sits in a pill. A hidden tab skips the rates refresh and the session clock. Not `trend.classify`.
+
+## Added 2026-12-03 (currency backup when Yahoo times out)
+
+Yahoo's IPv4 addresses were failing to connect from this machine at times, so
+`USDPHP=X` read "not confirmed". On `UpstreamError` a `=X` symbol now draws
+`fx_charts.fx_outage_chart`: TradingView `FX_IDC`, read now (never the
+ten-minute row copy), refused unless its newest bar is current. Source label
+says TradingView. Tests `tests/test_fx_outage_backup.py`.

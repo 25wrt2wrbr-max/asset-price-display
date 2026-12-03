@@ -1,6 +1,7 @@
 """PSE Edge dividend list: parsing, paging, matching rows to tickers."""
 
 import datetime as dt
+import threading
 import time
 import unittest
 from unittest import mock
@@ -83,21 +84,57 @@ class FetchTests(unittest.TestCase):
     def test_failure_falls_back_to_the_stored_copy(self):
         stored = [{"ex": "2026-11-20"}]
         with mock.patch.object(diskcache, "load", return_value=(time.time() - 99999, stored)), \
+             mock.patch.object(P, "_last_failure", 0.0), \
              mock.patch.object(P, "fetch_all", side_effect=pse_edge.EdgeError("down")):
-            rows, _, cached = P.listing()
+            rows, _, cached = P.listing(fresh=True)
         self.assertEqual(rows, stored)
         self.assertTrue(cached)
 
-    def test_after_a_failure_the_stored_copy_is_served_without_asking(self):
+    def test_a_stale_copy_is_served_at_once_with_one_background_refresh(self):
         stored = [{"ex": "2026-11-20"}]
+        gate = threading.Event()
+        calls = []
+
+        def slow_fetch():
+            calls.append(1)
+            gate.wait(5)
+            raise pse_edge.EdgeError("down")
+
+        threads = []
+        real = pse_edge.refresh_later
+
+        def spy(name, fn):
+            t = real(name, fn)
+            threads.append(t)
+            return t
+
         with mock.patch.object(diskcache, "load", return_value=(time.time() - 99999, stored)), \
              mock.patch.object(P, "_last_failure", 0.0), \
-             mock.patch.object(P, "fetch_all", side_effect=pse_edge.EdgeError("down")) as fetch:
-            P.listing()
-            rows, _, cached = P.listing()
-        self.assertEqual(fetch.call_count, 1)
-        self.assertEqual(rows, stored)
-        self.assertTrue(cached)
+             mock.patch.object(pse_edge, "refresh_later", side_effect=spy), \
+             mock.patch.object(P, "fetch_all", side_effect=slow_fetch):
+            started = time.monotonic()
+            first = P.listing()
+            second = P.listing()                 # refresh still running
+            self.assertLess(time.monotonic() - started, 1.0)
+            gate.set()
+            for t in threads:
+                if t is not None:
+                    t.join(5)
+            third = P.listing()                  # refresh failed: no new try
+        self.assertEqual(first[0], stored)
+        self.assertEqual(second[0], stored)
+        self.assertFalse(first[2])
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(third[0], stored)
+        self.assertTrue(third[2])
+
+    def test_stale_rights_and_directory_are_served_at_once(self):
+        stored = [{"ex": "2026-11-20"}]
+        with mock.patch.object(diskcache, "load", return_value=(time.time() - 9999999, stored)), \
+             mock.patch.object(pse_edge, "refresh_later") as later:
+            self.assertEqual(P.rights_rows(), stored)
+            self.assertEqual(pse_edge.directory(), stored)
+        self.assertEqual([c.args[0] for c in later.call_args_list], ["rights", "directory"])
 
 
 class MatchTests(unittest.TestCase):
