@@ -2284,7 +2284,7 @@ The row and the chart are one series: both go through `phfunds.series(code)`.
   sessions (PSE before 15:15, crypto's UTC day, NY until 16:15 left out).
 - **PSE Edge backup** (`pse_edge.py`): socket gaps (or all of it) and a
   cold scanner failure fall back to edge.pse.com.ph; rows get `source` and
-  open `EDGE:XXX` (same bars). No preferreds/PSEi, ~1 day behind,
+  open `EDGE:XXX` (same bars). No PSEi (preferred and class B shares read since 2026-12-03), ~1 day behind,
   unadjusted (one-day fall ≥ 30% → not judged). 241 names: 1 label differs.
 - **Sector table** (`sectors.py`): PSEI ALL FIN IND HDG PRO SVC M_O, each
   row the `chart_data` payload its click opens; rebuilt every 15 min.

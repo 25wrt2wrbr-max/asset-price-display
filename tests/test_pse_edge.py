@@ -75,6 +75,21 @@ class BarsMissing(unittest.TestCase):
                 pse_edge.bars("MERB")
 
 
+class OtherSecurities(unittest.TestCase):
+    PAGE = ('<select name="security_id" onchange="x"><option value="596" selected="">DD'
+            '</option><option value="626">DDPR</option></select>')
+    DD = {"ticker": "DD", "name": "DoubleDragon Corporation", "company": "651",
+          "security": "596"}
+
+    def test_preferred_is_found_on_its_company_page(self):
+        with mock.patch.object(pse_edge, "directory", return_value={"DD": self.DD}), \
+             mock.patch.object(pse_edge.diskcache, "load", return_value=None), \
+             mock.patch.object(pse_edge.diskcache, "store"), \
+             mock.patch.object(pse_edge, "_request", return_value=self.PAGE.encode()):
+            self.assertEqual(pse_edge.lookup("DDPR")["security"], "626")
+            self.assertIsNone(pse_edge.lookup("DDXX"))
+
+
 class SplitGuard(unittest.TestCase):
     def rows(self, closes):
         return [[i, 0, 0, 0, c, 1.0] for i, c in enumerate(closes)]

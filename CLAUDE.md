@@ -11,8 +11,7 @@ python3 server.py        # started from the project folder; http://127.0.0.1:800
 ```
 
 `README.md` is the short guide; `docs/` is the full reference.
-This file is the working notes: the invariants that must not drift, and what was
-just built. `AGENTS.md` is a link to this file, so keep it under 24,000 bytes;
+Here: notes, invariants, recent builds. `AGENTS.md` is a link to this file, so keep it under 24,000 bytes;
 the older dated notes are in `docs/agent-notes-history.md`.
 
 
@@ -87,7 +86,7 @@ threshold describe version 1.
 - `run_tests.py` `JS_TESTS` lists every node test the full run executes.
 ## Added 2026-11-25 (desk suggestion pack)
 
-Morning extras and the full suggestion pack (`deskextras.js`, `desksuggest.js`): fees, alarms, digest, layouts, reminders. Tests `test_desksuggest.js`. Not `trend.classify`. Notes: `docs/agent-notes-history.md`.
+Full pack (`deskextras.js`, `desksuggest.js`): fees, alarms, digest, layouts, reminders. Tests `test_desksuggest.js`. Not `trend.classify`. Notes: `docs/agent-notes-history.md`.
 
 ## Added 2026-12-01 (US overnight: Ondo price)
 
@@ -124,6 +123,10 @@ bring back drawing saved copies. Tests `test_unconfirmed_chart.js`.
 
 Every click shows feedback: `#chartNotice`, scroll to card. Quiet re-reads
 never cancel a click. `-USD` coins fall back to Binance.
+
+## Added 2026-12-03 (PSE Edge preferred / class B)
+
+`pse_edge.lookup` finds DDPR, LCB etc. on the company's page.
 
 ## Added 2026-11-26 (ex-dividend markers)
 
@@ -185,7 +188,7 @@ by code. Lazy, after the chart. Never touches `trend.classify`.
 - Research code is in `lab/`, all tests in `tests/`, data in `research/`.
   `labpath.py` / `lab/_paths.py` / `tests/__init__.py` put the folders on
   `sys.path`. **Run tests with `python3 run_tests.py`** (682 tests + parity).
-- Do not run a `lab/` script to "see what it does": it rewrites its report in `research/`.
+- Do not run a `lab/` script: it rewrites its report in `research/`.
 - `quality.py` flags bad bars on rows and charts (informational only). `nasdaq_bars.py`
   is the US fallback when Yahoo/Moli gives no answer at all (never for Yahoo's 404);
   such rows carry `source: "Nasdaq"`. `payload["markets"]` is the per-market status

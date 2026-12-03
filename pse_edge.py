@@ -14,7 +14,9 @@ reference at github.com/mmangkad/pse-data-scraper, docs/API.md)
 --------------------------------------------------------------------------
 * `companyDirectory/search.ax`: every listed company, 50 a page, each with
   the two ids the price link needs (`cmDetail('<company>','<security>')`).
-  One primary security per company: **no preferred shares, no PSEi**.
+  One primary security per company, and **no PSEi**.
+  A company's other securities (preferred, class B) are in the
+  `security_id` list on its `companyPage/stockData.do` page.
 * `common/DisclosureCht.ax` (POST, JSON, dates `MM-DD-YYYY`): daily OPEN,
   HIGH, LOW, CLOSE and VALUE, one record per trading day, about a day
   behind. VALUE is **pesos traded, not shares** -- there is no volume field.
@@ -52,6 +54,7 @@ PREFIX = "EDGE:"
 BASE = "https://edge.pse.com.ph"
 DIRECTORY_URL = BASE + "/companyDirectory/search.ax"
 CHART_URL = BASE + "/common/DisclosureCht.ax"
+COMPANY_URL = BASE + "/companyPage/stockData.do"
 HALTS_URL = BASE + "/disclosureData/halts_and_suspensions_list.do"
 HEADERS = {
     "User-Agent": ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
@@ -206,6 +209,57 @@ def directory(fresh: bool = False) -> dict[str, dict]:
     return records
 
 
+_SECURITIES = re.compile(r'<select[^>]*name="security_id"[^>]*>(.*?)</select>',
+                         re.S | re.I)
+_OPTION = re.compile(r'<option[^>]*value="(\d+)"[^>]*>(.*?)</option>', re.S | re.I)
+
+
+def parse_securities(page: str) -> dict[str, str]:
+    """A company's stock page -> {ticker: security id} for all it has listed."""
+    found = _SECURITIES.search(page or "")
+    if not found:
+        return {}
+    return {_text(code).upper(): ident
+            for ident, code in _OPTION.findall(found.group(1))}
+
+
+def securities(company: str) -> dict[str, str]:
+    """`parse_securities` for one company, kept as long as the directory."""
+    key = "pse:edge:securities:v1:" + company
+    stored = diskcache.load(key)
+    if stored and time.time() - stored[0] < DIRECTORY_TTL:
+        return stored[1]
+    try:
+        found = parse_securities(
+            _request(COMPANY_URL + "?cmpy_id=" + company).decode("utf-8", "replace"))
+        if not found:
+            raise EdgeError("PSE Edge sent no securities for company %s" % company)
+    except EdgeError as exc:
+        if stored:
+            faults.note("pse_edge.securities", exc)
+            return stored[1]
+        raise
+    diskcache.store(key, found)
+    return found
+
+
+def lookup(ticker: str) -> dict | None:
+    """The record for any listed ticker. The directory names one security per
+    company; a preferred or class B code (DDPR, LCB) starts with its company's
+    ticker and is confirmed on that company's own list."""
+    records = directory()
+    if ticker in records:
+        return records[ticker]
+    for owner in sorted((k for k in records if ticker.startswith(k)),
+                        key=len, reverse=True):
+        ident = securities(records[owner]["company"]).get(ticker)
+        if ident:
+            record = records[owner]
+            return {**record, "ticker": ticker, "security": ident,
+                    "name": "%s (%s)" % (record.get("name") or owner, ticker)}
+    return None
+
+
 # --------------------------------------------------------------------- bars
 
 def _stamp(chart_date: str) -> int | None:
@@ -247,7 +301,7 @@ def bars(ticker: str, fresh: bool = False) -> list[list]:
     stored = diskcache.load(key)
     if stored and not fresh and time.time() - stored[0] < BARS_TTL:
         return stored[1]
-    record = directory().get(ticker)
+    record = lookup(ticker)
     if record is None:
         raise EdgeError("PSE Edge does not list %s" % ticker)
     end = dt.datetime.now(_MANILA).date()
@@ -425,7 +479,7 @@ def halt_for(symbol: str) -> dict | None:
 def envelope(symbol: str) -> dict:
     """The `pse._history` shape (`meta`, `bars`) for the chart builder."""
     ticker = symbol.split(":")[-1].upper()
-    record = directory().get(ticker) or {}
+    record = lookup(ticker) or {}
     return {"meta": {"name": record.get("name") or ticker,
                      "exchange": "Philippine Stock Exchange",
                      "currency": "PHP", "type": "stock"},
@@ -434,8 +488,8 @@ def envelope(symbol: str) -> dict:
 
 def universe() -> list[dict]:
     """The stock list in `pse.stocks_index` record shape, for when the
-    TradingView scanner is gone. No preferred shares and no PSEi: PSE Edge
-    lists one primary security per company."""
+    TradingView scanner is gone. No preferred shares and no PSEi: the
+    directory names one primary security per company."""
     out = []
     for ticker, record in sorted(directory().items()):
         out.append({"symbol": "PSE:" + ticker, "ticker": ticker,
