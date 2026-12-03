@@ -853,32 +853,9 @@ function drawWatchList() {
     return;
   }
 
-  // One clause explains the pill, and only once a pill is on screen -- an
-  // empty list of tags needs no key.
-  const anyVerdict = state.watch.some((it) => {
-    const q = state.watchQuotes[it.symbol];
-    return q && q.data && q.data.trend && TREND_WORD[q.data.trend.label];
-  });
-  const anyOdds = state.watch.some((it) => {
-    const q = state.watchQuotes[it.symbol];
-    const r = q && q.data && q.data.profitProbability;
-    return Boolean(r && Number.isFinite(r.probability));
-  });
-  // A lighter tag is a lean, not a verdict: the key sentence gains a clause
-  // about it only once one is on screen.
-  const anyLean = state.watch.some((it) => {
-    const q = state.watchQuotes[it.symbol];
-    const t = q && q.data && q.data.trend;
-    return Boolean(t && t.label === "neutral" && TREND_WORD[t.lean]);
-  });
-  el.watchHint.textContent = (
-    state.watch.length > 1
-      ? "Click a symbol to chart it. Use the ▲/▼ buttons or drag the grip to reorder."
-      : "Click a symbol to chart its last three months."
-  ) + (activeWatchItem() ? " The highlighted row is the chart on screen." : "")
-    + (anyVerdict ? " Each tag is that row's three-month verdict" +
-        (anyLean ? ", and a lighter tag is a lean it has not confirmed — only a steady lean gets one." : ".") : "")
-    + (anyOdds ? " The chance figure is each chart's own three-month estimate." : "");
+  el.watchHint.textContent = state.watch.length > 1
+    ? "Select a symbol to chart it. Drag or use the arrows to reorder."
+    : "Select the symbol to chart it.";
 
   const haltLine = document.getElementById("haltWatchLine");
   if (haltLine && typeof haltWatchLine === "function") {
@@ -947,7 +924,8 @@ function drawWatchList() {
     const sym = document.createElement("span");
     sym.className = "watch-sym";
     sym.textContent = item.symbol;
-    id.append(sym);
+    const context = document.createElement("span");
+    context.className = "watch-context";
     if (typeof appendFlagDot === "function") appendFlagDot(id, item.symbol);
     if (quote && quote.data && typeof appendFreshnessChip === "function") {
       appendFreshnessChip(id, quote.data, item.symbol);
@@ -1008,7 +986,7 @@ function drawWatchList() {
     } else {
       price.textContent = "";               // error -> the sub-line carries it
     }
-    top.append(id, price);
+    top.append(sym, price);
 
     const sub = document.createElement("span");
     sub.className = "watch-sub";
@@ -1072,7 +1050,7 @@ function drawWatchList() {
           liq.textContent += " · thin";
           liq.title = warn.title;
         }
-        right.append(liq);
+        context.append(liq);
       }
     }
     // Against-market chip when a benchmark reading is already memoised.
@@ -1087,7 +1065,7 @@ function drawWatchList() {
           vs.className = "watch-vs-market " + (line.label || "");
           vs.textContent = line.text;
           vs.title = `Vs ${pick.name} over shared days — context only, not this row's label.`;
-          right.append(vs);
+          context.append(vs);
         }
       }
     }
@@ -1099,7 +1077,7 @@ function drawWatchList() {
         peer.className = "watch-peer " + drift.kind;
         peer.textContent = drift.kind === "top" ? "↑ peers" : "↓ peers";
         peer.title = `${drift.text} among ${drift.peers} watched funds in ${drift.category}. Rank of past 1M moves only.`;
-        id.append(peer);
+        context.append(peer);
       }
     }
     if (quote && quote.data && typeof fundPeerLadder === "function") {
@@ -1111,12 +1089,14 @@ function drawWatchList() {
         lad.title = ladder.peers.map((p, i) =>
           `${i + 1}. ${p.symbol.split(":").pop()} ${p.pct >= 0 ? "+" : "−"}${Math.abs(p.pct).toFixed(1)}%`
         ).join(" · ") + ` · ${ladder.category} (1M moves among watched peers)`;
-        id.append(lad);
+        context.append(lad);
       }
     }
     sub.append(name, right);
 
     pick.append(top, sub);
+    if (id.childElementCount) pick.append(id);
+    if (context.childElementCount) pick.append(context);
 
     // The week and the month inside the same window, one footnote line, each
     // figure with its own sign so it never depends on colour alone. The

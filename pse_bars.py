@@ -14,11 +14,14 @@ from __future__ import annotations
 import datetime
 import json
 import math
+import queue
+import threading
 import time
 
 import crypto
 import faults
 import market_days
+import moli_client
 import onset
 import pse_outlook
 import sourcestats
@@ -269,14 +272,21 @@ def history_many(symbols, count=P.BATCH_BARS, timeframe=P.TIMEFRAME_DAILY,
     if not pending:
         return {}
 
+    # The reserved browser lane and its socket limit are thread-local; the pool
+    # below reads on its own threads, so the caller's settings go with it.
+    lane = dict(moli_client.reserved.__dict__)
+
+    def fetch(c):
+        moli_client.reserved.__dict__.update(lane)
+        return c, P._fetch_chunk(c, timeframe, count)
+
     out: dict[str, list] = {}
     for attempt in range(1, max(1, attempts) + 1):
         if not pending:
             break
         chunks = [pending[i:i + chunk] for i in range(0, len(pending), chunk)]
         with P._pool(workers) as pool:
-            results = list(pool.map(
-                lambda c: (c, P._fetch_chunk(c, timeframe, count)), chunks))
+            results = list(pool.map(fetch, chunks))
         pending = []
         for wanted, got in results:
             out.update(got)
@@ -333,7 +343,7 @@ def _fetch_chunk_raw_untimed(symbols: list[str], timeframe: str,
         "symbols": json.dumps([str(s) for s in symbols]),
         "tf": json.dumps(timeframe),
         "count": int(count),
-        "deadline": P.BATCH_DEADLINE_MS,
+        "deadline": getattr(moli_client.reserved, "deadline_ms", P.BATCH_DEADLINE_MS),
         "settle": P.BATCH_SETTLE_MS,
         "socket": json.dumps(P.SOCKET_URL),
     }
@@ -377,7 +387,7 @@ def _history(symbol: str, timeframe: str, count: int) -> dict:
         "symbol": json.dumps(symbol),
         "tf": json.dumps(timeframe),
         "count": int(count),
-        "deadline": P.DEADLINE_MS,
+        "deadline": getattr(moli_client.reserved, "deadline_ms", P.DEADLINE_MS),
         "settle": P.SETTLE_MS,
         "socket": json.dumps(P.SOCKET_URL),
     }
@@ -530,6 +540,44 @@ def session_window(stamp: int, interval: str, now: float | None = None) -> dict 
     }
 
 
+# A healthy read takes about a second; a socket that will not open used to hold
+# a chart for 12 s (PSE:DD, 2026-12-03). As for currencies (`fx_charts`), a
+# quiet read gets another beside it and the first answer wins.
+CHART_HEDGE = 2.0
+CHART_TRIES = 3
+CHART_SOCKET_MS = 6_000
+
+
+def _history_hedged(symbol: str, timeframe: str, count: int) -> dict:
+    """`_history`, not waiting on one stuck socket. Raises as it does."""
+    answers: queue.Queue = queue.Queue()
+
+    def read() -> None:
+        moli_client.reserved.on = True
+        moli_client.reserved.deadline_ms = CHART_SOCKET_MS
+        try:
+            answers.put((P._history(symbol, timeframe, count), None))
+        except Exception as exc:  # noqa: BLE001 - a thread must always answer
+            answers.put((None, exc))
+
+    started = finished = 0
+    while True:
+        if started < CHART_TRIES:
+            threading.Thread(target=read, daemon=True).start()
+            started += 1
+        try:
+            envelope, exc = answers.get(
+                timeout=CHART_HEDGE if started < CHART_TRIES else None)
+        except queue.Empty:
+            continue
+        finished += 1
+        if exc is None:
+            return envelope
+        # "No such symbol" is an answer, not a stuck socket.
+        if isinstance(exc, P.PseNotFound) or finished >= CHART_TRIES:
+            raise exc
+
+
 def chart(symbol: str, span: str, interval: str) -> dict:
     """Daily/weekly bars for a PSE security, in the server's payload shape.
 
@@ -563,7 +611,7 @@ def chart(symbol: str, span: str, interval: str) -> dict:
         source = pse_edge.SOURCE
     else:
         try:
-            envelope = P._history(canonical, timeframe, count)
+            envelope = _history_hedged(canonical, timeframe, count)
         except P.PseNotFound:
             raise
         except P.PseError as exc:

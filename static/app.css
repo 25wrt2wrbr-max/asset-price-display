@@ -312,15 +312,9 @@ select.theme-pick { appearance: auto; padding-right: 8px; }
   box-shadow: inset 0 1px 0 color-mix(in srgb, var(--gridline) 70%, transparent);
 }
 .watch-item:hover { background: color-mix(in srgb, var(--text-primary) 4%, transparent); }
-/* The row whose asset is the chart on screen. A 12% tint alone was too quiet
-   to find in a rail of fourteen rows -- it read as a hover that had stuck --
-   so the state is carried by a shape as well as a colour: an inset accent bar
-   on the leading edge, through `box-shadow` (not `border-left`) so the row
-   keeps its padding and nothing shifts sideways when the chart moves. The
-   tint is up to 18%, and it is *only* used for this, so it cannot be confused
-   with hover. */
-.watch-item.is-active {
-  background: color-mix(in srgb, var(--series-1) 18%, transparent);
+/* Mark the charted row with a leading rule as well as a tint. */
+.watch-list .watch-item.is-active {
+  background: color-mix(in srgb, var(--series-1) 9%, transparent);
   box-shadow: inset 4px 0 0 var(--series-1);
 }
 
@@ -366,17 +360,11 @@ select.theme-pick { appearance: auto; padding-right: 8px; }
 }
 .watch-pick:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
 .watch-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-/* Symbol and its verdict travel together on the left, so the price stays
-   flush right even when the pill appears. In the rail the pill is the fixed
-   part and the symbol is what gives way when a ticker is long. */
-.watch-id { display: flex; align-items: center; gap: 6px; min-width: 0; }
-/* A "leaning ..." tag is longer than a verdict pill, and the app's longest
-   symbol (`FUND:ALFM-GMAI-USD`, 18 characters) plus one does not fit even the
-   396px rail: measured 154px needed in 137px of room, and 81px given at the
-   340px rail's width. Rather than ellipsize the symbol or the tag, that row's
-   tag drops to a second line -- only rows that need it, only when they need
-   it, so every other row keeps its single-line shape. */
-.watch-id:has(.watch-trend.leaning) { flex-wrap: wrap; row-gap: 2px; }
+.watch-id, .watch-context {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px;
+}
+.watch-context > span { margin-left: 0; }
+.watch-id { margin-block: 2px; }
 .watch-sym {
   font-weight: 600; font-size: 13.5px;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -426,12 +414,12 @@ select.theme-pick { appearance: auto; padding-right: 8px; }
 .watch-item.is-active .watch-trend.leaning {
   color: color-mix(in srgb, var(--lean-line) 70%, var(--text-primary));
 }
-.watch-sub { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-.watch-name { color: var(--text-muted); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.watch-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+.watch-name { color: var(--text-muted); font-size: 11.5px; overflow-wrap: anywhere; }
 .watch-chg { font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text-secondary); white-space: nowrap; }
 .watch-chg.up { color: var(--delta-up); }
 .watch-chg.down { color: var(--delta-down); }
-.watch-sub { align-items: center; }
+.watch-right { margin-left: auto; }
 .watch-right { display: inline-flex; align-items: center; gap: 7px; flex: none; }
 .watch-spark { display: block; overflow: visible; vertical-align: middle; }
 /* The chart's 3-month profit odds, in the rail: the same number the stat-line
@@ -570,7 +558,7 @@ select.theme-pick { appearance: auto; padding-right: 8px; }
 .trend-note { color: var(--text-muted); font-size: 11.5px; margin: 10px 0 0; }
 .trend-note[hidden] { display: none; }
 .why-notes, .more-numbers, .compare-panel, .sources-fold { margin-top: 12px; }
-.why-notes:not(:has(.trend-note:not([hidden]))) { display: none; }
+.why-notes:not(:has(p:not([hidden]))) { display: none; }
 .more-numbers:not(:has(.stat-line:not([hidden]), .quick-stats:not([hidden]))) { display: none; }
 .why-notes > summary, .more-numbers > summary,
 .compare-panel > summary, .sources-fold > summary {
@@ -1604,6 +1592,7 @@ main.card {
 .filings-strip {
   margin: 8px 0; font-size: 12px; color: var(--text-secondary);
 }
+.filings-fold:not(:has(#filingsStrip:not([hidden]), #pseEdgeLink:not([hidden]))),
 .filings-strip[hidden] { display: none; }
 .filings-list { margin: 4px 0 0; padding-left: 1.2em; }
 .holdings-box, .watch-lists-box {
@@ -1625,7 +1614,7 @@ body.desk-scan #chartTop #comparePanel,
 body.desk-scan #chartTop .reminder-form,
 body.desk-scan #chartTop .why-notes,
 body.desk-scan #chartTop .buy-planner,
-body.desk-scan #chartTop .filings-strip { display: none !important; }
+body.desk-scan #chartTop .filings-fold { display: none !important; }
 body.desk-focus #chartTop {
   box-shadow: 0 0 0 1px var(--border), 0 8px 24px color-mix(in srgb, var(--text-primary) 6%, transparent);
 }

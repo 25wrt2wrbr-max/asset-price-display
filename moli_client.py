@@ -95,6 +95,14 @@ _running_lock = threading.Lock()
 MAX_BROWSERS = max(1, int(os.environ.get("APD_MOLI_MAX") or 6))
 _browser_slots = threading.BoundedSemaphore(MAX_BROWSERS)
 
+# A few more, kept for a chart read someone is waiting on that must not queue
+# behind the startup sweeps (the currency cross read, 2026-12-03). A thread
+# opts in with `reserved.on = True`, and may set `reserved.deadline_ms`, its
+# own limit on a chart socket (see `pse_bars`).
+RESERVED_BROWSERS = 4
+_reserved_slots = threading.BoundedSemaphore(RESERVED_BROWSERS)
+reserved = threading.local()
+
 YAHOO_429_TRIP = 3
 YAHOO_COOL_SEC = 90
 _yahoo_cool_until = 0.0
@@ -256,7 +264,8 @@ def _moli_run(page: str, script: str,
         )
     global _slot_wait_ms_total, _slot_wait_ms_last
     slot_wait_start = time.monotonic()
-    if not _browser_slots.acquire(timeout=wall_timeout):
+    slots = _reserved_slots if getattr(reserved, "on", False) else _browser_slots
+    if not slots.acquire(timeout=wall_timeout):
         raise MoliBusy(
             f"moli busy: {MAX_BROWSERS} browser runs in flight for {wall_timeout}s")
     waited = (time.monotonic() - slot_wait_start) * 1000.0
@@ -265,7 +274,7 @@ def _moli_run(page: str, script: str,
     try:
         return _moli_run_slot(page, script, timeout_ms, wall_timeout)
     finally:
-        _browser_slots.release()
+        slots.release()
 
 
 def _moli_run_slot(page: str, script: str,

@@ -58,32 +58,16 @@ threshold describe version 1.
 - `export/trend.js` mirrors it; `python3 export/verify_parity.py` → 408
   cases, 0 mismatches.
 
-## Added 2026-11-23
+## Added 2026-11-23/24
 
-- Health / high-low / 1W·1M / plain words / volume spike / luck check /
-  5-day peso turnover / PSE Edge backup / sector table / compare / tiles.
-  Detail in `docs/agent-notes-history.md`. None touches `trend.classify`.
-
-## Added 2026-11-24 (speed, polish)
-
-- Redraw skips, ETag/304 on JSON, Moli process groups and `MAX_BROWSERS`,
-  server-down banner, row-warmer pacing. Detail in `docs/agent-notes-history.md`.
+Page extras, speed and polish: see `docs/agent-notes-history.md`. None touches
+`trend.classify`.
 
 ## Added 2026-11-25 (five page features)
 
-- **Fees, one lot** (`static/psefees.js`): COL online rates, ₱20 floor, 0.1%
-  sales tax; break-even rounded up to a valid PSE tick. Tested vs COL's ALI example.
-- **Chance yardstick**: `recent.CHANCE_RATE` 3.7% a side (random-walk sim);
-  `payload["chance"]`, a clause in `summarize` beside the luck check.
-- **Label strip**: `onset.history` (same walk as `onset.onset`; last bar =
-  badge) → `labelhistory.py` → `/api/labelhistory` → `static/labelstrip.js`.
-  Bonds inverted like the badge. Lazy, after the chart.
-- **Peso view**: `static/peso.js` `shownData()` feeds hero, chart, bar table,
-  CSV only. Label, quick stats, alarms, compare stay on USD. Same-or-earlier
-  USD/PHP day, never later.
-- **Against its market**: `static/benchmark.js`, PSEi / SPY / BTC via the
-  compare panel's `comparisonTable` + `ratioTrendCall`. Never a row label.
-- `run_tests.py` `JS_TESTS` lists every node test the full run executes.
+Fees, chance yardstick, label strip, peso view, against its market: see
+`docs/agent-notes-history.md`. `run_tests.py` `JS_TESTS` lists the node tests.
+
 ## Added 2026-11-25 (desk suggestion pack)
 
 Full pack (`deskextras.js`, `desksuggest.js`): fees, alarms, digest, layouts, reminders. Tests `test_desksuggest.js`. Not `trend.classify`. Notes: `docs/agent-notes-history.md`.
@@ -98,6 +82,22 @@ only. Hero/watchlist/chip; never a bar or scored.
 A cross with no dollar leg (INRPHP=X, EURPHP=X) now charts from TradingView
 `FX_IDC` (weekdays only, today's bar forming, `liveLastBar` via
 `fx_charts.fx_day_open`); headline = its newest close. ECB fix is the fallback.
+
+## Fixed 2026-12-03 (CNYPHP blank for 80 s on first visit)
+
+TradingView sockets hang 20-30 s at random, mostly during the startup sweep.
+`fx_charts._tv_fx_race` starts another read every 3 s, first bars win, 15 s
+cap, then ECB. Tests `test_fx_hedge.py`.
+
+## Fixed 2026-12-03 (slow watchlist rows)
+
+Some TradingView sockets never open ("socket error" after 13 s), and at startup
+FX reads queued behind the sweeps. Now: `_tv_fx_race` starts 2 reads, +1 each
+quiet second (4 s socket limit); a cross's read runs beside Yahoo's
+(`tv_fx_prefetch`); PSE charts hedge too (`_history_hedged`); these use 4
+reserved browser slots (`moli_client.reserved`, thread-local: `history_many`
+hands it to its pool). CNYPHP first read 12-17 s → 2-3 s; still ~17 s when every
+socket times out (1 of the last 3 cold starts). Don't add tries.
 
 ## Added 2026-12-01 (speed: PSE Edge lists)
 

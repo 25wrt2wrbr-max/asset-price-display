@@ -2390,3 +2390,19 @@ Yahoo's IPv4 addresses were failing to connect from this machine at times, so
 `fx_charts.fx_outage_chart`: TradingView `FX_IDC`, read now (never the
 ten-minute row copy), refused unless its newest bar is current. Source label
 says TradingView. Tests `tests/test_fx_outage_backup.py`.
+
+## Added 2026-11-25 (five page features)
+
+- **Fees, one lot** (`static/psefees.js`): COL online rates, ₱20 floor, 0.1%
+  sales tax; break-even rounded up to a valid PSE tick. Tested vs COL's ALI example.
+- **Chance yardstick**: `recent.CHANCE_RATE` 3.7% a side (random-walk sim);
+  `payload["chance"]`, a clause in `summarize` beside the luck check.
+- **Label strip**: `onset.history` (same walk as `onset.onset`; last bar =
+  badge) → `labelhistory.py` → `/api/labelhistory` → `static/labelstrip.js`.
+  Bonds inverted like the badge. Lazy, after the chart.
+- **Peso view**: `static/peso.js` `shownData()` feeds hero, chart, bar table,
+  CSV only. Label, quick stats, alarms, compare stay on USD. Same-or-earlier
+  USD/PHP day, never later.
+- **Against its market**: `static/benchmark.js`, PSEi / SPY / BTC via the
+  compare panel's `comparisonTable` + `ratioTrendCall`. Never a row label.
+- `run_tests.py` `JS_TESTS` lists every node test the full run executes.

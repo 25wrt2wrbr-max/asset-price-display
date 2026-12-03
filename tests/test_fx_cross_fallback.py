@@ -39,6 +39,7 @@ class CrossFallback(unittest.TestCase):
 
     def test_unknown_cross_still_fails(self):
         with mock.patch.object(server, "cached", lambda url, produce, **_kw: produce()), \
+             mock.patch.object(server, "tv_fx_prefetch"), \
              mock.patch.object(server, "yahoo_chart", side_effect=LookupError("none")), \
              mock.patch.object(server, "chart_data", side_effect=LookupError("leg")):
             with self.assertRaises(LookupError):

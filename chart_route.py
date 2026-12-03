@@ -184,6 +184,12 @@ def chart_data(symbol: str, span: str, interval: str) -> dict:
             # Yahoo's answer is the default, crypto or not.
             yahoo = None
             yahoo_error = None
+            # A cross with no dollar leg is drawn from TradingView (below), so
+            # that read starts now instead of waiting for Yahoo's.
+            upper = symbol.upper()
+            if (S.FX_CROSS_RE.fullmatch(upper)
+                    and "USD" not in (upper[:3], upper[3:6])):
+                S.tv_fx_prefetch(upper, span, interval)
             try:
                 yahoo = S.yahoo_chart(fetch_url, symbol, span, interval)
             except LookupError as exc:

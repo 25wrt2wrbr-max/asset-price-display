@@ -43,6 +43,7 @@ class Backup(unittest.TestCase):
     def test_the_backup_skips_the_ten_minute_copy(self):
         with mock.patch.object(fx_charts.pse, "history_many",
                                return_value={"FX_IDC:USDPHP": rows(self.DAY)}) as hist, \
+             mock.patch.object(fx_charts, "TV_FX_AT_ONCE", 1), \
              mock.patch.object(time, "time", return_value=self.NOW):
             fx_charts._tv_fx_cache.clear()
             fx_charts.fx_outage_chart("USDPHP=X", "3mo", "1d")

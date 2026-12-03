@@ -160,18 +160,6 @@
 
         <p class="hero" id="hero" hidden>—</p>
         <p class="hero-delta" id="heroDelta" hidden></p>
-        <p class="hero-fees" id="heroFees" hidden></p>
-        <details class="buy-planner" id="buyPlanner" hidden>
-          <summary>Cash buy planner (PSE)</summary>
-          <div id="buyPlannerBody" class="buy-planner-body"></div>
-        </details>
-        <p class="t2-line" id="t2Calendar" hidden></p>
-        <p class="chart-in-words" id="chartInWords" hidden></p>
-        <div class="filings-strip" id="filingsStrip" hidden></div>
-        <p class="thin-book-note" id="thinBookNote" hidden></p>
-        <p class="plain-reading" id="plainNote" hidden></p>
-        <p class="pse-edge-line"><a id="pseEdgeLink" hidden></a></p>
-
         <!-- Chart directly under the price; extras sit in fold-outs below. -->
         <div class="plot" id="plot">
           <div class="empty-plot" id="emptyPlot">
@@ -198,6 +186,18 @@
           <button class="ghost-btn" id="pesoToggle" type="button" aria-pressed="false" hidden>Show in pesos</button>
           <span class="range-chips" id="rangeChips" role="group" aria-label="Chart window"></span>
         </div>
+        <p class="thin-book-note" id="thinBookNote" hidden></p>
+        <details class="buy-planner" id="buyPlanner" hidden>
+          <summary>PSE fees, settlement and buy planner</summary>
+          <p class="hero-fees" id="heroFees" hidden></p>
+          <p class="t2-line" id="t2Calendar" hidden></p>
+          <div id="buyPlannerBody" class="buy-planner-body"></div>
+        </details>
+        <details class="sources-fold filings-fold">
+          <summary>PSE disclosures</summary>
+          <div class="filings-strip" id="filingsStrip" hidden></div>
+          <p class="pse-edge-line"><a id="pseEdgeLink" hidden></a></p>
+        </details>
         <form class="reminder-form" id="reminderForm" hidden>
           <label class="stat-label" for="reminderDate">Local reminder</label>
           <input id="reminderDate" type="date" required>
@@ -264,6 +264,8 @@
         <p class="trend-note quality-note" id="qualityNote" role="status" hidden></p>
         <details class="why-notes" id="whyNotes">
           <summary>Why this label</summary>
+          <p class="chart-in-words" id="chartInWords" hidden></p>
+          <p class="plain-reading" id="plainNote" hidden></p>
           <p class="trend-note" id="trendNote" hidden></p>
           <p class="trend-note" id="outlookNote" hidden></p>
           <p class="trend-note chance-note" id="chanceNote" hidden></p>

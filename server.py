@@ -742,6 +742,7 @@ from fx_charts import (  # noqa: E402,F401
     live_proxy,
     fx_outage_chart,
     tv_fx_chart,
+    tv_fx_prefetch,
     tv_fx_pair,
     two_feed_repair,
     is_two_feed,

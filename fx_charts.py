@@ -8,6 +8,7 @@ Split out of server.py; behaviour unchanged. Every name here is re-exported from
 from __future__ import annotations
 
 import math
+import queue
 import re
 import threading
 import time
@@ -16,6 +17,7 @@ import coinsph
 import crypto
 import ecb
 import faults
+import moli_client
 import pse
 import trend
 
@@ -118,21 +120,87 @@ TV_FX_DAY_SHIFT = 2 * 3600
 TV_FX_TTL = 600
 _tv_fx_lock = threading.Lock()
 _tv_fx_cache: dict[tuple, tuple[float, list]] = {}
+_tv_fx_flights: dict[tuple, tuple[threading.Event, list]] = {}
+
+
+# A good FX read answers in 1-3 s, but any one TradingView socket can hang for
+# 20-30 s, mostly while the PSE sweep is reading at startup. Waiting on three in
+# turn kept CNYPHP=X blank for 80 s (2026-12-03). So a slow read is not waited
+# on: another starts beside it, the first bars win, and the budget caps it all.
+# A healthy read takes about half a second and a hung one 13 s or more, so two
+# start together and another follows each quiet second (2026-12-03, was one
+# read and a 3 s wait: 3-17 s for CNYPHP=X).
+TV_FX_AT_ONCE = 2
+TV_FX_HEDGE = 1.0
+TV_FX_TRIES = 8
+# A socket that will open does so in under a second; one that will not takes
+# 13 s to say "socket error". Cut it early so its browser slot is free again.
+TV_FX_SOCKET_MS = 4_000
+TV_FX_BUDGET = 15.0
+
+
+def _tv_fx_race(tv_symbol: str, count: int, timeframe: str) -> list:
+    """The symbol's rows from whichever socket answers first, or []."""
+    answers: queue.Queue = queue.Queue()
+
+    def read() -> None:
+        moli_client.reserved.on = True
+        moli_client.reserved.deadline_ms = TV_FX_SOCKET_MS
+        rows = []
+        try:
+            rows = pse.history_many([tv_symbol], count=count, timeframe=timeframe,
+                                    attempts=1).get(tv_symbol) or []
+        except Exception as exc:  # noqa: BLE001 - a thread must always answer
+            faults.note("fx socket read", exc)
+        answers.put(rows)
+
+    deadline = time.monotonic() + TV_FX_BUDGET
+    started = finished = 0
+    while True:
+        for _ in range(TV_FX_AT_ONCE if not started else 1):
+            if started < TV_FX_TRIES:
+                threading.Thread(target=read, daemon=True).start()
+                started += 1
+        left = deadline - time.monotonic()
+        if left <= 0:
+            return []
+        try:
+            rows = answers.get(
+                timeout=min(left, TV_FX_HEDGE) if started < TV_FX_TRIES else left)
+        except queue.Empty:
+            continue
+        finished += 1
+        if rows or finished >= TV_FX_TRIES:
+            return rows
 
 
 def _tv_fx_rows(tv_symbol: str, count: int, timeframe: str,
                 fresh: bool = False) -> list:
     key = (tv_symbol, count, timeframe)
-    with _tv_fx_lock:
-        hit = _tv_fx_cache.get(key)
-        if not fresh and hit and time.time() - hit[0] < TV_FX_TTL:
-            return hit[1]
-    rows = pse.history_many([tv_symbol], count=count,
-                            timeframe=timeframe).get(tv_symbol) or []
-    if rows:
+    while True:
         with _tv_fx_lock:
-            _tv_fx_cache[key] = (time.time(), rows)
-    return rows
+            hit = _tv_fx_cache.get(key)
+            if not fresh and hit and time.time() - hit[0] < TV_FX_TTL:
+                return hit[1]
+            flight = _tv_fx_flights.get(key)
+            if fresh or flight is None:
+                mine = _tv_fx_flights[key] = (threading.Event(), [])
+                break
+        # The same series is already being read: share its answer.
+        flight[0].wait()
+        return flight[1][0] if flight[1] else []
+    try:
+        rows = _tv_fx_race(tv_symbol, count, timeframe)
+        mine[1].append(rows)
+        if rows:
+            with _tv_fx_lock:
+                _tv_fx_cache[key] = (time.time(), rows)
+        return rows
+    finally:
+        with _tv_fx_lock:
+            if _tv_fx_flights.get(key) is mine:
+                del _tv_fx_flights[key]
+        mine[0].set()
 
 
 def tv_fx_pair(symbol: str) -> str | None:
@@ -170,6 +238,25 @@ def fx_day_open(bar_t: int, now: float | None = None) -> bool:
     return int(bar_t) == today
 
 
+def _tv_fx_request(pair: str, span: str, interval: str) -> tuple[str, int, str]:
+    """(TradingView symbol, bar count, timeframe) for one pair's chart."""
+    weekly = interval == "1wk"
+    wide = S.FETCH_SPAN.get(span, span)
+    days = pse.RANGE_DAYS.get(wide, pse.RANGE_DAYS["5y"])
+    count = max(60, days // 7 + 8) if weekly else max(60, days * 5 // 7 + 10)
+    timeframe = pse.TIMEFRAME_WEEKLY if weekly else pse.TIMEFRAME_DAILY
+    return f"FX_IDC:{pair}", count, timeframe
+
+
+def tv_fx_prefetch(symbol: str, span: str, interval: str) -> None:
+    """Start the TradingView read now, beside Yahoo's; `tv_fx_chart` joins it."""
+    pair = tv_fx_pair(symbol)
+    if pair is not None:
+        threading.Thread(target=_tv_fx_rows,
+                         args=_tv_fx_request(pair, span, interval),
+                         daemon=True).start()
+
+
 def tv_fx_chart(symbol: str, span: str, interval: str,
                 snapshot: dict | None = None, fresh: bool = False) -> dict:
     """Chart a currency Yahoo quotes but keeps no history for, from TradingView.
@@ -187,12 +274,7 @@ def tv_fx_chart(symbol: str, span: str, interval: str,
     pair = tv_fx_pair(symbol)
     if pair is None:
         raise LookupError(f"{symbol!r} is not a currency symbol.")
-    tv_symbol = f"FX_IDC:{pair}"
-    weekly = interval == "1wk"
-    wide = S.FETCH_SPAN.get(span, span)
-    days = pse.RANGE_DAYS.get(wide, pse.RANGE_DAYS["5y"])
-    count = max(60, days // 7 + 8) if weekly else max(60, days * 5 // 7 + 10)
-    timeframe = pse.TIMEFRAME_WEEKLY if weekly else pse.TIMEFRAME_DAILY
+    tv_symbol, count, timeframe = _tv_fx_request(pair, span, interval)
     rows = _tv_fx_rows(tv_symbol, count, timeframe, fresh)
     bars = []
     for row in rows:

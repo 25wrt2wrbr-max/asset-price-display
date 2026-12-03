@@ -30,7 +30,8 @@ class TvFxChart(unittest.TestCase):
 
     def test_second_read_skips_the_browser(self):
         with mock.patch.object(pse, "history_many",
-                               return_value={"FX_IDC:USDGEL": self.rows(200)}) as hm:
+                               return_value={"FX_IDC:USDGEL": self.rows(200)}) as hm, \
+                mock.patch.object(fx_charts, "TV_FX_AT_ONCE", 1):
             fx_charts.tv_fx_chart("GEL=X", "3mo", "1d", {})
             fx_charts.tv_fx_chart("GEL=X", "3mo", "1d", {})
         self.assertEqual(hm.call_count, 1)
