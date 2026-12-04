@@ -124,6 +124,16 @@ re-read or an overdue screen (funds' once-a-day values excepted) hides the whole
 `static/core.js`) and retries every 30 s. So no offline chart view. Do not
 bring back drawing saved copies. Tests `test_unconfirmed_chart.js`.
 
+## Added 2026-12-04 (close-only alarms)
+
+Alarm form "Rings: only on the day's close" → `onClose`, `side` (fixed at
+arming), `afterT` (newest settled close then). Rings once on the first
+settled close at or past the level; settled = newest bar when
+`lastBarBasis` is close/overnight, else the bars before it. Twins:
+`alarms.js` `settledBars`/`checkCloseAlarm`, `notify.settled_bars`/
+`check_close_alarms` (from `observe_chart`; `check_alarms` skips them).
+Tests `test_alarms.js`, `test_close_alarm.py`.
+
 ## Added 2026-12-03 (a click must show something)
 
 Every click shows feedback: `#chartNotice`, scroll to card. Quiet re-reads

@@ -164,6 +164,17 @@ def _clean_alarms(items) -> list[dict]:
         except (TypeError, ValueError):
             last = None
         fired = raw.get("fired") if isinstance(raw.get("fired"), dict) else None
+        close_fields = {}
+        if raw.get("onClose") is True:
+            after_t = raw.get("afterT")
+            close_fields = {
+                "onClose": True,
+                "side": "below" if raw.get("side") == "below" else "above",
+                "afterT": after_t if isinstance(after_t, (int, float))
+                and not isinstance(after_t, bool) and math.isfinite(after_t) else None,
+                "needLabel": raw.get("needLabel")
+                if raw.get("needLabel") in ("bullish", "bearish") else None,
+            }
         out.append({
             "id": aid,
             "symbol": sym,
@@ -175,6 +186,7 @@ def _clean_alarms(items) -> list[dict]:
             "priceHint": raw.get("priceHint"),
             "created": raw.get("created"),
             "fired": fired,
+            **close_fields,
         })
     return out
 
@@ -225,6 +237,14 @@ def save_alarms(items) -> list[dict]:
                 a["fired"] = old["fired"]
             if a.get("last") is None and old and old.get("last") is not None:
                 a["last"] = old["last"]
+            # A close alarm's judged-close mark only moves forward, unless the
+            # user armed it again: a tab with an older copy must not make the
+            # server judge a day it has already judged.
+            if (a.get("onClose") and old and old.get("onClose")
+                    and a["id"] not in rearm_ids and old.get("target") == a["target"]
+                    and old.get("afterT") is not None
+                    and (a.get("afterT") is None or a["afterT"] < old["afterT"])):
+                a["afterT"] = old["afterT"]
         _alarms = cleaned
         diskcache.store_plain(ALARMS_KEY, _alarms)
         return [dict(a) for a in _alarms]
@@ -272,6 +292,13 @@ def check_alarms(symbol: str, price: float | None, unit=None, currency=None) -> 
         for a in _alarms:
             if a.get("fired") or _norm_symbol(a["symbol"]) != key:
                 continue
+            if a.get("onClose"):
+                # Judged only on settled closes (check_close_alarms); the
+                # live price is kept for the list's "now" figure.
+                if a.get("last") != price:
+                    a["last"] = price
+                    changed = True
+                continue
             direction = alarm_crossed(a.get("last"), price, a["target"])
             # The same price again changes nothing on disk: only a new price
             # or a firing is worth a write.
@@ -290,6 +317,95 @@ def check_alarms(symbol: str, price: float | None, unit=None, currency=None) -> 
         t_txt = _fmt_price(a["target"], a.get("unit") or unit, a.get("currency") or currency, a.get("priceHint"))
         send(f"Price alarm: {a['symbol']}",
              f"{a['symbol']} {arrow} {p_txt}, crossing {t_txt}.",
+             a.get("name") or "")
+    return triggered
+
+
+SETTLED_BASES = ("close", "overnight")
+FORMING_BASES = ("live", "pre", "after", "weekend")
+
+
+def settled_bars(payload: dict) -> list[dict] | None:
+    """Exact twin of `static/alarms.js` `settledBars(data)`: the bars whose
+    close is settled. The newest bar counts only when it reads as a close."""
+    if not isinstance(payload, dict) or payload.get("cached") or payload.get("staleDays") is not None:
+        return None
+    pts = [p for p in (payload.get("points") or [])
+           if isinstance(p, dict) and p.get("t") is not None
+           and isinstance(p.get("c"), (int, float)) and math.isfinite(p["c"])]
+    if not pts:
+        return None
+    basis = payload.get("lastBarBasis")
+    if basis is None:
+        # Raw warm payloads have not passed through chart_route, which sets it.
+        try:
+            import server as S
+            basis = S.last_bar_basis(payload)
+        except Exception as exc:          # noqa: BLE001 - no word means no call
+            faults.note("notify.settled_bars", exc)
+            return None
+    if basis in SETTLED_BASES:
+        return pts
+    if basis in FORMING_BASES:
+        return pts[:-1]
+    return None
+
+
+def close_meets(side: str | None, close: float, target: float) -> bool:
+    """Exact twin of `static/alarms.js` `closeMeets(side, close, target)`."""
+    if not (math.isfinite(close) and math.isfinite(target)):
+        return False
+    return close <= target if side == "below" else close >= target
+
+
+def check_close_alarms(symbol: str, payload: dict) -> list[dict]:
+    """Judge armed close-only alarms for `symbol` on every settled close after
+    each alarm's `afterT`. Fires once, on the first close at or past the level."""
+    global _alarms
+    pts = settled_bars(payload)
+    if not pts:
+        return []
+    key = _norm_symbol(symbol)
+    trend = payload.get("trend") if isinstance(payload.get("trend"), dict) else {}
+    label_now = trend.get("label")
+    newest = pts[-1]["t"]
+    triggered: list[dict] = []
+    with _lock:
+        if _alarms is None:
+            _alarms = _clean_alarms(diskcache.load_plain(ALARMS_KEY))
+        changed = False
+        for a in _alarms:
+            if a.get("fired") or not a.get("onClose") or _norm_symbol(a["symbol"]) != key:
+                continue
+            after = a.get("afterT")
+            if after is None:
+                a["afterT"] = newest
+                changed = True
+                continue
+            fresh = [p for p in pts if p["t"] > after]
+            if not fresh:
+                continue
+            gate_ok = not a.get("needLabel") or label_now == a["needLabel"]
+            hit = next((p for p in fresh
+                        if gate_ok and close_meets(a.get("side"), float(p["c"]), a["target"])), None)
+            changed = True
+            if hit:
+                a["afterT"] = hit["t"]
+                a["fired"] = {"at": int(time.time() * 1000), "price": float(hit["c"]),
+                              "dir": "down" if a.get("side") == "below" else "up",
+                              "t": hit["t"], "close": True}
+                triggered.append(dict(a))
+            else:
+                a["afterT"] = newest
+        if changed:
+            diskcache.store_plain(ALARMS_KEY, _alarms)
+    for a in triggered:
+        unit, currency = a.get("unit") or payload.get("unit"), a.get("currency") or payload.get("currency")
+        p_txt = _fmt_price(a["fired"]["price"], unit, currency, a.get("priceHint"))
+        t_txt = _fmt_price(a["target"], unit, currency, a.get("priceHint"))
+        where = "at or below" if a.get("side") == "below" else "at or above"
+        send(f"Close alarm: {a['symbol']}",
+             f"{a['symbol']} closed the day at {p_txt}, {where} {t_txt}.",
              a.get("name") or "")
     return triggered
 
@@ -336,6 +452,7 @@ def observe_chart(symbol: str, payload: dict, watched: set[str] | None = None) -
         return
     if isinstance(last, (int, float)) and math.isfinite(last):
         check_alarms(sym, float(last), payload.get("unit"), payload.get("currency"))
+    check_close_alarms(sym, payload)
 
     if watched is not None and sym not in watched and _norm_symbol(symbol) not in watched:
         return

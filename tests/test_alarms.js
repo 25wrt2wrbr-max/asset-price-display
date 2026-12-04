@@ -73,3 +73,64 @@ assert.equal(app.rearmAlarm(firedId, 'nope').reason, 'bad');
 assert.ok(vm.runInContext('alarms.find((a) => a.id === ' + JSON.stringify(firedId) + ').fired', app));
 
 console.log('Price alarm crossing, reload, one-shot, label-gate and re-arm checks passed.');
+
+// Close-only alarms: judged on settled daily closes, never on a live bar.
+{
+  rung.length = 0;
+  const c = open();
+  vm.runInContext('alarms = []', c);
+  const day = (n) => n * 86400;
+  const pts = (...cs) => cs.map((v, i) => ({ t: day(i + 1), c: v }));
+  const live = (symbol, cs, basis = 'live', extra = {}) => ({ symbol, name: symbol, points: pts(...cs), lastBarBasis: basis, ...extra });
+  assert.equal(c.closeMeets('above', 100, 100), true);
+  assert.equal(c.closeMeets('below', 100.1, 100), false);
+
+  // Armed mid-session at 95 with a 100 level: side above, waits past bar 3's day? No: bar 3 is live, bar 2 is the newest close.
+  const a = c.addAlarm(live('AAPL', [90, 94, 95]), 100, '', true);
+  assert.equal(a.side, 'above');
+  assert.equal(a.afterT, day(2));
+  c.checkAlarms(live('AAPL', [90, 94, 103]));          // live bar past the level: no ring
+  assert.deepEqual(rung, []);
+  c.checkAlarms(live('AAPL', [90, 94, 103], 'after')); // after-hours print: still not settled
+  assert.deepEqual(rung, []);
+  c.checkAlarms(live('AAPL', [90, 94, 99], 'close'));  // settled under the level: no ring, day judged
+  assert.deepEqual(rung, []);
+  assert.equal(vm.runInContext('alarms[0].afterT', c), day(3));
+  c.checkAlarms(live('AAPL', [90, 94, 99, 104], 'live'));
+  assert.deepEqual(rung, []);
+  c.checkAlarms(live('AAPL', [90, 94, 99, 104, 101], 'live')); // day 4 settled at 104 while day 5 trades
+  assert.deepEqual(rung, ['AAPL:up']);
+  assert.equal(vm.runInContext('alarms[0].fired.price', c), 104);
+  c.checkAlarms(live('AAPL', [90, 94, 99, 104, 110], 'close'));
+  assert.deepEqual(rung, ['AAPL:up']);                 // once
+
+  // A close from before arming never sets it off; a disk copy never counts.
+  const b = c.addAlarm(live('BTC-USD', [120, 110, 105], 'live'), 100, '', true);
+  assert.equal(b.side, 'below');
+  c.checkAlarms(live('BTC-USD', [120, 110, 95], 'live'));          // live dip: no ring
+  c.checkAlarms(live('BTC-USD', [120, 110, 95, 96], 'close', { cached: true }));
+  assert.deepEqual(rung, ['AAPL:up']);
+  c.checkAlarms(live('BTC-USD', [120, 110, 105, 97], 'live'));     // day 3 settled at 105
+  assert.deepEqual(rung, ['AAPL:up']);
+  c.checkAlarms(live('BTC-USD', [120, 110, 105, 97, 98], 'live')); // Binance day 4 settled at 97
+  assert.deepEqual(rung, ['AAPL:up', 'BTC-USD:down']);
+
+  // No basis word: no call. Label gate holds a settled close back.
+  const g = c.addAlarm(live('PSE:ALI', [20, 21], 'close', { trend: { label: 'bearish' } }), 25, 'bullish', true);
+  assert.equal(g.afterT, day(2));
+  c.checkAlarms(live('PSE:ALI', [20, 21, 26], undefined));
+  c.checkAlarms(live('PSE:ALI', [20, 21, 26], 'close', { trend: { label: 'bearish' } }));
+  assert.equal(rung.length, 2);
+  c.checkAlarms(live('PSE:ALI', [20, 21, 26, 27], 'close', { trend: { label: 'bullish' } }));
+  assert.deepEqual(rung.slice(2), ['PSE:ALI:up']);
+
+  // Re-armed with no live chart: the first live read sets the mark, no ring.
+  assert.equal(c.rearmAlarm(a.id, 120).ok, true);
+  assert.equal(vm.runInContext('alarms[0].afterT', c), null);
+  c.checkAlarms(live('AAPL', [90, 94, 99, 104, 125, 126], 'live'));
+  assert.equal(rung.length, 3);
+  c.checkAlarms(live('AAPL', [90, 94, 99, 104, 125, 126], 'close'));
+  assert.deepEqual(rung.slice(3), ['AAPL:up']);
+  assert.match(c.alarmMessage(vm.runInContext('alarms[0]', c)), /closed the day at .*at or above your close alarm/);
+  console.log('Close-only alarm checks passed.');
+}

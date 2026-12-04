@@ -244,11 +244,19 @@
             <span class="stat-note" id="lastVolumeNote"></span>
           </p>
         </details>
-        <!-- Price alarm: fires once when a live reading crosses the level. -->
+        <!-- Price alarm: fires once when a live reading crosses the level, or (close
+             mode) when a settled daily close ends at or past it. -->
         <form class="alarm-box" id="alarmBox" hidden>
           <label for="alarmPrice" class="stat-label">Price alarm</label>
           <input id="alarmPrice" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" aria-describedby="alarmNote">
           <button class="ghost-btn" type="submit">Set alarm</button>
+          <label class="alarm-need-label" title="Any time: rings the moment a live price touches the level. Day's close: rings only when a settled daily close ends at or past it.">
+            Rings
+            <select id="alarmOnClose" aria-label="When the alarm rings">
+              <option value="">any time</option>
+              <option value="close">only on the day's close</option>
+            </select>
+          </label>
           <label class="alarm-need-label" title="Fire only while the chart’s trend still looks this way. Not a forecast.">
             Only if trend still looks
             <select id="alarmNeedLabel" aria-label="Only fire while trend still looks this way">

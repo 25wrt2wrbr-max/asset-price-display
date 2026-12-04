@@ -122,6 +122,38 @@ function alarmCrossed(prev, now, target) {
   return null;
 }
 
+/* ---- close-only alarms ----
+   A close alarm ignores the price during the day. It fires once when a
+   settled daily close is at or past its level: at or above when the level was
+   set above the price, at or below when set below. A bar counts as settled
+   when the server calls the newest bar a close (`lastBarBasis` "close" or
+   "overnight"); a live, pre-market, after-hours or weekend newest bar is still
+   moving, so only the bars before it count. A disk copy never counts. Only
+   closes after the one that was newest when the alarm was armed (`afterT`)
+   are judged, so a close from before arming never sets it off. */
+function settledBars(data) {
+  if (!data || data.cached || data.staleDays != null) return null;
+  const pts = (data.points || []).filter((p) => p && Number.isFinite(p.c) && p.t != null);
+  if (!pts.length) return null;
+  const basis = data.lastBarBasis;
+  if (basis === "close" || basis === "overnight") return pts;
+  if (basis === "live" || basis === "pre" || basis === "after" || basis === "weekend") {
+    return pts.slice(0, -1);
+  }
+  return null;                       // no word on the newest bar: no call
+}
+
+function newestSettledT(data) {
+  const pts = settledBars(data);
+  return pts && pts.length ? pts[pts.length - 1].t : null;
+}
+
+/* Does this close meet the alarm? Pure, so the test can call it. */
+function closeMeets(side, close, target) {
+  if (!Number.isFinite(close) || !Number.isFinite(target)) return false;
+  return side === "below" ? close <= target : close >= target;
+}
+
 function snapAlarmTarget(data, target) {
   let t = Number(target);
   if (!Number.isFinite(t)) return null;
@@ -137,7 +169,7 @@ function snapAlarmTarget(data, target) {
   return t;
 }
 
-function addAlarm(data, target, needLabel) {
+function addAlarm(data, target, needLabel, onClose) {
   const price = alarmPrice(data);
   const want = needLabel === "bullish" || needLabel === "bearish" ? needLabel : null;
   const snapped = snapAlarmTarget(data, target);
@@ -155,12 +187,24 @@ function addAlarm(data, target, needLabel) {
     // Descriptive gate on today's badge — not a forecast that it will stay.
     needLabel: want,
     created: Date.now(),
+    onClose: !!onClose,
     fired: null,                 // {at, price, dir} once it has gone off
   };
+  if (a.onClose) armCloseAlarm(a, data, price);
   alarms.push(a);
   saveAlarms();
   redrawChartForAlarm(a.symbol);
   return a;
+}
+
+/* Fix a close alarm's side and the close it waits past. The side comes from
+   the price now (or the newest drawn close), never from a later reading. */
+function armCloseAlarm(a, data, price) {
+  const pts = (data && data.points) || [];
+  const ref = Number.isFinite(price) ? price
+    : (pts.length && Number.isFinite(pts[pts.length - 1].c) ? pts[pts.length - 1].c : a.last);
+  a.side = Number.isFinite(ref) && a.target < ref ? "below" : "above";
+  a.afterT = newestSettledT(data);   // null: the first live read sets it
 }
 
 function alarmSnapData(a) {
@@ -189,12 +233,16 @@ function rearmAlarm(id, target) {
     return { ok: false, reason: "bad" };
   }
   const live = liveAlarmPrice(a.symbol);
-  if (live !== null && live === snapped) {
+  if (!a.onClose && live !== null && live === snapped) {
     return { ok: false, reason: "now" };
   }
   a.target = snapped;
   a.fired = null;
   if (live !== null) a.last = live;
+  if (a.onClose) {
+    const data = live !== null ? state.data : null;
+    armCloseAlarm(a, data, live);
+  }
   pendingRearm.add(a.id);
   saveAlarms();
   redrawChartForAlarm(a.symbol);
@@ -225,6 +273,13 @@ function checkAlarms(data) {
   let rang = false;
   for (const a of alarms) {
     if (a.fired || alarmSym(a.symbol) !== key) continue;
+    if (a.onClose) {
+      const r = checkCloseAlarm(a, data, labelNow);
+      if (a.last !== price) { a.last = price; changed = true; }
+      if (r) changed = true;
+      if (r === "rang") rang = true;
+      continue;
+    }
     const dir = alarmCrossed(a.last, price, a.target);
     if (dir) {
       // Label gate: a filter on the chart's current label, not a forecast.
@@ -246,6 +301,30 @@ function checkAlarms(data) {
   return rang;
 }
 
+/* One close alarm against one fresh payload: "rang", "moved" (only the
+   judged-close mark moved) or null. Every settled close after `afterT` is
+   judged in order, so a day the page did not read is not skipped. */
+function checkCloseAlarm(a, data, labelNow) {
+  const pts = settledBars(data);
+  if (!pts || !pts.length) return null;
+  const newest = pts[pts.length - 1].t;
+  if (a.afterT == null) { a.afterT = newest; return "moved"; }
+  const fresh = pts.filter((p) => p.t > a.afterT);
+  if (!fresh.length) return null;
+  // Label gate: the chart's label now, the same filter as a crossing alarm.
+  const gateOk = !a.needLabel || labelNow === a.needLabel;
+  for (const p of fresh) {
+    if (gateOk && closeMeets(a.side, p.c, a.target)) {
+      a.afterT = p.t;
+      a.fired = { at: Date.now(), price: p.c, dir: a.side === "below" ? "down" : "up", t: p.t, close: true };
+      ringAlarm(a);
+      return "rang";
+    }
+  }
+  a.afterT = newest;
+  return "moved";
+}
+
 function alarmInputValue(a) {
   const sample = { unit: a.unit, currency: a.currency, symbol: a.symbol, priceHint: a.priceHint };
   if (typeof digitsFor === "function") return Number(a.target).toFixed(digitsFor(sample));
@@ -260,6 +339,10 @@ function alarmFmt(value, a) {
 
 function alarmMessage(a) {
   const f = a.fired;
+  if (a.onClose) {
+    return `${a.symbol} closed the day at ${alarmFmt(f.price, a)}, ` +
+      `${a.side === "below" ? "at or below" : "at or above"} your close alarm at ${alarmFmt(a.target, a)}.`;
+  }
   return `${a.symbol} ${f.dir === "up" ? "rose to" : "fell to"} ${alarmFmt(f.price, a)}, ` +
     `crossing your alarm at ${alarmFmt(a.target, a)}.`;
 }
@@ -360,7 +443,8 @@ function drawAlarms() {
     what.className = "alarm-what";
     let edit = null;
     if (a.fired) {
-      what.textContent = `went off ${a.fired.dir === "up" ? "▲" : "▼"} at ${alarmFmt(a.fired.price, a)}`;
+      what.textContent = `went off ${a.fired.dir === "up" ? "▲" : "▼"} at ${alarmFmt(a.fired.price, a)}` +
+        (a.onClose ? " (day's close)" : "");
       edit = document.createElement("span");
       edit.className = "alarm-edit";
       const input = document.createElement("input");
@@ -396,7 +480,8 @@ function drawAlarms() {
       });
       edit.append(input, arm);
     } else {
-      const side = Number.isFinite(a.last) ? (a.target >= a.last ? "▲ " : "▼ ") : "";
+      const side = a.onClose ? (a.side === "below" ? "close ≤ " : "close ≥ ")
+        : Number.isFinite(a.last) ? (a.target >= a.last ? "▲ " : "▼ ") : "";
       const gate = a.needLabel ? ` · only while ${a.needLabel}` : "";
       what.textContent = `${side}${alarmFmt(a.target, a)}` +
         (Number.isFinite(a.last) ? ` · now ${alarmFmt(a.last, a)}` : " · waiting for a live price") +
@@ -430,7 +515,9 @@ function bindAlarmForm() {
       return;
     }
     const now = alarmPrice(d);
-    if (now !== null && now === target) {
+    const closeSel = document.getElementById("alarmOnClose");
+    const onClose = !!(closeSel && closeSel.value === "close");
+    if (!onClose && now !== null && now === target) {
       note.textContent = "That is the price now. Pick a level above or below it.";
       return;
     }
@@ -441,7 +528,7 @@ function bindAlarmForm() {
     try { if (!alarmAudio) alarmAudio = new (window.AudioContext || window.webkitAudioContext)(); } catch {}
     const needSel = document.getElementById("alarmNeedLabel");
     const needLabel = needSel ? needSel.value : "";
-    const a = addAlarm(d, target, needLabel);
+    const a = addAlarm(d, target, needLabel, onClose);
     drawAlarms();
     const denied = typeof Notification === "undefined" || Notification.permission === "denied";
     const shown = a ? a.target : target;
@@ -450,7 +537,8 @@ function bindAlarmForm() {
     }
     note.textContent = `Alarm set at ${formatPrice(shown, d)}` +
       (a && a.target !== target ? " (snapped to a valid PSE tick)" : "") +
-      (needLabel ? ` (only while currently labelled ${needLabel})` : "") + "." +
+      (needLabel ? ` (only while currently labelled ${needLabel})` : "") +
+      (a && a.onClose ? `. It goes off only when a day closes ${a.side === "below" ? "at or below" : "at or above"} it` : "") + "." +
       (denied ? " Browser notifications are off, so it will show on this page and beep." : "");
   });
   document.addEventListener("visibilitychange", () => {
