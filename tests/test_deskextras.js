@@ -63,7 +63,12 @@ const stale = ctx.marketStaleness([
   { market: "US", state: "partial" },
   { market: "PSE", state: "offline" },
 ]);
-assert.match(stale.text, /US partial/);
+assert.match(stale.text, /US: some did not answer/);
 assert.match(stale.text, /PSE offline/);
+const nasdaq = ctx.marketStaleness([
+  { market: "US", state: "fallback", scanned: 480, fallback: 3 },
+]);
+assert.match(nasdaq.text, /US: 3 of 480 read from Nasdaq/);
+assert.doesNotMatch(nasdaq.text, /saved/);
 
 console.log("Desk extras helpers passed.");

@@ -96,12 +96,18 @@ function marketStaleness(markets) {
     m && (m.state === "offline" || m.state === "partial" || m.state === "fallback"));
   if (!bad.length) return null;
   const bits = bad.map((m) => {
-    const word = m.state === "offline" ? "offline"
-      : m.state === "partial" ? "partial" : "fallback";
-    return `${m.market} ${word}`;
+    const of = m.scanned ? ` of ${m.scanned}` : "";
+    if (m.state === "fallback") {
+      return `${m.market}: ${m.fallback || "some"}${of} read from ${m.via || "Nasdaq"} `
+        + "(the usual source did not answer)";
+    }
+    if (m.state === "partial") {
+      return `${m.market}: ${m.missing || "some"}${of} did not answer and were left out`;
+    }
+    return `${m.market} offline, its rows may be old or missing`;
   });
   return {
-    text: "Sources degraded: " + bits.join(" · ") + ". Some rows may be saved copies.",
+    text: "Last scan: " + bits.join(" · ") + ".",
     markets: bad,
   };
 }
