@@ -260,6 +260,14 @@
           <span class="stat-note" id="alarmNote" role="status"></span>
           <div id="alarmShortcuts" class="alarm-shortcuts" hidden></div>
         </form>
+        <!-- Price line: a plain line on the chart. Never fires, never beeps. -->
+        <form class="alarm-box price-line-box" id="priceLineBox" hidden>
+          <label for="priceLineInput" class="stat-label" title="Draws a line on the chart at this price. Not an alarm.">Price line</label>
+          <input id="priceLineInput" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" aria-describedby="priceLineNote">
+          <button class="ghost-btn" type="submit">Add line</button>
+          <span class="price-line-list" id="priceLineList"></span>
+          <span class="stat-note" id="priceLineNote" role="status"></span>
+        </form>
         <p class="trend-note halt-note" id="haltNote" role="status" hidden></p>
         <p class="trend-note quality-note" id="qualityNote" role="status" hidden></p>
         <details class="why-notes" id="whyNotes">
@@ -471,6 +479,7 @@
 <script src="static/heatmap.js"></script>
 <script src="static/watch-changes.js"></script>
 <script src="static/alarms.js"></script>
+<script src="static/pricelines.js"></script>
 <script src="static/glance.js"></script>
 <script src="static/desk.js"></script>
 <script src="static/deskextras.js"></script>

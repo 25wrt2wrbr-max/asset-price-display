@@ -39,6 +39,8 @@ loadAlarms();
 if (typeof loadQuotation === "function") loadQuotation();
 if (typeof loadWatchDates === "function") loadWatchDates();
 bindAlarmForm();
+loadPriceLines();
+bindPriceLineForm();
 drawAlarms();
 if (typeof restoreAlarmsFromServer === "function") restoreAlarmsFromServer();
 if (typeof bindDesk === "function") bindDesk();

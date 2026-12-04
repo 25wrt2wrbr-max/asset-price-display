@@ -361,6 +361,36 @@ function drawChart(opts = {}) {
   }));
   svg.append(svgEl("path", { class: "series-line", d: linePath }));
 
+  // --- price lines on this symbol (plain lines, never alarms) ---
+  const userLines = typeof priceLinesFor === "function" ? priceLinesFor(d.symbol) : [];
+  let lineTopCount = 0, lineBotCount = 0;
+  for (const l of userLines) {
+    // Kept on the asset's own price, like an alarm; the peso view moves it.
+    const level = d.peso ? l.price * d.peso.rate : l.price;
+    const txt = formatPrice(l.price, state.data);
+    if (level >= lo && level <= hi) {
+      const ly = yOf(level);
+      svg.append(svgEl("line", {
+        class: "price-line", x1: M.left, x2: M.left + IW, y1: ly, y2: ly,
+      }));
+      const tag = svgEl("text", {
+        class: "price-line-tag", x: M.left + IW - 4, y: Math.max(M.top + 11, ly - 4),
+        "text-anchor": "end",
+      });
+      tag.textContent = txt;
+      svg.append(tag);
+    } else {
+      const above = level > hi;
+      const tag = svgEl("text", {
+        class: "price-line-tag is-edge", x: M.left + 6,
+        y: above ? M.top + 12 + lineTopCount++ * 14 : M.top + IH - 6 - lineBotCount++ * 14,
+        "text-anchor": "start",
+      });
+      tag.textContent = (above ? "▲ " : "▼ ") + "line " + txt;
+      svg.append(tag);
+    }
+  }
+
   // --- armed price alarms on this symbol ---
   const symKey = String(d.symbol || "").trim().toUpperCase();
   const armedAlarms = (typeof alarms !== "undefined" && Array.isArray(alarms))

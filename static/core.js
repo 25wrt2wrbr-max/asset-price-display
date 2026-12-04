@@ -583,6 +583,7 @@ async function loadChart(symbol, { quiet = false, pushHistory = true, scanCall =
     setWatchQuote(wanted, quoteSummary(data), data, readSeq);  // selecting an asset refreshes its quote
     renderAll();
     if (typeof checkAlarms === "function") { checkAlarms(data); drawAlarmForm(); }  // armed alarms read every fresh price
+    if (typeof drawPriceLineForm === "function") drawPriceLineForm();
     drawWatchList();                            // repaint the active-row highlight
     if (!quiet) scheduleReveal();               // and bring it into view if it is below the fold
     if (!quiet || state.outageShown) {

@@ -1010,6 +1010,12 @@ footer code { font-size: 12px; }
 .vol-bar.is-spike { fill: var(--series-1); opacity: 0.45; }
 .alarm-line { stroke: var(--warn-line); stroke-width: 1.5; stroke-dasharray: 5 4; pointer-events: none; }
 .alarm-tag { font-size: 11px; fill: var(--star); font-weight: 600; pointer-events: none; }
+.price-line { stroke: var(--text-secondary); stroke-width: 1.2; pointer-events: none; opacity: 0.85; }
+.price-line-tag { font-size: 11px; fill: var(--text-secondary); font-weight: 600; pointer-events: none; font-variant-numeric: tabular-nums; }
+.price-line-list { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.price-line-chip { display: inline-flex; align-items: center; gap: 4px; padding: 1px 4px 1px 8px; border: 1px solid var(--border); border-radius: 999px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.price-line-del { border: 0; background: none; color: var(--text-secondary); cursor: pointer; font: inherit; padding: 0 4px; }
+.price-line-del:hover { color: var(--text-primary); }
 .onset-dot { fill: var(--surface-1); stroke: var(--series-1); stroke-width: 2.5; }
 .measure-line { stroke: var(--text-primary); stroke-width: 1.5; stroke-dasharray: 3 3; pointer-events: none; }
 .chart-measure { margin: 4px 0 0; font-size: 12.5px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
