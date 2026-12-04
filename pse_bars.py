@@ -42,29 +42,55 @@ import pse as P
 # ever arrive.
 WS_SCRIPT = """(async () => {
   const bars = new Map();
+  const dialled = [];
   const out = { kind: null, error: null, meta: null, bars: null, holidays: null };
   return await new Promise((resolve) => {
-    let ws, settled = false, gotSeries = false, quiet = null;
+    let ws = null, redial = null, settled = false, gotSeries = false, quiet = null;
     const finish = (kind, error) => {
       if (settled) return;
       settled = true;
-      clearTimeout(hard); clearTimeout(quiet);
-      try { ws.close(); } catch (e) {}
+      clearTimeout(hard); clearTimeout(quiet); clearTimeout(redial);
+      for (const s of dialled) { try { s.close(); } catch (e) {} }
       out.kind = kind || "error";
       if (error) out.error = error;
       out.bars = [...bars.values()].sort((a, b) => a[0] - b[0]);
       resolve(JSON.stringify(out));
     };
     const hard = setTimeout(() => finish("timeout", "no data before the deadline"), %(deadline)d);
-    try {
-      const day = new Date().toISOString().slice(0, 10);
-      ws = new WebSocket(%(socket)s + "?from=chart%%2F&date=" + day);
-    } catch (e) {
-      out.kind = "error"; out.error = "socket could not be opened"; out.bars = [];
-      return resolve(JSON.stringify(out));
-    }
     const pack = (m, p) => { const s = JSON.stringify({ m, p }); return "~m~" + s.length + "~m~" + s; };
-    ws.onopen = () => {
+    // About half of new connections to the data host are never answered from
+    // some networks, and waiting does not rescue one. So while none has opened,
+    // another is dialled beside it every 0.7 s; the first to open is used.
+    const dial = () => {
+      // Ten is plenty, and a silent outage must not open dozens.
+      if (settled || ws || dialled.length >= 10) return;
+      let sock;
+      try {
+        const day = new Date().toISOString().slice(0, 10);
+        sock = new WebSocket(%(socket)s + "?from=chart%%2F&date=" + day);
+      } catch (e) {
+        return finish("error", "socket could not be opened");
+      }
+      dialled.push(sock);
+      redial = setTimeout(dial, 700);
+      // A quick refusal gets another dial too; five with none pending is an
+      // outage, said now rather than at the deadline.
+      sock.onerror = () => {
+        sock.failed = true;
+        if (!ws && dialled.length >= 5 && dialled.every((s) => s.failed)) finish("error", "socket error");
+      };
+      sock.onopen = () => {
+        if (settled || ws) return;
+        ws = sock;
+        clearTimeout(redial);
+        for (const s of dialled) {
+          if (s !== sock) { s.onopen = null; try { s.close(); } catch (e) {} }
+        }
+        listen();
+        start();
+      };
+    };
+    const start = () => {
       const rnd = "cs" + Math.random().toString(36).slice(2, 8);
       ws.send(pack("set_auth_token", ["unauthorized_user_token"]));
       ws.send(pack("chart_create_session", [rnd, ""]));
@@ -72,6 +98,7 @@ WS_SCRIPT = """(async () => {
         "={\\"adjustment\\":\\"splits\\",\\"symbol\\":\\"" + %(symbol)s + "\\"}"]));
       ws.send(pack("create_series", [rnd, "sds_1", "s1", "sds_sym_1", %(tf)s, %(count)d, ""]));
     };
+    const listen = () => {
     ws.onerror = () => finish("error", "socket error");
     ws.onclose = () => { if (!settled) finish("error", "socket closed before any data"); };
     ws.onmessage = (e) => {
@@ -118,6 +145,8 @@ WS_SCRIPT = """(async () => {
         }
       }
     };
+    };
+    dial();
   });
 })()"""
 
@@ -142,13 +171,13 @@ BATCH_SCRIPT = """(async () => {
   // and price-scale its instrument exactly as the single-symbol one does.
   const out = { kind: "error", error: null, bars: {}, meta: {}, holidays: null };
   return await new Promise((resolve) => {
-    const store = {}; const sessOf = {}; const done = {};
-    let ws = null, settled = false, quiet = null;
+    const dialled = []; const store = {}; const sessOf = {}; const done = {};
+    let ws = null, redial = null, settled = false, quiet = null;
     const finish = (kind, error) => {
       if (settled) return;
       settled = true;
-      clearTimeout(hard); clearTimeout(quiet);
-      try { ws.close(); } catch (e) {}
+      clearTimeout(hard); clearTimeout(quiet); clearTimeout(redial);
+      for (const s of dialled) { try { s.close(); } catch (e) {} }
       out.kind = kind || "error";
       if (error) out.error = error;
       for (const s of SYMS) {
@@ -166,16 +195,41 @@ BATCH_SCRIPT = """(async () => {
       clearTimeout(quiet);
       quiet = setTimeout(() => finish("partial", "settled early"), %(settle)d);
     };
-    try {
-      const day = new Date().toISOString().slice(0, 10);
-      ws = new WebSocket(%(socket)s + "?from=chart%%2F&date=" + day);
-    } catch (e) {
-      out.error = "socket could not be opened";
-      return resolve(JSON.stringify(out));
-    }
     const pack = (m, p) => { const s = JSON.stringify({ m, p }); return "~m~" + s.length + "~m~" + s; };
     const sidOf = {};
-    ws.onopen = () => {
+    // About half of new connections to the data host are never answered from
+    // some networks, and waiting does not rescue one. So while none has opened,
+    // another is dialled beside it every 0.7 s; the first to open is used.
+    const dial = () => {
+      // Ten is plenty, and a silent outage must not open dozens.
+      if (settled || ws || dialled.length >= 10) return;
+      let sock;
+      try {
+        const day = new Date().toISOString().slice(0, 10);
+        sock = new WebSocket(%(socket)s + "?from=chart%%2F&date=" + day);
+      } catch (e) {
+        return finish("error", "socket could not be opened");
+      }
+      dialled.push(sock);
+      redial = setTimeout(dial, 700);
+      // A quick refusal gets another dial too; five with none pending is an
+      // outage, said now rather than at the deadline.
+      sock.onerror = () => {
+        sock.failed = true;
+        if (!ws && dialled.length >= 5 && dialled.every((s) => s.failed)) finish("error", "socket error");
+      };
+      sock.onopen = () => {
+        if (settled || ws) return;
+        ws = sock;
+        clearTimeout(redial);
+        for (const s of dialled) {
+          if (s !== sock) { s.onopen = null; try { s.close(); } catch (e) {} }
+        }
+        listen();
+        start();
+      };
+    };
+    const start = () => {
       ws.send(pack("set_auth_token", ["unauthorized_user_token"]));
       SYMS.forEach((s, i) => {
         const rnd = "cs" + i + Math.random().toString(36).slice(2, 6);
@@ -186,6 +240,7 @@ BATCH_SCRIPT = """(async () => {
         ws.send(pack("create_series", [rnd, "sds_1", "s1", "sds_sym_1", %(tf)s, %(count)d, ""]));
       });
     };
+    const listen = () => {
     ws.onerror = () => finish("error", "socket error");
     ws.onclose = () => { if (!settled) finish("error", "closed before data"); };
     ws.onmessage = (e) => {
@@ -236,6 +291,8 @@ BATCH_SCRIPT = """(async () => {
         if (name === "series_completed" && sym) { done[sym] = 1; maybeDone(); }
       }
     };
+    };
+    dial();
   });
 })()"""
 

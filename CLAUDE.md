@@ -60,8 +60,7 @@ threshold describe version 1.
 
 ## Added 2026-11-23/24
 
-Page extras, speed and polish: see `docs/agent-notes-history.md`. None touches
-`trend.classify`.
+Page extras: `docs/agent-notes-history.md`. Not `trend.classify`.
 
 ## Added 2026-11-25 (five page features)
 
@@ -99,6 +98,12 @@ reserved browser slots (`moli_client.reserved`, thread-local: `history_many`
 hands it to its pool). CNYPHP first read 12-17 s → 2-3 s; still ~17 s when every
 socket times out (1 of the last 3 cold starts). Don't add tries.
 
+## Fixed 2026-12-03 (TradingView sockets never opening)
+
+About half of new connections to data.tradingview.com go unanswered here.
+Both `pse_bars` socket scripts dial another every 0.7 s until one opens
+(20 s reads: 17/24 timeouts → 0-1). Test `test_pse_redial.js`.
+
 ## Added 2026-12-01 (speed: PSE Edge lists)
 
 `pse_edge.refresh_later`: an expired dividend list, rights list or PSE Edge
@@ -112,7 +117,7 @@ time); was a 10-20 s wait. `fresh=True` / no copy stay synchronous.
 
 ## Added 2026-12-03 (no old chart, ever)
 
-A chart drawn from old bars can mislead a buy (rule: show nothing until
+The user bought on a chart drawn from old bars (user rule: show nothing until
 the latest data is confirmed). `chart_data` passes `max_stale=0` to
 `memo.cached` (no stale-while-revalidate); a `cached` payload, a failed
 re-read or an overdue screen (funds' once-a-day values excepted) hides the whole chart card (`.unconfirmed`,

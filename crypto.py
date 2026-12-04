@@ -74,6 +74,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import diskcache
 import sourcestats
 
 import onset
@@ -211,6 +212,14 @@ def _remember(holder: str, value):
         _pairs_cache = (time.time(), value)
 
 
+# Disk copies of the coin index and the Binance pair list. Without them a
+# cold start that meets a CoinGecko 429 had no index at all, so the search box
+# lost every coin Yahoo does not list for the query -- "bnb" among them, since
+# Yahoo answers it with BNB.BR and BNC but never BNB-USD.
+INDEX_DISK_KEY = "crypto:index:v1"
+PAIRS_DISK_KEY = "crypto:pairs:v1"
+
+
 def identity_index() -> dict:
     """Top-250 coins by market cap -> {"by_symbol", "ordered"}.
 
@@ -233,6 +242,11 @@ def identity_index() -> dict:
             _, cached = _index_cache
         if cached is not None:
             return cached  # rate-limited, not broken
+        saved = diskcache.load(INDEX_DISK_KEY)
+        if saved and isinstance(saved[1], dict) and saved[1].get("ordered"):
+            value = saved[1]
+            _remember("index", value)
+            return value
         raise
 
     by_symbol: dict[str, dict] = {}
@@ -257,6 +271,8 @@ def identity_index() -> dict:
 
     value = {"by_symbol": by_symbol, "ordered": ordered}
     _remember("index", value)
+    if ordered:
+        diskcache.store(INDEX_DISK_KEY, value)
     return value
 
 
@@ -275,8 +291,17 @@ def binance_pairs() -> set:
     except CryptoError:
         with _lock:
             _, cached = _pairs_cache
-        return cached or set()  # fail closed: no pairs, no reroute
+        if cached:
+            return cached
+        saved = diskcache.load(PAIRS_DISK_KEY)
+        if saved and isinstance(saved[1], list) and saved[1]:
+            pairs = set(saved[1])
+            _remember("pairs", pairs)
+            return pairs
+        return set()  # fail closed: no pairs, no reroute
     _remember("pairs", pairs)
+    if pairs:
+        diskcache.store(PAIRS_DISK_KEY, sorted(pairs))
     return pairs
 
 
@@ -668,12 +693,17 @@ def search_coins(query: str, limit: int = 3) -> list[dict]:
             continue
         ticker = symbol.lower()
         name = record["name"].lower()
+        # CoinGecko's id is the coin's long name where its display name is
+        # only the ticker: BNB is "binancecoin", so "binance" and "binance
+        # coin" find it. Spaces and hyphens are ignored on both sides.
+        coin_id = str(record.get("id") or "").replace("-", "").lower()
+        flat = needle.replace(" ", "").replace("-", "")
         if ticker == needle:
             score = 0            # exact ticker
         elif ticker.startswith(needle):
             score = 1            # ticker prefix
-        elif name.startswith(needle):
-            score = 2            # name prefix
+        elif name.startswith(needle) or (flat and coin_id.startswith(flat)):
+            score = 2            # name (or id) prefix
         elif needle in name:
             score = 3            # name substring
         else:
