@@ -91,18 +91,19 @@ function drawMarks(svg, marks, { lo, hi, yOf, endLabel }) {
   if (!marks.length) return;
   const x0 = M.left, x1 = M.left + IW, tagX = x1 + 8;
   const sorted = marks.slice().sort((a, b) => b.level - a.level || a.alarm - b.alarm);
-  sorted.forEach((m, i) => {
-    m.color = "mark-c" + (i % MARK_COLORS);
+  let colorIdx = 0;
+  sorted.forEach((m) => {
+    m.color = m.flip ? "mark-flip" : "mark-c" + (colorIdx++ % MARK_COLORS);
     m.off = m.level > hi ? "▲ " : m.level < lo ? "▼ " : "";
     m.y = m.off ? (m.level > hi ? M.top : M.top + IH) : yOf(m.level);
     // A line sharing its price with an alarm sits just under it, so both show.
-    if (!m.off && !m.alarm && marks.some((o) => o.alarm && o.level === m.level)) m.y += 2.5;
+    if (!m.off && !m.alarm && !m.flip && marks.some((o) => o.alarm && o.level === m.level)) m.y += 2.5;
   });
   // Solid lines first: a dashed alarm at the same price then shows both colours.
   for (const m of sorted.slice().sort((a, b) => a.alarm - b.alarm)) {
     if (m.off) continue;
     svg.append(svgEl("line", {
-      class: (m.alarm ? "alarm-line " : "price-line ") + m.color, x1: x0, x2: x1, y1: m.y, y2: m.y,
+      class: (m.flip ? "flip-line " : m.alarm ? "alarm-line " : "price-line ") + m.color, x1: x0, x2: x1, y1: m.y, y2: m.y,
     }));
   }
   const ys = layoutTags([...sorted.map((m) => m.y), Number(endLabel.getAttribute("y"))],
@@ -116,7 +117,7 @@ function drawMarks(svg, marks, { lo, hi, yOf, endLabel }) {
     const text = svgEl("text", { x: tagX + 4, y, "dominant-baseline": "central" });
     text.textContent = m.off + (m.alarm ? "🔔 " : "") + m.text;
     const title = svgEl("title");
-    title.textContent = (m.alarm ? "Price alarm " : "Price line ") + m.text;
+    title.textContent = m.flip ? m.hover : (m.alarm ? "Price alarm " : "Price line ") + m.text;
     g.append(title, box, text);
     svg.append(g);
     // Some engines report 0 for an unmeasured label; estimate then.
@@ -127,6 +128,70 @@ function drawMarks(svg, marks, { lo, hi, yOf, endLabel }) {
     box.setAttribute("width", w);
     text.setAttribute("x", x + 4);
   });
+}
+
+/* ---- flip prices ----
+   The server's `flip` field (flip.py): the level where the newest price
+   would change the badge. Drawn dotted and grey, with its own tag, so it never
+   reads as a price line or an alarm. */
+const FLIP_WORD = { bullish: "Bullish", bearish: "Bearish", neutral: "Neutral" };
+
+function flipMarks(data, fmt) {
+  const f = data && data.flip;
+  const now = data && data.trend && data.trend.label;
+  if (!f || !now) return [];
+  const out = [];
+  for (const side of ["down", "up"]) {
+    const e = f[side];
+    if (!e || !Number.isFinite(e.price) || !FLIP_WORD[e.to]) continue;
+    const price = fmt(e.price);
+    const what = data.yieldSeries ? "yield" : "price";
+    out.push({
+      flip: true, alarm: false, price: e.price,
+      text: (side === "down" ? "↓ " : "↑ ") + FLIP_WORD[e.to] + " " + price,
+      hover: "Flip " + what + ": if the newest " + what + " is " + (side === "down" ? "at or below " : "at or above ") +
+        price + ", the label turns " + FLIP_WORD[e.to] + " (now " + (FLIP_WORD[now] || now) +
+        "). Same check as the badge, on the bars drawn. Not a forecast.",
+    });
+  }
+  return out;
+}
+
+/* The same levels as words beside the badge, so they show even when the
+   level sits off the plotted range. Gold, like the line. */
+function flipChipParts(data, fmt) {
+  const f = data && data.flip;
+  const now = data && data.trend && data.trend.label;
+  const pts = data && data.points;
+  const last = pts && pts.length ? pts[pts.length - 1].c : null;
+  if (!f || !FLIP_WORD[now] || !(last > 0)) return null;
+  const parts = [];
+  for (const side of ["down", "up"]) {
+    const e = f[side];
+    if (!e || !Number.isFinite(e.price) || !FLIP_WORD[e.to]) continue;
+    const pct = (e.price / last - 1) * 100;
+    parts.push((side === "down" ? "↓ " : "↑ ") + FLIP_WORD[e.to] + " at " + fmt(e.price) +
+      " (" + (pct >= 0 ? "+" : "−") + Math.abs(pct).toFixed(1) + "%)");
+  }
+  const what = data.yieldSeries ? "yield" : "price";
+  const text = parts.length ? "Flip: " + parts.join(" · ") : "Flip: none within half to double the " + what;
+  const hover = parts.length
+    ? flipMarks(data, fmt).map((m) => m.hover).join(" ")
+    : "No " + what + " between half and double today's would change the " + FLIP_WORD[now] +
+      " label, with every older bar kept as drawn. Not a forecast.";
+  return { text, hover };
+}
+
+function drawFlipChip() {
+  const chip = document.getElementById("flipChip");
+  if (!chip) return;
+  const d = typeof state !== "undefined" ? state.data : null;
+  const parts = d ? flipChipParts(d, (p) => formatPrice(p, d)) : null;
+  chip.hidden = !parts;
+  if (!parts) { chip.textContent = ""; delete chip.dataset.hover; return; }
+  chip.textContent = parts.text;
+  chip.dataset.hover = parts.hover;
+  chip.setAttribute("aria-label", parts.text + ". " + parts.hover);
 }
 
 function redrawChartForLines() {

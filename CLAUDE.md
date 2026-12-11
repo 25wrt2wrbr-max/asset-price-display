@@ -73,6 +73,11 @@ shows feedback** (`#chartNotice`).
   `pse_dividends.py` (ex-dividend "D" ticks).
 - Rates strip / against cash / theme / desk mode: `phrates.py`, `static/rates.js`.
 - Page extras: `static/glance.js`, `deskextras.js`, `desksuggest.js`, `deskpack.js`.
+- Five extras (2026-12-11): `flip.py` (flip price: where the newest close
+  would change the badge, dotted grey line, `out["flip"]`), `static/together.js`
+  (holdings "move together" tiles), staying-power pills in `static/labelstrip.js`,
+  `holdout.py` + `static/holdout.js` (`/api/holdout` countdown pill),
+  `static/install.js` + `static/sw.js` (install button; the worker stores nothing).
 - None of these touch `trend.classify`.
 
 ## Layout (2026-11-16) — read this before looking for a file

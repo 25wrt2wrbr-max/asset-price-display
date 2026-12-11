@@ -18,6 +18,7 @@ import urllib.parse
 import coinsph
 import crypto
 import faults
+import flip
 import nasdaq_bars
 import ondo
 import ondo_quote
@@ -466,6 +467,14 @@ def chart_data(symbol: str, span: str, interval: str) -> dict:
         call = trend.classify([p["c"] for p in points])
     except (KeyError, TypeError, ValueError):
         call = None
+    # Where the newest price would turn the label (see flip.py). Same closes,
+    # same classifier; only daily charts with a label to read.
+    flip_levels = None
+    if call is not None and interval == "1d":
+        try:
+            flip_levels = flip.flips([p["c"] for p in points])
+        except Exception as exc:
+            faults.note("chart_route.flip", exc)
     # ... and then the one place the steady-lean rule is applied to a badge, so
     # the chart, the watchlist tag and the leaning table agree about the same
     # asset at the same moment (2026-11-07). The drawn window and the bars
@@ -515,6 +524,7 @@ def chart_data(symbol: str, span: str, interval: str) -> dict:
         # inference drawn from it.
         out["yieldTrend"] = call
         call = tv.bond_price_call(call)
+        flip_levels = flip.for_bond(flip_levels)
     # Cross-check swept 1-year onset when a cached 3-month chart lacked a long tail.
     if (interval == "1d" and span == "3mo" and isinstance(call, dict)
             and call.get("label") in ("bullish", "bearish")
@@ -551,6 +561,8 @@ def chart_data(symbol: str, span: str, interval: str) -> dict:
             out.pop("staleDays", None)
             out.pop("staleBar", None)
     out["trend"] = call
+    # A stale series has no badge (above), so no level either.
+    out["flip"] = flip_levels if call is not None else None
     out["range"] = span
     out["interval"] = interval
     # The last *finished* PSE session, in pesos: the newest drawn bar that is
@@ -589,7 +601,15 @@ def chart_data(symbol: str, span: str, interval: str) -> dict:
     # PSE bars run 15 minutes late: the newest price comes from the exchange.
     # After the label and estimate above, which stay on the tables' bars.
     if interval == "1d" and pse.is_pse_symbol(symbol):
+        before = out.get("points") or []
         out = pse_live.apply(out, symbol)
+        # The badge stays on the delayed bars. A live price put in after it
+        # (a new bar, or a new newest close) would sit against a flip level
+        # read from other bars, so the level is withdrawn.
+        after = out.get("points") or []
+        if (len(after) != len(before)
+                or (after and before and after[-1].get("c") != before[-1].get("c"))):
+            out["flip"] = None
     out["lastBarBasis"] = S.last_bar_basis(out)
     # US overnight: Yahoo has no price, but the share's Ondo token trades. Its
     # price per share (token price / shares per token) is shown beside the

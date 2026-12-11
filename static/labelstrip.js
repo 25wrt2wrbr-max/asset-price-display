@@ -22,6 +22,91 @@ function labelRuns(labels) {
   return runs;
 }
 
+/* Staying power (2026-12-11): how many bars past bullish and bearish runs in
+   the strip lasted, and how long the run now on screen has gone. Only whole
+   runs count: the first run is cut off by the strip's left edge and the last
+   one has not ended. The median, so one long run does not set the number. */
+function labelStaying(labels) {
+  // Bars with no label are dropped first, as the note under the strip
+  // counts runs (onset.history_summary), so the two never disagree.
+  const list = labels || [];
+  const runs = labelRuns(list.filter((x) => x != null));
+  // An unscored newest bar: no run can be called current.
+  const cur = runs.length && list[list.length - 1] != null ? runs[runs.length - 1] : null;
+  const whole = runs.slice(1, -1);
+  const typical = {};
+  for (const k of ["bullish", "bearish"]) {
+    const lens = whole.filter((r) => r.label === k).map((r) => r.to - r.from + 1).sort((a, b) => a - b);
+    if (!lens.length) { typical[k] = null; continue; }
+    const mid = lens.length >> 1;
+    const median = lens.length % 2 ? lens[mid] : (lens[mid - 1] + lens[mid]) / 2;
+    typical[k] = { median, runs: lens.length, longest: lens[lens.length - 1] };
+  }
+  return {
+    current: cur ? { label: cur.label, bars: cur.to - cur.from + 1, cut: runs.length === 1 } : null,
+    typical,
+  };
+}
+
+/* One pill per label with whole runs: the typical length, and for the label
+   now showing a bar of this run against it. */
+function stayingPills(st) {
+  const out = [];
+  if (!st) return out;
+  for (const k of ["bullish", "bearish"]) {
+    const t = st.typical[k];
+    const now = st.current && st.current.label === k ? st.current : null;
+    if (!t && !now) continue;
+    const word = LABEL_STRIP_WORD[k];
+    const ratio = now && t ? Math.min(2, now.bars / t.median) : null;
+    let hover;
+    if (t) {
+      hover = `Past ${k} runs this year lasted ${t.median} bars at the median (${t.runs} whole run${t.runs === 1 ? "" : "s"}, longest ${t.longest}).`;
+    } else {
+      hover = `No whole ${k} run in the past year to compare with.`;
+    }
+    if (now) hover = `This ${k} run is ${now.bars} bar${now.bars === 1 ? "" : "s"} long${now.cut ? " (started before the strip)" : ""}. ` + hover;
+    out.push({
+      label: k,
+      text: word + (now ? ` ${now.bars}` : "") + (t ? ` · typical ${t.median}` : " · no past run"),
+      ratio, hover: hover + " What happened, not odds.",
+    });
+  }
+  return out;
+}
+
+function drawStayingPills(labels) {
+  const wrap = document.createElement("div");
+  wrap.className = "stay-pills";
+  for (const p of stayingPills(labelStaying(labels))) {
+    const pill = document.createElement("span");
+    pill.className = "stay-pill is-" + p.label;
+    pill.title = p.hover;
+    pill.tabIndex = 0;            // keyboard reaches the sentence too
+    const text = document.createElement("span");
+    text.textContent = p.text;
+    text.setAttribute("aria-hidden", "true");
+    const said = document.createElement("span");
+    said.className = "sr-only";
+    said.textContent = p.hover;
+    pill.append(text, said);
+    if (p.ratio !== null) {
+      const meter = document.createElement("span");
+      meter.className = "stay-meter";
+      meter.setAttribute("aria-hidden", "true");
+      const fill = document.createElement("span");
+      fill.className = "stay-fill" + (p.ratio >= 1 ? " is-past" : "");
+      fill.style.width = (p.ratio / 2 * 100).toFixed(1) + "%";
+      const mark = document.createElement("span");
+      mark.className = "stay-typical";
+      meter.append(fill, mark);
+      pill.append(meter);
+    }
+    wrap.append(pill);
+  }
+  return wrap.childElementCount ? wrap : null;
+}
+
 function labelStripSentence(h) {
   const s = h.summary || {};
   const c = s.counts || {};
@@ -83,7 +168,8 @@ function drawLabelStrip(h) {
     (h.inverted ? " Read as the bond price, like the badge." : "") +
     " Each bar is labelled from the three months before it." +
     (h.cached && h.fetchedAt && !h.revalidate ? ` Source unreachable; bars last retrieved ${new Date(h.fetchedAt * 1000).toLocaleString()}.` : "");
-  box.replaceChildren(svg, ends, note);
+  const stay = drawStayingPills(labels.slice(start));
+  box.replaceChildren(...[svg, ends, stay, note].filter(Boolean));
   if (h.windowStarts && h.closes && h.tailTimes) {
     const panel = document.createElement("details");
     const summary = document.createElement("summary");
@@ -221,4 +307,4 @@ async function fetchLabelStrip(symbol) {
   }
 }
 
-if (typeof module !== "undefined") module.exports = { labelRuns, labelStripSentence };
+if (typeof module !== "undefined") module.exports = { labelRuns, labelStripSentence, labelStaying, stayingPills };

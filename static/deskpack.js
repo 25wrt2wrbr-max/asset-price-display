@@ -570,6 +570,7 @@ function drawHoldingsBox() {
     }
     list.append(ul);
   }
+  if (typeof drawTogether === "function") drawTogether(holdings);
   if (!root.dataset.bound) {
     root.dataset.bound = "1";
     const form = document.getElementById("holdingsForm");

@@ -2,6 +2,7 @@
   "name": "Asset Price Display",
   "short_name": "Asset Trends",
   "description": "Three-month price charts and trend badges across US stocks, PSE stocks, crypto, bonds, and Philippine funds.",
+  "id": "/",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

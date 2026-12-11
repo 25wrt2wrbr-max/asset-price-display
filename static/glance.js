@@ -28,6 +28,49 @@ function glanceSigned(pct, digits) {
 /* Header pills from the digest: PSE session, watchlist split, fresh turns,
    fired alarms, markets running on a fallback. withMarkets adds one pill per
    market (the chart card has no health block beside it). */
+/* The bell pill's hover: each fired alarm in words, newest first, with the
+   time in Manila. */
+function alarmPillHover(fired) {
+  const list = (fired || []).slice().sort((a, b) => ((b.fired && b.fired.at) || 0) - ((a.fired && a.fired.at) || 0));
+  const n = list.length;
+  const head = n + " price alarm" + (n === 1 ? "" : "s") + " went off.";
+  const when = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Manila", month: "short", day: "numeric",
+    hour: "numeric", minute: "2-digit" });
+  const num = (v, a) => {
+    if (!Number.isFinite(Number(v))) return "?";
+    const d = Number.isFinite(a.priceHint) ? Math.min(6, Math.max(0, a.priceHint)) : 2;
+    return Number(v).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
+  };
+  const lines = list.slice(0, 8).map((a) => {
+    const f = a.fired || {};
+    const moved = f.dir === "up" ? "rose to " : f.dir === "down" ? "fell to " : "reached ";
+    const cur = a.unit === "%" ? "%" : a.currency ? " " + a.currency : "";
+    const at = Number.isFinite(f.at) ? " (" + when.format(new Date(f.at)) + " Manila)" : "";
+    return (a.name || a.symbol || "?") + " " + moved + num(f.price, a) + cur +
+      ", alarm set at " + num(a.target, a) + cur + at + ".";
+  });
+  if (n > 8) lines.push("And " + (n - 8) + " more.");
+  // One alarm per line, bulleted; the hover card keeps the line breaks.
+  return [head, ...lines.map((l) => "• " + l), "Open the alarm list under the chart to clear them."].join("\n");
+}
+
+/* The lightning pill's hover: what a fresh turn is, then each one. */
+function turnsPillHover(turns) {
+  const list = turns || [];
+  const n = list.length;
+  const lines = [
+    n + " fresh turn" + (n === 1 ? "" : "s") + ": assets whose trend label changed on the newest trading day of their market. " +
+    "Each one became bullish or bearish on that day's price, after it was not before. A label describes the past three months; it is not a forecast.",
+  ];
+  for (const t of list.slice(0, 10)) {
+    const word = t.direction === "bullish" ? "▲ turned bullish" : t.direction === "bearish" ? "▼ turned bearish" : "turned";
+    lines.push("• " + (t.ticker || t.symbol || "?") + (t.market ? " (" + t.market + ")" : "") + " " + word);
+  }
+  if (n > 10) lines.push("And " + (n - 10) + " more.");
+  if (n) lines.push("Click a name in the Fresh turns box to open its chart.");
+  return lines.join("\n");
+}
+
 function summaryPills(digest, opts) {
   const o = opts || {};
   if (!digest) return [];
@@ -64,20 +107,20 @@ function summaryPills(digest, opts) {
     pills.push({
       kind: "turns", tone: "accent",
       parts: [{ text: "⚡ " + turns.length + " fresh turn" + (turns.length === 1 ? "" : "s") }],
-      title: "Names whose trend turned on their newest bar",
+      title: turnsPillHover(turns),
     });
   }
   const fired = (digest.alarms && digest.alarms.fired) || [];
   if (fired.length) {
     pills.push({ kind: "alarm", tone: "warn", parts: [{ text: "🔔 " + fired.length }],
-      title: fired.length + " alarm" + (fired.length === 1 ? "" : "s") + " fired" });
+      title: alarmPillHover(fired) });
   }
   const bad = (digest.markets || []).filter((m) => ["offline", "partial", "fallback"].includes(m.state));
   for (const m of bad.slice(0, 4)) {
     pills.push({ kind: "degraded", tone: "warn", parts: [{ text: "⚠ " + m.market + " " + m.state }],
       title: m.detail || (m.market + " is " + m.state) });
   }
-  return pills;
+  return typeof addHoldoutPill === "function" ? addHoldoutPill(pills) : pills;
 }
 
 /* One health row's counts as coloured pieces, plus the share bullish. */
@@ -195,10 +238,11 @@ function drawGlancePills(box, pills) {
     if (p.dot) pill.append(glanceSpan("glance-dot"));
     for (const part of p.parts) pill.append(glanceSpan(part.tone ? "t-" + part.tone : "", part.text));
     pill.title = p.title || "";
+    if (p.kind === "holdout" || p.kind === "alarm" || p.kind === "turns") pill.tabIndex = 0;   // keyboard reaches its card (hovercard.js)
     box.append(pill);
   }
 }
 
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { summaryPills, healthPieces, overnightChips, ratesTiles, glanceWhen, glanceName, watchChipParts };
+  module.exports = { alarmPillHover, turnsPillHover, summaryPills, healthPieces, overnightChips, ratesTiles, glanceWhen, glanceName, watchChipParts };
 }

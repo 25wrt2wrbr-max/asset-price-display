@@ -39,6 +39,8 @@
       <p class="sub">Explore three months of prices for stocks, coins, currencies, indices and funds.</p>
     </div>
     <div class="header-tools">
+      <button class="ghost-btn" id="installApp" type="button" hidden>Install app</button>
+      <span class="install-note" id="installNote" role="status" hidden></span>
       <button class="ghost-btn" id="modeToggle" type="button" aria-pressed="false" title="Scan mode hides chart fold-outs">Scan</button>
       <select class="ghost-btn theme-pick" id="theme" aria-label="Colour theme" title="Match system follows your computer's light or dark setting">
         <option value="system">Theme: match system</option>
@@ -153,6 +155,7 @@
               <span class="trend-label" id="trendLabel"></span>
               <span class="trend-score" id="trendScore"></span>
             </span>
+            <span class="flip-chip" id="flipChip" tabindex="0" hidden></span>
           </div>
         </div>
         <p id="scanComparison" class="stat-note" hidden></p>
@@ -368,6 +371,7 @@
         <p class="watch-hint" id="watchDatesLine" hidden></p>
         <ul class="watch-list" id="watchList" aria-label="Watchlist"></ul>
         <p class="watch-stats" id="watchStats" hidden></p>
+        <div id="togetherBox" class="together" hidden></div>
         <div class="watch-heat" id="watchHeat" hidden>
           <div class="heat-periods" role="group" aria-label="Move over">
             <button type="button" class="heat-period" data-period="1D">1D</button>
@@ -490,16 +494,20 @@
 <script src="static/alarms.js"></script>
 <script src="static/pricelines.js"></script>
 <script src="static/glance.js"></script>
+<script src="static/holdout.js"></script>
 <script src="static/desk.js"></script>
 <script src="static/desk-watch.js"></script>
 <script src="static/deskextras.js"></script>
 <script src="static/desksuggest.js"></script>
 <script src="static/deskpack.js"></script>
+<script src="static/together.js"></script>
 <script src="static/rates.js"></script>
 <script src="static/deskbackup.js"></script>
 <script src="static/events.js"></script>
 <script src="static/tables.js"></script>
 <script src="static/tables-leaning.js"></script>
 <script src="static/main.js"></script>
+<script src="static/install.js"></script>
+<script src="static/hovercard.js"></script>
 </body>
 </html>

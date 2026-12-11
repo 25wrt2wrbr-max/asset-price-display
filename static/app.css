@@ -1012,6 +1012,17 @@ footer code { font-size: 12px; }
 /* One colour per level (static/pricelines.js). Lines are solid, alarms dashed. */
 .alarm-line, .price-line { stroke: currentColor; stroke-width: 1.8; pointer-events: none; }
 .alarm-line { stroke-dasharray: 7 5; }
+.flip-line { stroke: currentColor; stroke-width: 1.4; stroke-dasharray: 1.5 4; stroke-linecap: round; pointer-events: none; }
+.mark-flip { color: #6b7280; }
+.install-note { font-size: 12px; color: var(--text-secondary); max-width: 26em; }
+.stay-pills { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 2px; }
+.stay-pill { display: inline-flex; align-items: center; gap: 8px; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-variant-numeric: tabular-nums; border: 1px solid var(--border); cursor: help; }
+.stay-pill.is-bullish { color: var(--delta-up); }
+.stay-pill.is-bearish { color: var(--delta-down); }
+.stay-meter { position: relative; width: 64px; height: 6px; border-radius: 3px; background: color-mix(in srgb, currentColor 15%, transparent); }
+.stay-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; background: currentColor; opacity: .55; }
+.stay-fill.is-past { opacity: .9; }
+.stay-typical { position: absolute; left: 50%; top: -2px; bottom: -2px; width: 2px; background: var(--text-primary); }
 .mark-c0 { color: #c2410c; } .mark-c1 { color: #7c3aed; } .mark-c2 { color: #0e7490; }
 .mark-c3 { color: #be185d; } .mark-c4 { color: #92620a; } .mark-c5 { color: #a21caf; }
 .mark-c6 { color: #5b6472; }
@@ -1619,6 +1630,16 @@ main.card {
   background: var(--surface); color: var(--text-primary); flex: 1 1 5rem;
 }
 .holdings-list, .watch-lists-names { margin: 4px 0 0; padding-left: 1.1em; }
+.together { margin: 8px 0 4px; font-size: 12px; }
+.together-head { margin: 0 0 4px; font-weight: 600; cursor: help; }
+.together-grid { display: flex; flex-wrap: wrap; gap: 4px; }
+.together-tile { display: inline-flex; gap: 6px; align-items: center; padding: 3px 8px; border-radius: 6px; font-variant-numeric: tabular-nums; cursor: help; border: 1px solid transparent; }
+.together-tile b { font-weight: 700; }
+.together-tile.tone-high { background: #c2410c; color: #fff; }
+.together-tile.tone-mid { background: #fed7aa; color: #7c2d12; }
+.together-tile.tone-low { background: transparent; color: var(--text-primary); border-color: var(--text-secondary, #888); }
+.together-tile.tone-opposite { background: #1d4ed8; color: #fff; }
+.together-tile.tone-none { background: transparent; color: var(--text-secondary, #666); border-color: var(--border, #d0d4d9); border-style: dashed; }
 .watch-lists-mover { color: var(--text-muted); font-size: 11px; }
 body.desk-scan #chartTop .more-numbers,
 body.desk-scan #chartTop #comparePanel,
@@ -1838,3 +1859,47 @@ button.overnight-chip:hover { border-color: var(--accent-solid); }
    layout until the reader is close. Sizes are typical, not exact. */
 .label-history,
 .sources-fold { content-visibility: auto; contain-intrinsic-size: auto 160px; }
+
+/* ---- new features shine gold (2026-12-11) ----
+   Flip line, move-together tiles, staying pills, holdout pill, install
+   button: a gold edge and a slow glow so they are easy to spot. The glow
+   stops for readers who ask the system for less motion. */
+:root { --new-gold: #d4a017; --new-gold-glow: rgba(212, 160, 23, 0.55); }
+@keyframes new-shine {
+  0%, 100% { box-shadow: 0 0 0 1px var(--new-gold), 0 0 4px var(--new-gold-glow); }
+  50% { box-shadow: 0 0 0 1px var(--new-gold), 0 0 12px var(--new-gold-glow); }
+}
+#togetherBox:not([hidden]), .stay-pill, .glance-pill.kind-holdout, #installApp:not([hidden]) {
+  border-color: var(--new-gold) !important;
+  animation: new-shine 2.4s ease-in-out infinite;
+}
+#togetherBox:not([hidden]) { padding: 6px 8px; border: 1px solid; border-radius: 8px; }
+#togetherBox .together-head, #installApp { color: #8a6500; }
+.mark-flip { color: var(--new-gold); }
+.flip-line { stroke-width: 2; filter: drop-shadow(0 0 2px var(--new-gold-glow)); }
+.mark-tag.mark-flip rect { filter: drop-shadow(0 0 3px var(--new-gold-glow)); }
+.mark-tag.mark-flip text { fill: #2b1d00; }
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) #togetherBox .together-head,
+  :root:where(:not([data-theme="light"])) #installApp { color: var(--new-gold); }
+}
+:root[data-theme="dark"] #togetherBox .together-head, :root[data-theme="dark"] #installApp { color: var(--new-gold); }
+@media (prefers-reduced-motion: reduce) {
+  #togetherBox, .stay-pill, .glance-pill.kind-holdout, #installApp {
+    animation: none !important; box-shadow: 0 0 0 1px var(--new-gold), 0 0 6px var(--new-gold-glow);
+  }
+}
+
+/* Hover cards for the new features (static/hovercard.js). */
+.hovercard { white-space: pre-line; position: absolute; z-index: 1000; padding: 10px 12px; border-radius: 8px; font-size: 13px; line-height: 1.45;
+  background: var(--surface-1); color: var(--text-primary); border: 1px solid var(--new-gold);
+  box-shadow: 0 6px 24px rgba(0,0,0,.18), 0 0 8px var(--new-gold-glow); pointer-events: none; }
+.hovercard[hidden] { display: none; }
+.glance-pill.kind-holdout, .stay-pill, .together-tile, .together-head { cursor: help; }
+
+/* Flip price as words beside the badge (pricelines.js drawFlipChip). */
+.flip-chip { display: inline-flex; align-items: center; padding: 3px 10px; border-radius: 999px; font-size: 12.5px;
+  font-variant-numeric: tabular-nums; border: 1px solid var(--new-gold); color: var(--text-primary);
+  background: color-mix(in srgb, var(--new-gold) 14%, transparent); cursor: help; animation: new-shine 2.4s ease-in-out infinite; }
+.flip-chip[hidden] { display: none; }
+@media (prefers-reduced-motion: reduce) { .flip-chip { animation: none; } }

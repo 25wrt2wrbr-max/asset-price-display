@@ -211,6 +211,7 @@ function renderAll(opts = {}) {
     drawMinInvest();
     drawLastVolume();
     drawTrend();
+    if (typeof drawFlipChip === "function") drawFlipChip();
     drawHalt();
     drawQuality();
   }

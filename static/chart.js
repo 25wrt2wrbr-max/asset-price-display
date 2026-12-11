@@ -194,6 +194,9 @@ function tryPatchLiveChart() {
   if (first.t !== stamp.firstT || last.t !== stamp.lastT) return false;
   if (last.c < stamp.lo || last.c > stamp.hi) return false;
   if (stamp.marked) return false;       // the tags are spaced around the end label
+  // Flip tags share the right margin: redraw in full when the new end label
+  // would land on one, so the two never overlap.
+  if ((stamp.flipYs || []).some((fy) => !Number.isFinite(fy) || Math.abs(fy - stamp.yOf(last.c)) < MARK_TAG_GAP)) return false;
   const line = svg.querySelector(".series-line");
   const area = svg.querySelector(".series-area");
   if (!line || !area) return false;
@@ -266,6 +269,11 @@ function drawChart(opts = {}) {
     level: d.peso ? m.price * d.peso.rate : m.price,
     text: formatPrice(m.price, state.data),
   }));
+  // Flip prices: where the newest price would change the badge (flip.py).
+  if (typeof flipMarks === "function") {
+    marks.push(...flipMarks(state.data, (p) => formatPrice(p, state.data))
+      .map((m) => ({ ...m, level: d.peso ? m.price * d.peso.rate : m.price })));
+  }
   if (marks.length) [lo, hi] = markRange(lo, hi, marks.map((m) => m.level));
 
   if (hi === lo) {                       // flat series still needs a band
@@ -351,7 +359,9 @@ function drawChart(opts = {}) {
       coords,
       yOf,
       baseY: M.top + IH,
-      marked: marks.length > 0,
+      marked: marks.some((m) => !m.flip),
+      flipYs: marks.filter((m) => m.flip)
+        .map((m) => Math.max(M.top, Math.min(M.top + IH, yOf(m.level)))),
     };
   }
   const linePath = coords.map((c, i) => `${i ? "L" : "M"}${c.x.toFixed(2)} ${c.y.toFixed(2)}`).join(" ");

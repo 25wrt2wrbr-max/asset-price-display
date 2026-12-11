@@ -50,4 +50,24 @@ assert.equal(g.watchChipParts(null).mark, "○");
 const noWeek = g.ratesTiles({ bills: [{ tenor: "3M", yield: 6.5, changeWeek: null }] });
 assert.equal(noWeek.tiles[0].sub, "");
 assert.equal(g.glanceWhen(0), "");
+// The lightning pill's hover: the meaning, then one bullet per turn.
+const { turnsPillHover } = require("../static/glance.js");
+const tl = turnsPillHover([{ ticker: "SHLPH", market: "Philippines", direction: "bearish" },
+  { ticker: "BTCUSDT", market: "Crypto", direction: "bullish" }]).split("\n");
+assert.ok(tl[0].startsWith("2 fresh turns: assets whose trend label changed on the newest trading day"), tl[0]);
+assert.equal(tl[1], "• SHLPH (Philippines) ▼ turned bearish");
+assert.equal(tl[2], "• BTCUSDT (Crypto) ▲ turned bullish");
+assert.equal(tl[3], "Click a name in the Fresh turns box to open its chart.");
+// The bell pill's hover names each fired alarm, newest first, in Manila time.
+const { alarmPillHover } = require("../static/glance.js");
+const hov = alarmPillHover([
+  { name: "Apple Inc.", target: 342.37, currency: "USD", priceHint: 2, fired: { at: Date.UTC(2026, 11, 10, 13, 25), price: 341.43, dir: "down" } },
+  { name: "USD/PHP", target: 63.961, currency: "PHP", priceHint: 4, fired: { at: Date.UTC(2026, 11, 10, 14, 0), price: 64.1535, dir: "up" } },
+]);
+const hl = hov.split("\n");
+assert.equal(hl[0], "2 price alarms went off.");
+assert.equal(hl[1], "• USD/PHP rose to 64.1535 PHP, alarm set at 63.9610 PHP (Dec 10, 10:00 PM Manila).");
+assert.equal(hl[2], "• Apple Inc. fell to 341.43 USD, alarm set at 342.37 USD (Dec 10, 9:25 PM Manila).");
+assert.equal(hl[3], "Open the alarm list under the chart to clear them.");
+assert.ok(alarmPillHover([{ symbol: "AAPL" }]).split("\n")[1].startsWith("• AAPL reached ?"));
 console.log("glance: ok");

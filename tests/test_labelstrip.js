@@ -14,4 +14,36 @@ assert.ok(line.includes("1 label change ·"), line);
 assert.ok(!line.includes("bearish run"), line);
 assert.ok(line.endsWith("What happened, not odds."), line);
 assert.strictEqual(labelStripSentence({ summary: { bars: 0 } }), "");
+// Staying power: whole runs only (first and current runs left out), median.
+const { labelStaying, stayingPills } = require(path.join(__dirname, "..", "static", "labelstrip.js"));
+const L = (s) => s.split("").map((c) => ({ u: "bullish", d: "bearish", n: "neutral", "-": null }[c]));
+let st = labelStaying(L("--uuunnuuuuunnuunnddddnnuuuuuuuu"));
+// runs: uuu(cut) nn uuuuu nn uu nn dddd nn uuuuuuuu(current)
+assert.deepStrictEqual(st.current, { label: "bullish", bars: 8, cut: false });
+assert.deepStrictEqual(st.typical.bullish, { median: 3.5, runs: 2, longest: 5 });
+assert.deepStrictEqual(st.typical.bearish, { median: 4, runs: 1, longest: 4 });
+let pills = stayingPills(st);
+assert.strictEqual(pills.length, 2);
+assert.strictEqual(pills[0].text, "Bullish 8 · typical 3.5");
+assert.strictEqual(pills[0].ratio, 2);                 // capped at twice typical
+assert.ok(pills[0].hover.startsWith("This bullish run is 8 bars long. Past bullish runs"), pills[0].hover);
+assert.ok(pills[0].hover.endsWith("What happened, not odds."));
+assert.strictEqual(pills[1].text, "Bearish · typical 4");
+assert.strictEqual(pills[1].ratio, null);
+// One run on screen the whole year: no typical, flagged as cut off.
+st = labelStaying(L("uuuuu"));
+assert.deepStrictEqual(st.current, { label: "bullish", bars: 5, cut: true });
+pills = stayingPills(st);
+assert.strictEqual(pills.length, 1);
+assert.strictEqual(pills[0].text, "Bullish 5 · no past run");
+assert.ok(pills[0].hover.includes("started before the strip"));
+// Unlabelled bars are dropped before runs are cut, like the note's count.
+st = labelStaying(L("uuunnuuuuu-uuunn-uuuu"));
+assert.deepStrictEqual(st.current, { label: "bullish", bars: 4, cut: false });
+assert.deepStrictEqual(st.typical.bullish, { median: 8, runs: 1, longest: 8 });
+// An unscored newest bar: nothing is called current.
+assert.strictEqual(labelStaying(L("uunnuun-")).current, null);
+// Neutral now, no whole labelled runs: nothing to show.
+assert.strictEqual(stayingPills(labelStaying(L("nnnnn"))).length, 0);
+assert.strictEqual(stayingPills(labelStaying([])).length, 0);
 console.log("label strip: ok");

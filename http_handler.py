@@ -23,6 +23,7 @@ import time
 import urllib.parse
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import faults
+import holdout
 import sectors
 import live_quote
 import labelhistory
@@ -184,6 +185,10 @@ class Handler(SimpleHTTPRequestHandler):
         # skip even the "has it changed?" request on each reload.
         query = urllib.parse.urlparse(self.path).query
         self._immutable = is_asset and query.startswith("v=")
+        # The install helper lives in static/ but must cover the whole page.
+        self._sw = path == "/static/sw.js"
+        if self._sw:
+            self._immutable = False
         return super().send_head()
 
     # A dropped idle connection frees its thread (each connection has one).
@@ -223,8 +228,12 @@ class Handler(SimpleHTTPRequestHandler):
         # Stops a browser from re-guessing a file's type (a served .txt run as script).
         bare, self._bare = getattr(self, "_bare", False), False  # per request, not per connection
         immutable, self._immutable = getattr(self, "_immutable", False), False
+        sw, self._sw = getattr(self, "_sw", False), False
         if not bare:
             self.send_header("X-Content-Type-Options", "nosniff")
+        if sw:
+            self.send_header("Service-Worker-Allowed", "/")
+            self.send_header("Cache-Control", "no-cache")
         if immutable:
             self.send_header("Cache-Control", "public, max-age=31536000, immutable")
         super().end_headers()
@@ -331,6 +340,9 @@ class Handler(SimpleHTTPRequestHandler):
                 except Exception as exc:
                     faults.note("GET /api/deskpack", exc)
                     return self.send_json(200, {"ok": False, "error": str(exc)[:200]})
+            if route.path == "/api/holdout":
+                # Where the long-term holdout check stands (holdout.py).
+                return self.send_json(200, {"ok": True, **holdout.status()})
             if route.path == "/api/sources":
                 # Each outside source's last answer, failures and speed
                 # (`sourcestats`); `status.html` draws it.
