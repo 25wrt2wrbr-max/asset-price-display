@@ -13,7 +13,7 @@ const ctx = vm.createContext({
     querySelectorAll: () => [], createElement: stub },
   setInterval() {},
 });
-for (const f of ["verdict", "watchlist"]) {
+for (const f of ["verdict", "watchlist", "watchlist-order"]) {
   vm.runInContext(fs.readFileSync(path.join(__dirname, "../static", f + ".js"), "utf8"), ctx);
 }
 const t = new Date(2026, 10, 24, 9, 5);

@@ -58,113 +58,22 @@ threshold describe version 1.
 - `export/trend.js` mirrors it; `python3 export/verify_parity.py` → 408
   cases, 0 mismatches.
 
-## Added 2026-11-23/24
+## Feature notes (full text in `docs/agent-notes-history.md`)
 
-Page extras: history notes. Not `trend.classify`.
+User rules first; keep them: **never draw an old chart** (invariant 6);
+**every price line and alarm is told apart** (own colour, own margin tag,
+solid = line, dashed + bell = alarm; `static/pricelines.js`); **every click
+shows feedback** (`#chartNotice`).
 
-## Added 2026-11-25 (five page features)
-
-See `docs/agent-notes-history.md`. Node tests: `run_tests.py` `JS_TESTS`.
-
-## Added 2026-11-25 (desk suggestion pack)
-
-`deskextras.js`, `desksuggest.js`. See the history notes.
-
-## Added 2026-12-01 (US overnight: Ondo price)
-
-`ondo_quote.py` → `ondoOvernight`: Ondo token price ÷ `sharesMultiplier`, overnight
-only. Hero/watchlist/chip; never a bar or scored.
-
-## Added 2026-12-02 (live no-USD crosses)
-
-A cross with no dollar leg (INRPHP=X, EURPHP=X) now charts from TradingView
-`FX_IDC` (weekdays only, today's bar forming, `liveLastBar` via
-`fx_charts.fx_day_open`); headline = its newest close. ECB fix is the fallback.
-
-## Added 2026-12-05 (peso pairs from Wise)
-
-`wise.py`: `XXXPHP=X` and `PHP=X` are Wise's daily rate first (the user's app),
-without asking Yahoo. On a miss a cross goes to TradingView, a dollar pair to
-Yahoo. A rate stamped D 00:00 UTC closes day D-1; weekends dropped (Coins.ph
-still fills USD/PHP's). Unpublished API. Tests `test_wise.py`.
-CNY weekend: Coins ÷ USD/CNY (history notes).
-
-## Fixed 2026-12-03 (slow FX rows, TradingView sockets)
-
-FX socket reads are hedged (`_tv_fx_race`, `_history_hedged`, redial every
-0.7 s). Don't add tries. Detail: `docs/agent-notes-history.md`.
-
-## Added 2026-11-25 (friendlier III, deskpack)
-
-`test_friendly_ux.js`; `deskpack.py` + `static/deskpack.js`. See `docs/agent-notes-history.md`.
-
-## Added 2026-12-03 (no old chart, ever)
-
-The user bought on a chart drawn from old bars (user rule: show nothing until
-the latest data is confirmed). `chart_data` passes `max_stale=0` to
-`memo.cached` (no stale-while-revalidate); a `cached` payload, a failed
-re-read or an overdue screen (funds' once-a-day values excepted) hides the whole chart card (`.unconfirmed`,
-`static/core.js`) and retries every 30 s. So no offline chart view. Do not
-bring back drawing saved copies. Tests `test_unconfirmed_chart.js`.
-
-## Added 2026-12-04 (close-only alarms)
-
-Alarm form "Rings: only on the day's close" → `onClose`, `side` (fixed at
-arming), `afterT` (newest settled close then). Rings once on the first
-settled close at or past the level; settled = newest bar when
-`lastBarBasis` is close/overnight, else the bars before it. Twins:
-`alarms.js` `settledBars`/`checkCloseAlarm`, `notify.settled_bars`/
-`check_close_alarms` (from `observe_chart`; `check_alarms` skips them).
-Tests `test_alarms.js`, `test_close_alarm.py`.
-
-## Fixed 2026-12-08 (alarms needed a reload)
-
-`pullServerFirings`; test `test_alarm_sync.js`.
-
-## Added 2026-12-06 (lines and alarms told apart)
-
-User rule: every price line and alarm is uniquely visible. Own colour and
-own tag in the right margin (never overlapping, end price included); solid =
-line, dashed + bell = alarm. The scale widens to reach levels within one
-window-range. `drawMarks`/`layoutTags` in `static/pricelines.js`.
-
-## Added 2026-12-03 (a click must show something)
-
-Every click shows feedback: `#chartNotice`, scroll to card. Quiet re-reads
-never cancel a click. `-USD` coins fall back to Binance.
-
-## Added 2026-12-03 (PSE Edge preferred / class B)
-
-`pse_edge.lookup` finds DDPR, LCB etc. on the company's page.
-
-## Added 2026-12-11 (PSE live price)
-
-`pse_live.py`: PSE Edge's price on the newest point, label unchanged; else
-"15 min late" on the graph.
-
-## Added 2026-11-26 (ex-dividend markers)
-
-`pse_dividends.py` reads PSE Edge's dividend list (form-POST pages, 12 h
-disk copy) → `/api/dividends?symbol=` → `static/dividends.js`: "D" ticks on
-ex-date bars + next ex-date line. COMMON rows match by `cmpy_id`, preferred
-by code. Lazy, after the chart. Never touches `trend.classify`.
-
-## Added 2026-11-26 (rates strip, against cash, theme, desk mode)
-
-- `phrates.py` (key `phrates:v2`) → `/api/rates` → `static/rates.js`
-  `#ratesStrip`: BSP policy rate (`ECONOMICS:PHINTR`) + 1M–1Y bill yields
-  (`TVC:PH01MY`…`PH01Y`) via `pse.history_many`; hourly, saved copy on
-  outage. Market yields, not auctions. Not in `tv.BONDS`; no label.
-  bsp.gov.ph / treasury.gov.ph block scripts, so `deskpack.bsp_policy`
-  reads phrates' saved copy and `btr_auctions` is [].
-- "Against cash" (More numbers, PHP only): window price change vs a 3M
-  bill bought on the first bar (`cashHistory`, simple, before 20% tax).
-- Desk mode defaults to the full view (`apd-desk-mode-v2`, saved on click
-  only); the old one hid More numbers. Theme select: system/light/dark.
-
-## Added 2026-11-26 (overview at a glance)
-
-`static/glance.js`; tests `test_glance.js`. Not `trend.classify`.
+- Ondo overnight price: `ondo_quote.py` (US overnight only, never a bar).
+- No-USD crosses: TradingView `FX_IDC`, `fx_charts.py`; hedged socket reads, don't add tries.
+- Peso pairs: `wise.py` first, then TradingView / Yahoo; CNY weekend via Coins.
+- Close-only alarms: `static/alarms.js` + `notify.py`; sync `pullServerFirings`.
+- PSE: `pse_edge.py` (preferred / class B), `pse_live.py` (live price),
+  `pse_dividends.py` (ex-dividend "D" ticks).
+- Rates strip / against cash / theme / desk mode: `phrates.py`, `static/rates.js`.
+- Page extras: `static/glance.js`, `deskextras.js`, `desksuggest.js`, `deskpack.js`.
+- None of these touch `trend.classify`.
 
 ## Layout (2026-11-16) — read this before looking for a file
 
@@ -196,12 +105,16 @@ by code. Lazy, after the chart. Never touches `trend.classify`.
   one console line per kind of failure per ten minutes. No bare `pass`.
 - `research/market-history*.json` are kept gzipped; `lab/bigjson.BigJson` reads
   and writes them (first read ~13 s, once per server run).
+- **2026-12-11**: `static/tables.js`, `watchlist.js` and `desk.js` each have a
+  second half (`tables-leaning.js`, `watchlist-order.js`, `desk-watch.js`)
+  loaded right after them; tests read both halves. `research/` files are live
+  inputs (the research-judgment route reads them), so do not trim them.
 - `index.html` is markup only. Code is in `static/*.js` (plain scripts, order
   matters, see the tags) and `static/app.css`. The handler serves only the page
   and `static/`.
 - Research code is in `lab/`, all tests in `tests/`, data in `research/`.
   `labpath.py` / `lab/_paths.py` / `tests/__init__.py` put the folders on
-  `sys.path`. **Run tests with `python3 run_tests.py`** (682 tests + parity).
+  `sys.path`. **Run tests with `python3 run_tests.py`** (819 tests + parity).
 - Do not run a `lab/` script: it rewrites its report in `research/`.
 - `quality.py` flags bad bars on rows and charts (informational only). `nasdaq_bars.py`
   is the US fallback when Yahoo/Moli gives no answer at all (never for Yahoo's 404);

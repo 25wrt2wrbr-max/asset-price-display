@@ -21,7 +21,7 @@ const ctx = vm.createContext({ formatPrice: (v) => "$" + Number(v).toFixed(2) })
 vm.runInContext([
   pick(src("core.js"), "ondoOvernightPrice"),
   pick(src("core.js"), "ondoOvernightWords"),
-  pick(src("desk.js"), "quoteFreshness"),
+  pick(src("desk.js") + src("desk-watch.js"), "quoteFreshness"),
 ].join("\n"), ctx);
 
 const d = {
@@ -45,7 +45,7 @@ const wctx = vm.createContext({
   ondoOvernightPrice: ctx.ondoOvernightPrice, dayFmt: { format: () => "Sep 1" },
   toDate: (t) => new Date(t * 1000), SPAN_WORDS: {}, RANGE: "3mo",
 });
-vm.runInContext(pick(src("watchlist.js"), "quoteSummary"), wctx);
+vm.runInContext(pick(src("watchlist.js") + src("watchlist-order.js"), "quoteSummary"), wctx);
 const row = wctx.quoteSummary(d);
 assert.equal(row.price.toFixed(2), "128.52");
 assert.equal(row.diff, 1.0);  // window move stays close to close

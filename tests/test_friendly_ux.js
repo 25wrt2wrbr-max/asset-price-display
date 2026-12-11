@@ -39,13 +39,13 @@ const suggest = read("static/desksuggest.js");
 assert.match(suggest, /if \(document\.hidden\) return/);
 assert.match(suggest, /morningDesk/);
 
-const tables = read("static/tables.js");
+const tables = read("static/tables.js") + read("static/tables-leaning.js");
 assert.match(tables, /Turn began/);
 assert.match(tables, /Days in trend/);
 assert.match(tables, /3-mo change/);
 assert.doesNotMatch(tables, /\["Market", "Asset", "Direction", "Since", "Run"/);
 
-const desk = read("static/desk.js");
+const desk = read("static/desk.js") + read("static/desk-watch.js");
 assert.match(desk, /deskInView/);
 assert.match(desk, /loadSectors\.last/);
 

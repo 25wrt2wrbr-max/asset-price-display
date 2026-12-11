@@ -37,10 +37,9 @@ const ctx = vm.createContext({
   console,
 });
 
-vm.runInContext(
-  fs.readFileSync(path.join(__dirname, "../static/desk.js"), "utf8"),
-  ctx,
-);
+for (const f of ["desk.js", "desk-watch.js"]) {
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../static", f), "utf8"), ctx);
+}
 
 assert.equal(ctx.quoteFreshness(null).kind, "unknown");
 assert.equal(ctx.quoteFreshness({ cached: true, fetchedAt: 1 }).kind, "disk");

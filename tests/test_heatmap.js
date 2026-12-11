@@ -14,7 +14,7 @@ const ctx = vm.createContext({
   document: { getElementById: stub, querySelectorAll: () => [], createElement: stub },
   setInterval() {},
 });
-for (const f of ["verdict", "watchlist", "heatmap"]) {
+for (const f of ["verdict", "watchlist", "watchlist-order", "heatmap"]) {
   vm.runInContext(fs.readFileSync(path.join(__dirname, "../static", f + ".js"), "utf8"), ctx);
 }
 const day = 86400, t0 = 1_700_000_000;
