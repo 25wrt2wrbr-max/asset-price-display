@@ -60,16 +60,15 @@ threshold describe version 1.
 
 ## Added 2026-11-23/24
 
-Page extras: `docs/agent-notes-history.md`. Not `trend.classify`.
+Page extras: history notes. Not `trend.classify`.
 
 ## Added 2026-11-25 (five page features)
 
-Fees, chance yardstick, label strip, peso view, against its market: see
-`docs/agent-notes-history.md`. `run_tests.py` `JS_TESTS` lists the node tests.
+See `docs/agent-notes-history.md`. Node tests: `run_tests.py` `JS_TESTS`.
 
 ## Added 2026-11-25 (desk suggestion pack)
 
-Full pack (`deskextras.js`, `desksuggest.js`): fees, alarms, digest, layouts, reminders. Tests `test_desksuggest.js`. Not `trend.classify`. Notes: `docs/agent-notes-history.md`.
+`deskextras.js`, `desksuggest.js`. See the history notes.
 
 ## Added 2026-12-01 (US overnight: Ondo price)
 
@@ -82,34 +81,18 @@ A cross with no dollar leg (INRPHP=X, EURPHP=X) now charts from TradingView
 `FX_IDC` (weekdays only, today's bar forming, `liveLastBar` via
 `fx_charts.fx_day_open`); headline = its newest close. ECB fix is the fallback.
 
-## Fixed 2026-12-03 (CNYPHP blank for 80 s on first visit)
+## Added 2026-12-05 (peso pairs from Wise)
 
-TradingView sockets hang 20-30 s at random, mostly during the startup sweep.
-`fx_charts._tv_fx_race` starts another read every 3 s, first bars win, 15 s
-cap, then ECB. Tests `test_fx_hedge.py`.
+`wise.py`: `XXXPHP=X` and `PHP=X` are Wise's daily rate first (the user's app),
+without asking Yahoo. On a miss a cross goes to TradingView, a dollar pair to
+Yahoo. A rate stamped D 00:00 UTC closes day D-1; weekends dropped (Coins.ph
+still fills USD/PHP's). Unpublished API. Tests `test_wise.py`.
+CNY weekend: Coins ÷ USD/CNY (history notes).
 
-## Fixed 2026-12-03 (slow watchlist rows)
+## Fixed 2026-12-03 (slow FX rows, TradingView sockets)
 
-Some TradingView sockets never open ("socket error" after 13 s), and at startup
-FX reads queued behind the sweeps. Now: `_tv_fx_race` starts 2 reads, +1 each
-quiet second (4 s socket limit); a cross's read runs beside Yahoo's
-(`tv_fx_prefetch`); PSE charts hedge too (`_history_hedged`); these use 4
-reserved browser slots (`moli_client.reserved`, thread-local: `history_many`
-hands it to its pool). CNYPHP first read 12-17 s → 2-3 s; still ~17 s when every
-socket times out (1 of the last 3 cold starts). Don't add tries.
-
-## Fixed 2026-12-03 (TradingView sockets never opening)
-
-About half of new connections to data.tradingview.com go unanswered here.
-Both `pse_bars` socket scripts dial another every 0.7 s until one opens
-(20 s reads: 17/24 timeouts → 0-1). Test `test_pse_redial.js`.
-
-## Added 2026-12-01 (speed: PSE Edge lists)
-
-`pse_edge.refresh_later`: an expired dividend list, rights list or PSE Edge
-directory is served at once and re-read in the background (one run at a
-time); was a 10-20 s wait. `fresh=True` / no copy stay synchronous.
-`export/trend.js` onset got Python's `_covered` floor (parity 0 mismatches).
+FX socket reads are hedged (`_tv_fx_race`, `_history_hedged`, redial every
+0.7 s). Don't add tries. Detail: `docs/agent-notes-history.md`.
 
 ## Added 2026-11-25 (friendlier III, deskpack)
 
@@ -134,6 +117,17 @@ settled close at or past the level; settled = newest bar when
 `check_close_alarms` (from `observe_chart`; `check_alarms` skips them).
 Tests `test_alarms.js`, `test_close_alarm.py`.
 
+## Fixed 2026-12-08 (alarms needed a reload)
+
+`pullServerFirings`; test `test_alarm_sync.js`.
+
+## Added 2026-12-06 (lines and alarms told apart)
+
+User rule: every price line and alarm is uniquely visible. Own colour and
+own tag in the right margin (never overlapping, end price included); solid =
+line, dashed + bell = alarm. The scale widens to reach levels within one
+window-range. `drawMarks`/`layoutTags` in `static/pricelines.js`.
+
 ## Added 2026-12-03 (a click must show something)
 
 Every click shows feedback: `#chartNotice`, scroll to card. Quiet re-reads
@@ -142,6 +136,11 @@ never cancel a click. `-USD` coins fall back to Binance.
 ## Added 2026-12-03 (PSE Edge preferred / class B)
 
 `pse_edge.lookup` finds DDPR, LCB etc. on the company's page.
+
+## Added 2026-12-11 (PSE live price)
+
+`pse_live.py`: PSE Edge's price on the newest point, label unchanged; else
+"15 min late" on the graph.
 
 ## Added 2026-11-26 (ex-dividend markers)
 

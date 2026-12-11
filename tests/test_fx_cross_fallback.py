@@ -5,6 +5,7 @@ from unittest import mock
 import crypto
 import server
 import chart_route
+import wise
 
 
 def legs(symbol, span, interval):
@@ -14,6 +15,15 @@ def legs(symbol, span, interval):
 
 
 class CrossFallback(unittest.TestCase):
+    def setUp(self):
+        # The older path: what runs when Wise and TradingView have nothing.
+        for patch in (mock.patch.object(wise, "chart", return_value=None),
+                      mock.patch.object(server, "tv_fx_prefetch"),
+                      mock.patch.object(server, "tv_fx_chart",
+                                        side_effect=LookupError("none"))):
+            patch.start()
+            self.addCleanup(patch.stop)
+
     def run_symbol(self, symbol):
         with mock.patch.object(server, "cached", lambda url, produce, **_kw: produce()), \
              mock.patch.object(server, "yahoo_chart", side_effect=LookupError("none")), \

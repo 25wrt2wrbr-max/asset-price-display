@@ -21,6 +21,9 @@ and slowest time for today, the last 7 days and the last 30 days. It re-reads
 - A plain-HTTP attempt that fails and is rescued by the browser fallback
   counts as one answered call.
 
+- "Failing" means the newest call failed in the last 15 minutes. An older
+  failure with no call since reads "Failed earlier, not tried since".
+
 ## Where it is kept
 
 `<cache folder>/source-stats.json`, written at most once a minute and at

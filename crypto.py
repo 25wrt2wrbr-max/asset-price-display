@@ -116,6 +116,9 @@ PAIRS_TTL = 3600
 # A last-close probe backs the "Yahoo is charting something else" test, so it
 # only has to be fresh enough to catch a collision.
 CLOSE_TTL = 300
+# After a failed refresh the old index / pair list is served this long before
+# the source is asked again, so a search does not wait on a dead line each time.
+RETRY_AFTER = 300
 
 # How much silence at the end of a pair's bars means it is not trading any more.
 # Binance leaves a delisted pair in `ticker/price` indefinitely (see the module
@@ -203,13 +206,16 @@ def _get_json_untimed(url: str):
     raise CryptoError(f"coin source unreachable ({url}): {last}")
 
 
-def _remember(holder: str, value):
-    """Store one of the module caches, under the lock."""
+def _remember(holder: str, value, ttl_left: float | None = None):
+    """Store one of the module caches. `ttl_left` makes it expire that soon."""
     global _index_cache, _pairs_cache
+    stamp = time.time()
+    if ttl_left is not None:
+        stamp -= (INDEX_TTL if holder == "index" else PAIRS_TTL) - ttl_left
     if holder == "index":
-        _index_cache = (time.time(), value)
+        _index_cache = (stamp, value)
     else:
-        _pairs_cache = (time.time(), value)
+        _pairs_cache = (stamp, value)
 
 
 # Disk copies of the coin index and the Binance pair list. Without them a
@@ -241,11 +247,12 @@ def identity_index() -> dict:
         with _lock:
             _, cached = _index_cache
         if cached is not None:
+            _remember("index", cached, RETRY_AFTER)
             return cached  # rate-limited, not broken
         saved = diskcache.load(INDEX_DISK_KEY)
         if saved and isinstance(saved[1], dict) and saved[1].get("ordered"):
             value = saved[1]
-            _remember("index", value)
+            _remember("index", value, RETRY_AFTER)
             return value
         raise
 
@@ -292,11 +299,12 @@ def binance_pairs() -> set:
         with _lock:
             _, cached = _pairs_cache
         if cached:
+            _remember("pairs", cached, RETRY_AFTER)
             return cached
         saved = diskcache.load(PAIRS_DISK_KEY)
         if saved and isinstance(saved[1], list) and saved[1]:
             pairs = set(saved[1])
-            _remember("pairs", pairs)
+            _remember("pairs", pairs, RETRY_AFTER)
             return pairs
         return set()  # fail closed: no pairs, no reroute
     _remember("pairs", pairs)

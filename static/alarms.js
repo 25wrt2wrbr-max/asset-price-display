@@ -94,6 +94,45 @@ async function restoreAlarmsFromServer() {
   } catch {}
 }
 
+/* The server reads armed symbols too, and often sees a crossing before this
+   tab does (a hidden tab's timers are slowed or paused). Asked on a short
+   clock and when the tab comes back, so a firing never waits for a reload.
+   Read only: nothing is posted back. */
+const ALARM_SYNC = 15 * 1000;
+
+async function pullServerFirings() {
+  if (typeof requestJSON !== "function" || !alarms.some((a) => !a.fired)) return;
+  let remote;
+  try { remote = (await requestJSON("/api/alarms")).alarms; } catch { return; }
+  if (!Array.isArray(remote)) return;
+  const byId = new Map(remote.map((a) => [a.id, a]));
+  const rang = [];
+  for (const local of alarms) {
+    const srv = byId.get(local.id);
+    if (!srv || !srv.fired || local.fired || pendingRearm.has(local.id)) continue;
+    // An answer from before the user changed or armed it again is not news.
+    if (srv.target !== local.target || srv.fired.at <= (local.armedAt || 0)) continue;
+    local.fired = srv.fired;
+    local.last = srv.last;
+    rang.push(local);
+  }
+  if (!rang.length) return;
+  try { localStorage.setItem(ALARM_KEY, JSON.stringify(alarms)); } catch {}
+  rang.forEach(ringAlarm);
+  drawAlarms();
+  rang.forEach((a) => redrawChartForAlarm(a.symbol));
+}
+
+/* A reloaded page may not make sound until it is clicked once, so the first
+   click or key readies the beep for alarms set before the reload. */
+function readyAlarmSound() {
+  if (!alarms.some((a) => !a.fired)) return;
+  try {
+    if (!alarmAudio) alarmAudio = new (window.AudioContext || window.webkitAudioContext)();
+    if (alarmAudio.state === "suspended") alarmAudio.resume();
+  } catch {}
+}
+
 function redrawChartForAlarm(symbol) {
   if (typeof state === "undefined" || !state.data || typeof drawChart !== "function") return;
   if (!symbol || alarmSym(state.data.symbol) === alarmSym(symbol)) {
@@ -238,6 +277,7 @@ function rearmAlarm(id, target) {
   }
   a.target = snapped;
   a.fired = null;
+  a.armedAt = Date.now();
   if (live !== null) a.last = live;
   if (a.onClose) {
     const data = live !== null ? state.data : null;

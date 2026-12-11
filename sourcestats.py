@@ -31,6 +31,7 @@ import faults
 
 KEEP_DAYS = 30        # days of counts kept on disk
 SAVE_EVERY = 60.0     # seconds between two disk writes
+FAILING_FOR = 15 * 60  # an untried failure older than this is "failed earlier"
 FILE_NAME = "source-stats.json"
 
 # Host -> the name a reader knows the source by. A host not listed here is
@@ -46,6 +47,7 @@ HOSTS = {
     "api.frankfurter.dev": "Frankfurter (ECB)",
     "api.frankfurter.app": "Frankfurter (ECB)",
     "api.pro.coins.ph": "Coins.ph",
+    "wise.com": "Wise",
     "coins.llama.fi": "DeFiLlama",
     "app.ondo.finance": "Ondo Finance",
     "api.nasdaq.com": "Nasdaq",
@@ -246,8 +248,8 @@ def _sum(days: dict, since: str) -> dict:
 
 
 def snapshot(now: float | None = None) -> dict:
-    """Every source's state: `ok` / `failing` / `unused`, last times, and
-    counts for today, the last 7 days and the last 30 days."""
+    """Every source's state: `ok` / `failing` / `failed` (earlier, not tried
+    since) / `unused`, last times, and counts for today, the last 7 days and the last 30 days."""
     now = time.time() if now is None else now
     with _lock:
         _load_locked()
@@ -260,7 +262,7 @@ def snapshot(now: float | None = None) -> dict:
             if ok_at is None and fail_at is None:
                 state = "unused"
             elif fail_at is not None and (ok_at is None or fail_at > ok_at):
-                state = "failing"
+                state = "failing" if now - fail_at <= FAILING_FOR else "failed"
             else:
                 state = "ok"
             rows.append({

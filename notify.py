@@ -172,8 +172,6 @@ def _clean_alarms(items) -> list[dict]:
                 "side": "below" if raw.get("side") == "below" else "above",
                 "afterT": after_t if isinstance(after_t, (int, float))
                 and not isinstance(after_t, bool) and math.isfinite(after_t) else None,
-                "needLabel": raw.get("needLabel")
-                if raw.get("needLabel") in ("bullish", "bearish") else None,
             }
         out.append({
             "id": aid,
@@ -186,6 +184,8 @@ def _clean_alarms(items) -> list[dict]:
             "priceHint": raw.get("priceHint"),
             "created": raw.get("created"),
             "fired": fired,
+            "needLabel": raw.get("needLabel")
+            if raw.get("needLabel") in ("bullish", "bearish") else None,
             **close_fields,
         })
     return out
@@ -278,7 +278,8 @@ def _fmt_price(value: float, unit=None, currency=None, hint=None) -> str:
     return text
 
 
-def check_alarms(symbol: str, price: float | None, unit=None, currency=None) -> list[dict]:
+def check_alarms(symbol: str, price: float | None, unit=None, currency=None,
+                 label: str | None = None) -> list[dict]:
     """Evaluate armed server-side alarms for `symbol` on a fresh live price."""
     global _alarms
     if price is None or not math.isfinite(price):
@@ -300,6 +301,10 @@ def check_alarms(symbol: str, price: float | None, unit=None, currency=None) -> 
                     changed = True
                 continue
             direction = alarm_crossed(a.get("last"), price, a["target"])
+            # Label gate, as in the page: leave `last` alone so a later reading
+            # with the right label still counts as a cross.
+            if direction and a.get("needLabel") and label != a["needLabel"]:
+                continue
             # The same price again changes nothing on disk: only a new price
             # or a firing is worth a write.
             if a.get("last") != price:
@@ -451,7 +456,9 @@ def observe_chart(symbol: str, payload: dict, watched: set[str] | None = None) -
     if not sym:
         return
     if isinstance(last, (int, float)) and math.isfinite(last):
-        check_alarms(sym, float(last), payload.get("unit"), payload.get("currency"))
+        call = payload.get("trend")
+        check_alarms(sym, float(last), payload.get("unit"), payload.get("currency"),
+                     call.get("label") if isinstance(call, dict) else None)
     check_close_alarms(sym, payload)
 
     if watched is not None and sym not in watched and _norm_symbol(symbol) not in watched:
@@ -560,6 +567,10 @@ def build_digest(server_mod, netwatch_mod) -> dict:
             "market": m.get("market"),
             "state": state,
             "detail": m.get("detail"),
+            "scanned": m.get("scanned"),
+            "missing": m.get("missing"),
+            "fallback": m.get("fallback"),
+            "via": m.get("via"),
         })
 
     # Alarm levels that are PHP-priced, for peso desk checklists.

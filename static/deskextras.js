@@ -99,7 +99,7 @@ function marketStaleness(markets) {
     const of = m.scanned ? ` of ${m.scanned}` : "";
     if (m.state === "fallback") {
       return `${m.market}: ${m.fallback || "some"}${of} read from ${m.via || "Nasdaq"} `
-        + "(the usual source did not answer)";
+        + "(the usual source did not answer in that scan; Source status shows the sources now)";
     }
     if (m.state === "partial") {
       return `${m.market}: ${m.missing || "some"}${of} did not answer and were left out`;

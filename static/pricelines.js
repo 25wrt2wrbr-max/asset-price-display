@@ -50,6 +50,85 @@ function removePriceLine(id) {
   return priceLines.length !== before;
 }
 
+/* ---- how lines and alarms are drawn ----
+   Each level gets its own colour and its own tag in the right margin, so no
+   two read as one. */
+const MARK_COLORS = 7;      // .mark-c0 … .mark-c6 in app.css
+const MARK_TAG_GAP = 17;    // tag height 15 plus 2 clear
+
+/* Widen the price range to take in the levels, so each is a real line. A level
+   more than one window-range past either end (a typo, a far target) is left
+   out and only tagged at the edge; it would flatten the price otherwise. */
+function markRange(lo, hi, levels) {
+  const reach = hi - lo;
+  const near = levels.filter((v) => v >= lo - reach && v <= hi + reach);
+  return [Math.min(lo, ...near), Math.max(hi, ...near)];
+}
+
+/* Where each tag sits: as near its wanted y as it can without touching a
+   neighbour. Returns one y per input, in the input's order. */
+function layoutTags(wanted, gap, top, bottom) {
+  const order = wanted.map((_, i) => i).sort((a, b) => wanted[a] - wanted[b]);
+  const room = order.length > 1 ? Math.min(gap, (bottom - top) / (order.length - 1)) : gap;
+  const out = [];
+  let floor = top;
+  for (const i of order) {
+    out[i] = Math.max(wanted[i], floor);
+    floor = out[i] + room;
+  }
+  let ceil = bottom;
+  for (const i of order.slice().reverse()) {
+    out[i] = Math.min(out[i], ceil);
+    ceil = out[i] - room;
+  }
+  return out;
+}
+
+/* Draws every mark ({alarm, level, text}) and the newest-price label, whose
+   tag takes part in the spacing. `svg` must already be on the page, so tag
+   widths can be measured. */
+function drawMarks(svg, marks, { lo, hi, yOf, endLabel }) {
+  if (!marks.length) return;
+  const x0 = M.left, x1 = M.left + IW, tagX = x1 + 8;
+  const sorted = marks.slice().sort((a, b) => b.level - a.level || a.alarm - b.alarm);
+  sorted.forEach((m, i) => {
+    m.color = "mark-c" + (i % MARK_COLORS);
+    m.off = m.level > hi ? "▲ " : m.level < lo ? "▼ " : "";
+    m.y = m.off ? (m.level > hi ? M.top : M.top + IH) : yOf(m.level);
+    // A line sharing its price with an alarm sits just under it, so both show.
+    if (!m.off && !m.alarm && marks.some((o) => o.alarm && o.level === m.level)) m.y += 2.5;
+  });
+  // Solid lines first: a dashed alarm at the same price then shows both colours.
+  for (const m of sorted.slice().sort((a, b) => a.alarm - b.alarm)) {
+    if (m.off) continue;
+    svg.append(svgEl("line", {
+      class: (m.alarm ? "alarm-line " : "price-line ") + m.color, x1: x0, x2: x1, y1: m.y, y2: m.y,
+    }));
+  }
+  const ys = layoutTags([...sorted.map((m) => m.y), Number(endLabel.getAttribute("y"))],
+    MARK_TAG_GAP, M.top, M.top + IH);
+  endLabel.setAttribute("y", ys[sorted.length]);
+  sorted.forEach((m, i) => {
+    const y = ys[i];
+    const g = svgEl("g", { class: "mark-tag " + m.color });
+    if (!m.off) g.append(svgEl("path", { class: "mark-leader", d: `M${x1} ${m.y} L${tagX} ${y}` }));
+    const box = svgEl("rect", { x: tagX, y: y - 7.5, height: 15, rx: 4 });
+    const text = svgEl("text", { x: tagX + 4, y, "dominant-baseline": "central" });
+    text.textContent = m.off + (m.alarm ? "🔔 " : "") + m.text;
+    const title = svgEl("title");
+    title.textContent = (m.alarm ? "Price alarm " : "Price line ") + m.text;
+    g.append(title, box, text);
+    svg.append(g);
+    // Some engines report 0 for an unmeasured label; estimate then.
+    const measured = text.getComputedTextLength ? text.getComputedTextLength() : 0;
+    const w = (measured || text.textContent.length * 6.6) + 8;
+    const x = Math.min(tagX, PLOT_W - w);      // a long price grows leftwards
+    box.setAttribute("x", x);
+    box.setAttribute("width", w);
+    text.setAttribute("x", x + 4);
+  });
+}
+
 function redrawChartForLines() {
   if (typeof state !== "undefined" && state.data && typeof drawChart === "function") drawChart({ keep: true });
 }

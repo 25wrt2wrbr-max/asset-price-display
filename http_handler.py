@@ -296,7 +296,7 @@ class Handler(SimpleHTTPRequestHandler):
             if route.path == "/api/cryptobull":
                 return self.api_cryptobull()
             if route.path == "/api/recent":
-                return self.api_recent()
+                return self.api_recent(route.query)
             if route.path == "/api/sectors":
                 # The eight PSE indexes, built in the background (`sectors.py`).
                 return self.send_json(200, sectors.state(S.chart_data, epoch=S._refresh_epoch))
@@ -618,7 +618,7 @@ class Handler(SimpleHTTPRequestHandler):
         """
         return self.send_json(200, S.cryptobull_payload())
 
-    def api_recent(self) -> None:
+    def api_recent(self, query: str = "") -> None:
         """The recently-bullish table, as the background sweeper last left it.
 
         No fetch happens here and no parameters are read, for the reason
@@ -626,6 +626,8 @@ class Handler(SimpleHTTPRequestHandler):
         browser-fetched bars, and a reader should not pay for that. The answer
         is whatever the sweeper produced, dated.
         """
+        if "scan=1" in (query or ""):
+            S.request_recent_scan()
         return self.send_json(200, S.recent_state())
 
     def api_search(self, query: str) -> None:

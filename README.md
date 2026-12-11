@@ -142,8 +142,9 @@ To install Moli, see `~/.claude/skills/moli-webfetch/SKILL.md`.
 | `markets.py` | The two most-traded tables (TradingView scanner) and the PSE board-lot table. The tables are still built and served at `/api/top`, but no longer drawn on the page (removed 2026-11-07 at the reader's request). |
 | `crypto.py` | Coin identity (CoinGecko) and bars (Binance, or Kraken for a coin Binance has delisted) for coins Yahoo gets wrong. |
 | `cryptobull.py` | The most-traded crypto of the last 24 hours, filtered to the bullish ones. |
+| `wise.py` | Currencies against the peso from Wise's rate history, tried before the other sources. |
 | `ecb.py` | ECB daily reference rates (via the Frankfurter API, no key) for currency crosses Yahoo fabricates — the honest history for pairs with no dollar leg. |
-| `coinsph.py` | Coins.ph's USDC/PHP daily bars — the peso pair's Saturdays and Sundays, the two days the FX week does not trade. |
+| `coinsph.py` | Coins.ph's USDC/PHP daily bars — the peso pair's Saturdays and Sundays, the two days the FX week does not trade. CNY/PHP gets a synthetic weekend price: this over Wise's last USD/CNY. |
 | `ondo.py` | The Ondo tokens Yahoo has no spelling for — OUSG, the short-term Treasury fund token: its on-chain identity, the DeFiLlama price series, the `ONDO:` chart route and the search rows that make it findable. |
 | `pse.py` | PSE universe (TradingView scanner) and bars (the browser-backed TradingView chart socket) for Philippine listings Yahoo does not carry — and the socket `tv.py` borrows for the bond yields. |
 | `bullish.py` | Every PSE stock that is bullish now, each dated to the bar its run began on. |

@@ -27,4 +27,14 @@ assert.equal(app.priceLinesFor("BTC-USD").length, 2);
 assert.equal(app.removePriceLine(a.id), true);
 assert.equal(app.priceLinesFor("BTC-USD").map((l) => l.price).join(), "90000");
 assert.equal(open().priceLinesFor("BTC-USD").length, 1);
+
+// Levels near the price widen the scale; a far one does not.
+assert.equal(app.markRange(40, 80, [28, 61, 1000]).join(), "28,80");
+// Tags never touch, stay inside the plot, and keep the order of their prices.
+const ys = app.layoutTags([380, 379, 384, 380, 30], 17, 26, 384);
+const sortedYs = [...ys].sort((x, y) => x - y);
+for (let i = 1; i < sortedYs.length; i++) assert.ok(sortedYs[i] - sortedYs[i - 1] >= 17 - 1e-9);
+assert.ok(sortedYs[0] >= 26 && sortedYs.at(-1) <= 384);
+assert.ok(ys[1] < ys[0] && ys[0] < ys[2]);
+assert.equal(ys[4], 30);
 console.log("test_pricelines ok");

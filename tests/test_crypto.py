@@ -129,6 +129,19 @@ class Base(unittest.TestCase):
         return {"XMRUSD": _kraken_series(100, 600.0, _today_open_s())}
 
 
+class FailedRefreshTests(Base):
+    def test_a_failed_refresh_is_not_retried_on_the_next_call(self):
+        old = {"by_symbol": {}, "ordered": []}
+        crypto._index_cache = (0.0, old)
+        crypto._pairs_cache = (0.0, {"BTCUSDT"})
+        with mock.patch.object(crypto, "_get_json",
+                               side_effect=crypto.CryptoError("down")) as get:
+            for _ in range(3):
+                self.assertIs(crypto.identity_index(), old)
+                self.assertEqual(crypto.binance_pairs(), {"BTCUSDT"})
+        self.assertEqual(get.call_count, 2)
+
+
 class TheOldGraphTests(Base):
     """The defect itself: a delisted pair drawn as though it were today."""
 

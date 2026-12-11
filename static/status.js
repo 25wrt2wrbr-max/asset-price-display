@@ -30,7 +30,7 @@ function cell(text, cls) {
 }
 
 function stateWord(state) {
-  return { ok: "Answering", failing: "Failing", unused: "Not used yet" }[state] || state;
+  return { ok: "Answering", failing: "Failing", failed: "Failed earlier, not tried since", unused: "Not used yet" }[state] || state;
 }
 
 function draw(payload) {
@@ -65,7 +65,9 @@ function draw(payload) {
   }
   document.getElementById("statusSummary").textContent = failing
     ? failing + (failing === 1 ? " source is" : " sources are") + " failing right now."
-    : "Every source that has been used is answering.";
+    : payload.sources.some((row) => row.state === "failed")
+      ? "No source is failing right now."
+      : "Every source that has been used is answering.";
 }
 
 async function refresh() {

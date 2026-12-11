@@ -26,11 +26,13 @@ import phfunds
 import preipo
 import probability
 import pse
+import pse_live
 import rates
 import recent
 import research_judgment
 import trend
 import tv
+import wise
 
 import server as S
 
@@ -190,6 +192,20 @@ def chart_data(symbol: str, span: str, interval: str) -> dict:
             if (S.FX_CROSS_RE.fullmatch(upper)
                     and "USD" not in (upper[:3], upper[3:6])):
                 S.tv_fx_prefetch(upper, span, interval)
+            # A currency against the peso is Wise's series first. On a miss, a
+            # dollar pair goes on to Yahoo; a cross is drawn by TradingView
+            # (already reading, above) without waiting on Yahoo.
+            if wise.base_of(upper):
+                from_wise = wise.chart(upper, span, interval)
+                if from_wise is not None:
+                    return from_wise
+                if S.FX_CROSS_RE.fullmatch(upper) and "USD" not in upper[:6]:
+                    try:
+                        live = S.tv_fx_chart(upper, span, interval)
+                        live["marketPrice"] = live["points"][-1]["c"]
+                        return live
+                    except (LookupError, pse.PseError) as exc:
+                        faults.note("chart_route.wise_backup", exc)
             try:
                 yahoo = S.yahoo_chart(fetch_url, symbol, span, interval)
             except LookupError as exc:
@@ -412,6 +428,10 @@ def chart_data(symbol: str, span: str, interval: str) -> dict:
     # the badge must read the series the plot draws.
     if interval == "1d" and coinsph.is_usd_php(symbol):
         out = S.weekend_proxy(out)
+    # CNY/PHP has the same weekend, composed (see `cross_weekend_proxy`).
+    code = S.SYNTHETIC_WEEKEND.get(symbol.strip().upper())
+    if interval == "1d" and code:
+        out = S.cross_weekend_proxy(out, code)
     # The session trading now, when Yahoo has not published a bar for it yet:
     # the chart draws that print as today's point instead of stopping at
     # yesterday's official close (see `live_point`). Before the re-score below,
@@ -566,6 +586,10 @@ def chart_data(symbol: str, span: str, interval: str) -> dict:
     # or a settled close -- decided from the payload and the clock *now*, so a
     # chart served from the memory memo or from a disk copy cannot claim to be
     # live on the strength of what was true when it was fetched.
+    # PSE bars run 15 minutes late: the newest price comes from the exchange.
+    # After the label and estimate above, which stay on the tables' bars.
+    if interval == "1d" and pse.is_pse_symbol(symbol):
+        out = pse_live.apply(out, symbol)
     out["lastBarBasis"] = S.last_bar_basis(out)
     # US overnight: Yahoo has no price, but the share's Ondo token trades. Its
     # price per share (token price / shares per token) is shown beside the

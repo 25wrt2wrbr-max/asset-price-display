@@ -47,6 +47,13 @@ if (typeof bindDesk === "function") bindDesk();
 // Alarms are checked whether or not the tab is visible: they exist to speak up
 // while the reader is looking elsewhere.
 setInterval(pollAlarms, ALARM_POLL);
+setInterval(pullServerFirings, ALARM_SYNC);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) pullServerFirings().then(pollAlarms);
+});
+window.addEventListener("focus", pullServerFirings);
+document.addEventListener("pointerdown", readyAlarmSound);
+document.addEventListener("keydown", readyAlarmSound);
 loadRecent();
 loadSectors();
 // Kept current while the tab is open, but only while it is visible -- a
@@ -68,7 +75,9 @@ setInterval(() => { if (!document.hidden) loadSectors(); }, RECENT_TTL);
 function chartIsLive() {
   const basis = state.data && state.data.lastBarBasis;
   return basis === "live" || basis === "pre" || basis === "after"
-    || basis === "overnight" || basis === "weekend";
+    || basis === "overnight" || basis === "weekend"
+    // A Philippine name with no trade yet: its first one can land any minute.
+    || Boolean(state.data && state.data.pseSession);
 }
 setInterval(() => {
   if (document.hidden || !state.chartSymbol || state.loading) return;

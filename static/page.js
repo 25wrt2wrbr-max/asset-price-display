@@ -56,11 +56,19 @@ function fillAssetMeta(d) {
     weekend: "last bar is Coins.ph's USDC/PHP weekend price",
     overnight: "overnight session: still trading, but last bar is the last close (no overnight price here)",
   }[d.lastBarBasis];
+  const proxyPair = (d.weekendProxy && d.weekendProxy.pair) || "USDC/PHP";
   const ondoWords = typeof ondoOvernightWords === "function" ? ondoOvernightWords(d) : "";
   if (ondoWords) more.push("overnight price via Ondo: " + ondoWords + "; the chart line and the trend label use the last close");
   else if (d.liveProxy && d.lastBarBasis === "live") more.push("last bar is Coins.ph's USDC/PHP live price (Yahoo is quiet)");
-  else if (basisNote) more.push(basisNote);
+  else if (basisNote) {
+    more.push(d.lastBarBasis === "weekend" ? `last bar is Coins.ph's ${proxyPair} weekend price` : basisNote);
+  }
   else if (!d.lastBarBasis && d.extendedLastBar) more.push("last bar includes after-hours");
+  if (d.priceSource === "PSE Edge") {
+    more.push("newest price from PSE Edge; the trend label uses bars 15 minutes late");
+  } else if (d.delayMinutes) {
+    more.push(`Philippine prices here are ${d.delayMinutes} minutes late`);
+  }
   // A series the source has stopped printing: the hero figure above is that old
   // bar's close, not a price now, and the line has to say so before the reader
   // reads it as today's. The server decides it (`staleDays`), by the same rule
@@ -76,8 +84,8 @@ function fillAssetMeta(d) {
   if (d.weekendProxy) {
     const n = (d.weekendProxy.stamps || []).length;
     more.push(n === 1
-      ? "1 weekend bar is Coins.ph USDC/PHP"
-      : `${n} weekend bars are Coins.ph USDC/PHP`);
+      ? `1 weekend bar is Coins.ph ${proxyPair}`
+      : `${n} weekend bars are Coins.ph ${proxyPair}`);
   }
   // A disk fallback is the same shape as a live answer with a date attached:
   // the chart draws, and the meta line says when the bars were really fetched.
@@ -191,7 +199,10 @@ function renderAll(opts = {}) {
     val.textContent = `${amount} (${up ? "+" : "−"}${Math.abs(pct).toFixed(2)}%)`;
     label.textContent = labelText;
   } else {
+    // Cleared too: one bar has no move, and the last asset's must not stay.
     el.heroDelta.hidden = true;
+    el.heroDelta.textContent = "";
+    el.heroDelta.title = "";
   }
 
   if (!live) {

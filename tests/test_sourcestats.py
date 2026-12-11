@@ -101,6 +101,13 @@ class SourceStatsTest(unittest.TestCase):
         self.assertEqual(self.row("Yahoo Finance")["state"], "unused")
         self.assertEqual(self.row("Moli browser")["state"], "failing")
 
+    def test_old_untried_failure_is_not_failing_now(self):
+        sourcestats.record("Nasdaq", failed=1, now=1_000_000.0)
+        for later, state in ((60, "failing"), (3600, "failed")):
+            rows = sourcestats.snapshot(now=1_000_000.0 + later)["sources"]
+            self.assertEqual(
+                next(r for r in rows if r["source"] == "Nasdaq")["state"], state)
+
     def test_source_saying_no_is_an_answer(self):
         import crypto
         with self.assertRaises(crypto.CryptoError):

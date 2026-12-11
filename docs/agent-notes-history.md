@@ -2406,3 +2406,42 @@ says TradingView. Tests `tests/test_fx_outage_backup.py`.
 - **Against its market**: `static/benchmark.js`, PSEi / SPY / BTC via the
   compare panel's `comparisonTable` + `ratioTrendCall`. Never a row label.
 - `run_tests.py` `JS_TESTS` lists every node test the full run executes.
+
+## Fixed 2026-12-03 (CNYPHP blank for 80 s on first visit)
+
+TradingView sockets hang 20-30 s at random, mostly during the startup sweep.
+`fx_charts._tv_fx_race` starts another read every 3 s, first bars win, 15 s
+cap, then ECB. Tests `test_fx_hedge.py`.
+
+## Fixed 2026-12-03 (slow watchlist rows)
+
+Some TradingView sockets never open ("socket error" after 13 s), and at startup
+FX reads queued behind the sweeps. Now: `_tv_fx_race` starts 2 reads, +1 each
+quiet second (4 s socket limit); a cross's read runs beside Yahoo's
+(`tv_fx_prefetch`); PSE charts hedge too (`_history_hedged`); these use 4
+reserved browser slots (`moli_client.reserved`, thread-local: `history_many`
+hands it to its pool). CNYPHP first read 12-17 s → 2-3 s; still ~17 s when every
+socket times out (1 of the last 3 cold starts). Don't add tries.
+
+## Fixed 2026-12-03 (TradingView sockets never opening)
+
+About half of new connections to data.tradingview.com go unanswered here.
+Both `pse_bars` socket scripts dial another every 0.7 s until one opens
+(20 s reads: 17/24 timeouts → 0-1). Test `test_pse_redial.js`.
+
+## Added 2026-12-06 (CNY/PHP weekend price)
+
+`fx_charts.cross_weekend_proxy`, `CNYPHP=X` only: each Saturday/Sunday bar is
+Coins.ph USDC/PHP ÷ Wise's last weekday USD/CNY (`wise.usd_bars`, kept 10
+min). Weekdays stay the real Wise cross. Applied after the memo, before the
+score; `weekendProxy.pair` names both legs. It carries Coins.ph's local
+premium or discount (-0.25% against Wise on 2026-12-06). A weekend with
+either input missing is stamped `cached` (not drawn). Tests
+`test_cny_weekend.py`.
+
+## Added 2026-12-01 (speed: PSE Edge lists)
+
+`pse_edge.refresh_later`: an expired dividend list, rights list or PSE Edge
+directory is served at once and re-read in the background (one run at a
+time); was a 10-20 s wait. `fresh=True` / no copy stay synchronous.
+`export/trend.js` onset got Python's `_covered` floor (parity 0 mismatches).

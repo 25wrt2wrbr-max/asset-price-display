@@ -198,6 +198,20 @@ class FetchUsBarsStoreTests(unittest.TestCase):
         self.status = 503
         self.assertEqual(self.fetch(monday + 900), {})
 
+    def test_one_hung_browser_run_is_tried_again(self):
+        runs = [server.UpstreamError("hung"), None]
+
+        def flaky(urls):
+            error = runs.pop(0)
+            if error:
+                raise error
+            return self.answer(urls)
+        with mock.patch.object(server, "moli_batch_get", side_effect=flaky), \
+                mock.patch.object(server.nasdaq_bars, "fetch") as nasdaq:
+            out = server.fetch_us_bars(["AAPL"], now=ny(2026, 11, 16, 10, 0))
+        self.assertEqual(out["AAPL"][:3], self.full)
+        nasdaq.assert_not_called()
+
     def test_no_such_instrument_forgets_the_stored_year(self):
         monday = ny(2026, 11, 16, 10, 0)
         self.fetch(monday)

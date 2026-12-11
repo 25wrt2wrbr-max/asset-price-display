@@ -5,6 +5,7 @@ from unittest import mock
 
 import server
 import chart_route
+import wise
 import fx_charts
 
 
@@ -16,6 +17,11 @@ def rows(last_day):
 class Backup(unittest.TestCase):
     NOW = 1796256000 + 3600          # a Thursday, 01:00 UTC
     DAY = 1796256000
+
+    def setUp(self):
+        patch = mock.patch.object(wise, "chart", return_value=None)
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def run_chart(self, bars):
         down = server.UpstreamError("timeout")

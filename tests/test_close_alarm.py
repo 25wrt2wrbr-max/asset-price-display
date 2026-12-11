@@ -82,6 +82,13 @@ class CloseAlarmTest(unittest.TestCase):
         notify.observe_chart("AAPL", payload([90, 94, 101], "overnight"))
         self.assertTrue(notify.load_alarms()[0]["fired"]["close"])
 
+    def test_label_gate_holds_a_crossing_alarm(self):
+        notify.save_alarms([{"id": "g", "symbol": "AAPL", "target": 100,
+                             "last": 90, "needLabel": "bullish", "rearm": True}])
+        self.assertEqual(notify.check_alarms("AAPL", 101.0), [])
+        self.assertEqual(notify.check_alarms("AAPL", 102.0, label="bearish"), [])
+        self.assertEqual(len(notify.check_alarms("AAPL", 103.0, label="bullish")), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

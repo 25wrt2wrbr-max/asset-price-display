@@ -296,6 +296,12 @@ RECENT_SPAN, RECENT_INTERVAL = "1y", "1d"
 # to that slice.
 RECENT_BATCH = 160
 
+# Browser runs for one slice before it counts as an outage. A run can hang as
+# a whole when new connections go unanswered (2026-12-05: one of three failed
+# and sent 160 names to Nasdaq), and the next run usually gets through.
+RECENT_TRIES = 3
+RECENT_RETRY_BATCH = 20    # the second, smaller runs for names that got no answer
+
 _recent_state = {
     "payload": None,
     "error": None,
@@ -304,6 +310,10 @@ _recent_state = {
     "running": False,
 }
 _recent_lock = threading.Lock()
+# Set by a page load (`request_recent_scan`): the sweep starts now, not at the
+# end of its 15-minute wait.
+_recent_wake = threading.Event()
+RECENT_WAKE_GAP = 30    # seconds: reloads closer than this share one scan
 _recent_thread: threading.Thread | None = None
 
 
@@ -314,7 +324,8 @@ def _us_zone(payload: dict) -> str:
 
 
 def _fetch_us_pass(plan: dict[str, bool], now: float, out: dict[str, tuple],
-                   outage: set[str]) -> tuple[list[str], bool]:
+                   outage: set[str], batch: int | None = None,
+                   tries: int | None = None) -> tuple[list[str], bool]:
     """One round of browser runs for `plan` (`{ticker: wants the full year}`).
 
     Fills `out` and `outage`. Answers the tickers whose fresh month did not
@@ -324,17 +335,23 @@ def _fetch_us_pass(plan: dict[str, bool], now: float, out: dict[str, tuple],
     refetch: list[str] = []
     landed_full = False
     tickers = list(plan)
-    for start in range(0, len(tickers), S.RECENT_BATCH):
-        chunk = tickers[start:start + S.RECENT_BATCH]
+    batch = batch or S.RECENT_BATCH
+    for start in range(0, len(tickers), batch):
+        chunk = tickers[start:start + batch]
         urls = {ticker: S.chart_key(
                     ticker, S.RECENT_SPAN if plan[ticker] else us_bars.TAIL_SPAN,
                     S.RECENT_INTERVAL)
                 for ticker in chunk}
-        try:
-            answers = S.moli_batch_get(list(urls.values()))
-        except S.UpstreamError:
-            # The run as a whole failed: every ticker in the chunk is an
-            # outage at once, and the next chunk is still worth trying.
+        answers = None
+        for _attempt in range(tries or S.RECENT_TRIES):
+            try:
+                answers = S.moli_batch_get(list(urls.values()))
+                break
+            except S.UpstreamError as exc:
+                faults.note("US sweep browser run", exc)
+        if answers is None:
+            # Every try failed: the whole chunk is an outage, and the next
+            # chunk is still worth trying.
             outage.update(chunk)
             continue
         for ticker, url in urls.items():
@@ -430,6 +447,16 @@ def fetch_us_bars(tickers: list[str], now: float | None = None) -> dict[str, tup
     if refetch:
         _again, more = S._fetch_us_pass({t: True for t in refetch}, now, out, outage)
         landed_full = landed_full or more
+    # A browser run that failed (or a name that came back empty) is asked
+    # again in small runs before Nasdaq stands in: one 160-name run timing out
+    # must not turn a third of the table into "read from Nasdaq".
+    again = sorted(outage - set(out))
+    if again:
+        outage.clear()
+        _more, more_full = S._fetch_us_pass(
+            {t: plan.get(t, True) for t in again}, now, out, outage,
+            batch=RECENT_RETRY_BATCH, tries=2)
+        landed_full = landed_full or more_full
     # Filed on disk when a full year landed, and once per closed stretch after
     # the close has settled, so a restart at the weekend starts with Friday's
     # finished bars instead of downloading 474 years again.
@@ -691,7 +718,35 @@ def recent_loop() -> None:
                 S._recent_state["started"] = time.time()
         S.note_refetch_done("recent sweep", epoch, landed=payload is not None)
         # Scanned without the Philippine sweep: look again soon, not in 15 min.
-        S._sleep_or_wake(60 if ph_unlanded else S.RECENT_TTL, since=epoch)
+        _recent_sleep(60 if ph_unlanded else S.RECENT_TTL, epoch)
+
+
+def request_recent_scan(now: float | None = None) -> bool:
+    """A page was loaded: ask for a scan now. True when one was asked for.
+
+    Refused while a scan runs or when the last one began under
+    `RECENT_WAKE_GAP` seconds ago, so reload spam costs one scan.
+    """
+    now = time.time() if now is None else now
+    with S._recent_lock:
+        if S._recent_state["running"]:
+            return False
+        if now - S._recent_state["last_attempt"] < RECENT_WAKE_GAP:
+            return False
+    S._recent_wake.set()
+    return True
+
+
+def _recent_sleep(seconds: float, epoch: int) -> None:
+    """The wait between scans: ends early on a reconnect or a page load."""
+    deadline = time.monotonic() + seconds
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0 or S._refresh_epoch != epoch:
+            break
+        if S._recent_wake.wait(min(remaining, 1.0)):
+            break
+    S._recent_wake.clear()
 
 
 def start_recent_refresh() -> None:

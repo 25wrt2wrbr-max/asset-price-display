@@ -20,6 +20,7 @@ import faults
 import moli_client
 import pse
 import trend
+import wise
 
 import server as S
 
@@ -451,6 +452,77 @@ def weekend_proxy(card: dict) -> dict:
         # Seconds since the stablecoin series was read: a weekend reading is a
         # daily close, so an old copy is reported as old rather than reprinted
         # as this minute's.
+        "age": int(age),
+    }
+    return out
+
+
+# The one cross whose weekend is composed from Coins.ph's USDC/PHP book.
+SYNTHETIC_WEEKEND = {"CNYPHP=X": "CNY"}
+# A dollar leg older than this at a weekend bar is not Friday's rate.
+LEG_MAX_GAP = 3 * 86400
+
+
+def cross_weekend_proxy(card: dict, code: str, now: float | None = None) -> dict:
+    """A synthetic weekend price for `code`/PHP: pesos per USDC over `code` per USD.
+
+    Coins.ph's USDC/PHP trades all weekend; the dollar leg does not, so each
+    weekend bar divides that day's Coins.ph price by the leg's last weekday
+    rate. Weekdays are the real cross and are left alone. On a Manila weekend
+    a missing input stamps the card `cached`, so the page does not draw
+    Friday's price as the latest.
+    """
+    points = card.get("points") or []
+    if not points:
+        return card
+    now = time.time() if now is None else now
+    today = coinsph.manila_day(now)
+
+    def unconfirmed(why: str) -> dict:
+        if coinsph.is_weekend(today):
+            return dict(card, cached=True, cacheError=why)
+        return card
+
+    try:
+        filled, stamps, age = coinsph.fill(points, now)
+    except coinsph.CoinsError:
+        return unconfirmed("Coins.ph did not answer")
+    if not stamps:
+        return card
+    leg = wise.usd_bars(code, now)
+    rates = {}
+    for day in stamps:
+        before = [p for p in leg if p["t"] < day]
+        if before and day - before[-1]["t"] <= LEG_MAX_GAP:
+            rates[day] = before[-1]
+    if stamps[-1] not in rates:
+        return unconfirmed(f"No current USD/{code} rate")
+
+    drawn = []
+    for point in filled:
+        if point["t"] not in stamps:
+            drawn.append(point)
+        elif point["t"] in rates:
+            drawn.append({"t": point["t"],
+                          "c": round(point["c"] / rates[point["t"]]["c"], 6)})
+    used = [day for day in stamps if day in rates]
+    last = used[-1]
+    out = dict(card, points=drawn)
+    if last == today and age > 2 * coinsph.CACHE_TTL:
+        out.update(cached=True, fetchedAt=int(now - age),
+                   cacheError="Coins.ph did not answer")
+    if drawn[-1]["t"] == last:
+        # The card's own figures are Friday's; they follow the drawn bars.
+        out["marketPrice"] = drawn[-1]["c"]
+        if len(drawn) > 1:
+            out["previousClose"] = drawn[-2]["c"]
+    out["weekendProxy"] = {
+        "source": "Coins.ph",
+        "pair": f"USDC/PHP ÷ Wise USD/{code}",
+        "stamps": used,
+        "price": next(p["c"] for p in reversed(drawn) if p["t"] == last),
+        "usdRate": rates[last]["c"],
+        "usdRateDay": rates[last]["t"],
         "age": int(age),
     }
     return out

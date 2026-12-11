@@ -10,5 +10,6 @@
 .status-table .state { font-weight: 600; }
 .status-table .state-ok .state { color: var(--delta-up); }
 .status-table .state-failing .state { color: var(--delta-down); }
+.status-table .state-failed .state,
 .status-table .state-unused { color: var(--text-muted); }
 .status-table .status-why td { color: var(--delta-down); font-size: 0.85rem; padding-top: 0; }

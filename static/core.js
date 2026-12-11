@@ -176,6 +176,9 @@ function ondoOvernightWords(d) {
 }
 
 function basisWord(basis, data) {
+  if (basis === "weekend" && data && data.weekendProxy && data.weekendProxy.pair) {
+    return data.weekendProxy.pair;   // a composed cross names both its legs
+  }
   if (BASIS_WORDS[basis]) return BASIS_WORDS[basis];
   // A fund has no session and no exchange: its one value a business day is a
   // net asset value the manager strikes, and calling that a "close" would name

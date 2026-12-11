@@ -246,9 +246,14 @@ function drawOvernightGap(digest) {
   el.textContent = "";
   el.append(glanceSpan("glance-label", "Overnight"));
   for (const c of overnightChips(digest.overnightMoves)) {
-    const chip = glanceSpan("glance-pill tone-" + c.tone);
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = "glance-pill overnight-chip tone-" + c.tone;
     chip.append(glanceSpan("", c.name), glanceSpan("t-" + c.tone, c.arrow + " " + c.text));
-    chip.title = c.title;
+    chip.title = c.title + " · open chart";
+    chip.addEventListener("click", () => {
+      if (typeof loadChart === "function") loadChart(c.symbol);
+    });
     el.append(chip);
   }
   el.setAttribute("role", "group");

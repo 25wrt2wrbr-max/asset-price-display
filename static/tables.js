@@ -1367,7 +1367,11 @@ async function loadSectors() {
 
 async function loadRecent() {
   try {
-    const payload = await requestJSON("/api/recent");
+    // The first read after a page load asks for a fresh scan (the server
+    // starts one unless one ran in the last 30 s); polls just read.
+    const scanNow = !loadRecent.asked;
+    loadRecent.asked = true;
+    const payload = await requestJSON(scanNow ? "/api/recent?scan=1" : "/api/recent");
     // The sweep runs every fifteen minutes; a poll that brings the same rows
     // back leaves the three tables (and any filter being typed) alone. The
     // notes still redraw, since they carry the read time.

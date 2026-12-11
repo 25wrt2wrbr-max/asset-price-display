@@ -601,6 +601,7 @@ select.theme-pick { appearance: auto; padding-right: 8px; }
         line-height: 1.05; margin: 16px 0 0; font-variant-numeric: tabular-nums; }
 .hero-delta { display: flex; align-items: center; flex-wrap: wrap; gap: 7px;
               margin: 6px 0 var(--sp-2); font-size: 14.5px; color: var(--text-secondary); }
+.hero-delta[hidden] { display: none; }
 .delta-val { font-weight: 600; color: var(--text-secondary); }
 .delta-val.up { color: var(--delta-up); }
 .delta-val.down { color: var(--delta-down); }
@@ -1008,10 +1009,15 @@ footer code { font-size: 12px; }
 
 .vol-bar { fill: var(--axis); opacity: 0.22; pointer-events: none; }
 .vol-bar.is-spike { fill: var(--series-1); opacity: 0.45; }
-.alarm-line { stroke: var(--warn-line); stroke-width: 1.5; stroke-dasharray: 5 4; pointer-events: none; }
-.alarm-tag { font-size: 11px; fill: var(--star); font-weight: 600; pointer-events: none; }
-.price-line { stroke: var(--text-secondary); stroke-width: 1.2; pointer-events: none; opacity: 0.85; }
-.price-line-tag { font-size: 11px; fill: var(--text-secondary); font-weight: 600; pointer-events: none; font-variant-numeric: tabular-nums; }
+/* One colour per level (static/pricelines.js). Lines are solid, alarms dashed. */
+.alarm-line, .price-line { stroke: currentColor; stroke-width: 1.8; pointer-events: none; }
+.alarm-line { stroke-dasharray: 7 5; }
+.mark-c0 { color: #c2410c; } .mark-c1 { color: #7c3aed; } .mark-c2 { color: #0e7490; }
+.mark-c3 { color: #be185d; } .mark-c4 { color: #92620a; } .mark-c5 { color: #a21caf; }
+.mark-c6 { color: #5b6472; }
+.mark-tag rect { fill: currentColor; }
+.mark-tag text { fill: #fff; font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.mark-leader { stroke: currentColor; stroke-width: 1.2; fill: none; }
 .price-line-list { display: inline-flex; flex-wrap: wrap; gap: 6px; }
 .price-line-chip { display: inline-flex; align-items: center; gap: 4px; padding: 1px 4px 1px 8px; border: 1px solid var(--border); border-radius: 999px; font-size: 12px; font-variant-numeric: tabular-nums; }
 .price-line-del { border: 0; background: none; color: var(--text-secondary); cursor: pointer; font: inherit; padding: 0 4px; }
@@ -1064,7 +1070,6 @@ footer code { font-size: 12px; }
 }
 .alarm-ring { background: var(--warn-bg); color: var(--warn-fg); border-color: var(--warn-line); }
 .row-star[aria-pressed="true"] { color: var(--star); }
-.alarm-tag, [data-theme="dark"] .alarm-tag { fill: var(--star); }
 
 /* The chart card's head shares the card's own left edge (the generic
    `.card-head` padding meant for the small table cards indented it). */
@@ -1691,6 +1696,8 @@ body.desk-focus .leaders.bearish { opacity: 0.92; }
 .glance-pill.tone-warn { background: var(--warn-bg); color: var(--warn-fg); border-color: var(--warn-line); }
 .glance-pill.tone-up { background: color-mix(in srgb, var(--delta-up) 10%, var(--surface-1)); }
 .glance-pill.tone-down { background: color-mix(in srgb, var(--delta-down) 10%, var(--surface-1)); }
+button.overnight-chip { font-family: inherit; cursor: pointer; }
+button.overnight-chip:hover { border-color: var(--accent-solid); }
 .glance-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-muted); flex: none; }
 .tone-live > .glance-dot { background: var(--delta-up); box-shadow: 0 0 0 3px color-mix(in srgb, var(--delta-up) 22%, transparent); }
 .t-up { color: var(--delta-up); font-weight: 600; }

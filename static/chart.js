@@ -193,6 +193,7 @@ function tryPatchLiveChart() {
   if (!first || !last || !Number.isFinite(last.c)) return false;
   if (first.t !== stamp.firstT || last.t !== stamp.lastT) return false;
   if (last.c < stamp.lo || last.c > stamp.hi) return false;
+  if (stamp.marked) return false;       // the tags are spaced around the end label
   const line = svg.querySelector(".series-line");
   const area = svg.querySelector(".series-area");
   if (!line || !area) return false;
@@ -249,6 +250,24 @@ function drawChart(opts = {}) {
   const closes = pts.map((p) => p.c);
   let lo = Math.min(...closes);
   let hi = Math.max(...closes);
+
+  // Price lines and armed alarms on this symbol. Both are kept on the asset's
+  // own price; the peso view places them at today's rate and still prints that.
+  const symKey = String(d.symbol || "").trim().toUpperCase();
+  const userLines = typeof priceLinesFor === "function" ? priceLinesFor(d.symbol) : [];
+  const armedAlarms = (typeof alarms !== "undefined" && Array.isArray(alarms))
+    ? alarms.filter((a) => !a.fired && String(a.symbol || "").trim().toUpperCase() === symKey)
+    : [];
+  const marks = [
+    ...userLines.map((l) => ({ alarm: false, price: l.price })),
+    ...armedAlarms.filter((a) => Number.isFinite(a.target)).map((a) => ({ alarm: true, price: a.target })),
+  ].map((m) => ({
+    alarm: m.alarm,
+    level: d.peso ? m.price * d.peso.rate : m.price,
+    text: formatPrice(m.price, state.data),
+  }));
+  if (marks.length) [lo, hi] = markRange(lo, hi, marks.map((m) => m.level));
+
   if (hi === lo) {                       // flat series still needs a band
     const pad = Math.abs(lo || 1) * 0.01;
     lo -= pad; hi += pad;
@@ -303,6 +322,13 @@ function drawChart(opts = {}) {
     class: "axis-line", x1: M.left, x2: M.left + IW, y1: M.top + IH, y2: M.top + IH,
   }));
 
+  // A late Philippine price says so on the graph itself.
+  if (d.delayMinutes) {
+    const late = svgEl("text", { class: "axis-title", x: M.left + IW, y: M.top - 12, "text-anchor": "end" });
+    late.textContent = d.delayMinutes + " min late";
+    svg.append(late);
+  }
+
   // --- axis titles ---
   const yTitle = svgEl("text", { class: "axis-title", x: M.left - 10, y: M.top - 12, "text-anchor": "end" });
   // A bond chart's axis is a rate, not a price, and saying so is the only
@@ -325,6 +351,7 @@ function drawChart(opts = {}) {
       coords,
       yOf,
       baseY: M.top + IH,
+      marked: marks.length > 0,
     };
   }
   const linePath = coords.map((c, i) => `${i ? "L" : "M"}${c.x.toFixed(2)} ${c.y.toFixed(2)}`).join(" ");
@@ -360,78 +387,6 @@ function drawChart(opts = {}) {
        `L ${coords[0].x.toFixed(2)} ${M.top + IH} Z`,
   }));
   svg.append(svgEl("path", { class: "series-line", d: linePath }));
-
-  // --- price lines on this symbol (plain lines, never alarms) ---
-  const userLines = typeof priceLinesFor === "function" ? priceLinesFor(d.symbol) : [];
-  let lineTopCount = 0, lineBotCount = 0;
-  for (const l of userLines) {
-    // Kept on the asset's own price, like an alarm; the peso view moves it.
-    const level = d.peso ? l.price * d.peso.rate : l.price;
-    const txt = formatPrice(l.price, state.data);
-    if (level >= lo && level <= hi) {
-      const ly = yOf(level);
-      svg.append(svgEl("line", {
-        class: "price-line", x1: M.left, x2: M.left + IW, y1: ly, y2: ly,
-      }));
-      const tag = svgEl("text", {
-        class: "price-line-tag", x: M.left + IW - 4, y: Math.max(M.top + 11, ly - 4),
-        "text-anchor": "end",
-      });
-      tag.textContent = txt;
-      svg.append(tag);
-    } else {
-      const above = level > hi;
-      const tag = svgEl("text", {
-        class: "price-line-tag is-edge", x: M.left + 6,
-        y: above ? M.top + 12 + lineTopCount++ * 14 : M.top + IH - 6 - lineBotCount++ * 14,
-        "text-anchor": "start",
-      });
-      tag.textContent = (above ? "▲ " : "▼ ") + "line " + txt;
-      svg.append(tag);
-    }
-  }
-
-  // --- armed price alarms on this symbol ---
-  const symKey = String(d.symbol || "").trim().toUpperCase();
-  const armedAlarms = (typeof alarms !== "undefined" && Array.isArray(alarms))
-    ? alarms.filter((a) => !a.fired && String(a.symbol || "").trim().toUpperCase() === symKey)
-    : [];
-  let topEdgeCount = 0, botEdgeCount = 0;
-  for (const a of armedAlarms) {
-    if (!Number.isFinite(a.target)) continue;
-    // An alarm is set on the asset's own price. In the peso view it is placed
-    // at today's rate and still printed in that own currency.
-    const level = d.peso ? a.target * d.peso.rate : a.target;
-    const txt = formatPrice(a.target, state.data);
-    if (level >= lo && level <= hi) {
-      const ay = yOf(level);
-      svg.append(svgEl("line", {
-        class: "alarm-line", x1: M.left, x2: M.left + IW, y1: ay, y2: ay,
-      }));
-      const tag = svgEl("text", {
-        class: "alarm-tag", x: M.left + 6, y: Math.max(M.top + 11, ay - 5),
-        "text-anchor": "start",
-      });
-      tag.textContent = "🔔 " + txt;
-      svg.append(tag);
-    } else if (level > hi) {
-      const tag = svgEl("text", {
-        class: "alarm-tag is-edge", x: M.left + IW - 4,
-        y: M.top + 12 + topEdgeCount * 14, "text-anchor": "end",
-      });
-      tag.textContent = "▲ 🔔 " + txt;
-      svg.append(tag);
-      topEdgeCount++;
-    } else {
-      const tag = svgEl("text", {
-        class: "alarm-tag is-edge", x: M.left + IW - 4,
-        y: M.top + IH - 6 - botEdgeCount * 14, "text-anchor": "end",
-      });
-      tag.textContent = "▼ 🔔 " + txt;
-      svg.append(tag);
-      botEdgeCount++;
-    }
-  }
 
   // --- onset marker dot (hollow ring where the current trend run started) ---
   let onsetIdx = -1;
@@ -511,6 +466,7 @@ function drawChart(opts = {}) {
   });
   endLabel.textContent = formatPrice(lastC.point.c, d);
   svg.append(endLabel);
+  if (marks.length) drawMarks(svg, marks, { lo, hi, yOf, endLabel });
 
   /* ---- interaction ---- */
   // The peso pair's Saturday and Sunday points are Coins.ph's USDC/PHP price
@@ -693,7 +649,7 @@ function drawTable() {
       ? ` The newest row is ${basis === "after-hours" ? "an" : "a"} ${basis} price, not a settled close.`
       : "") +
     (d.weekendProxy
-      ? ` Saturday and Sunday rows are Coins.ph's USDC/PHP price: the peso pair does not trade at the weekend.`
+      ? ` Saturday and Sunday rows are Coins.ph's ${d.weekendProxy.pair || "USDC/PHP"} price: the peso pair does not trade at the weekend.`
       : "");
   table.append(caption);
 
