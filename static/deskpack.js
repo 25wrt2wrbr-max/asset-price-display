@@ -749,7 +749,7 @@ function drawHoldingsBox() {
         const date = document.getElementById("holdingsBought");
         const bought = (date && date.value) || (previous && previous.bought);
         const next = saved.filter((h) => !match(h));
-        next.unshift({ symbol: sym, shares, avgCost, currency: cur || "PHP", ...(bought ? { bought } : {}) });
+        next.unshift({ symbol: sym, shares, avgCost, ...(sym.toUpperCase() === String(state.data && state.data.symbol || "").toUpperCase() ? { currency: cur || "PHP" } : {}), ...(bought ? { bought } : {}) });
         if (date) date.value = "";
         saveHoldings(next);
         if (state.chartSymbol && typeof loadLabelStrip === "function") loadLabelStrip(state.chartSymbol);

@@ -307,7 +307,6 @@
                      role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="compareSuggestions">
               <ul class="suggestions" id="compareSuggestions" role="listbox" aria-label="Matching comparison assets" hidden></ul>
             </div>
-            <label>Buy date <input id="holdingsBought" type="date"></label>
             <button class="ghost-btn" type="submit">Add</button>
             <button class="ghost-btn" id="compareCsv" type="button" hidden>Download CSV</button>
             <button class="ghost-btn" id="compareClear" type="button" hidden>Clear all</button>
@@ -365,6 +364,7 @@
             <input id="holdingsSymbol" type="text" placeholder="Symbol (defaults to chart)" spellcheck="false" autocomplete="off">
             <input id="holdingsShares" type="text" inputmode="decimal" placeholder="Shares" required>
             <input id="holdingsCost" type="text" inputmode="decimal" placeholder="Avg cost" required>
+            <label>Buy date <input id="holdingsBought" type="date"></label>
             <button class="ghost-btn" type="submit">Add</button>
           </form>
         </details>

@@ -568,6 +568,8 @@ def seed_recent() -> None:
         # ATKR to see it again after a restart. Judged against the copy's own
         # `fetchedAt`, not against now -- bars swept last week were current when
         # they were fetched (`recent.stale_gap`).
+        market_of = {(row.get("ticker") or row.get("symbol")): row.get("market")
+                     for row in (seeded["rows"] or []) + (seeded.get("leaning") or [])}
         seeded["rows"], stale_rows = recent.drop_stale(seeded["rows"], fetched_at)
         stale_lean: list[dict] = []
         if seeded.get("leaning"):
@@ -577,14 +579,18 @@ def seed_recent() -> None:
             # Counted, so the note says what left the table -- and merged by
             # ticker with whatever the stored stats already carry, because a
             # copy swept under this rule has already named them.
-            us_stats = stats.setdefault("US", {})
-            if isinstance(us_stats, dict):
-                named = {entry.get("ticker")
-                         for entry in (us_stats.get("stale") or [])}
-                us_stats["stale"] = list(us_stats.get("stale") or []) + [
-                    entry for entry in (stale_rows + stale_lean)
-                    if entry.get("ticker") not in named]
-                seeded["stats"] = stats
+            market_stale: dict[str, list] = {}
+            for entry in stale_rows + stale_lean:
+                market_stale.setdefault(market_of.get(entry.get("ticker")) or "US", []).append(entry)
+            for market, entries in market_stale.items():
+                leg_stats = stats.setdefault(market, {})
+                if isinstance(leg_stats, dict):
+                    named = {entry.get("ticker")
+                             for entry in (leg_stats.get("stale") or [])}
+                    leg_stats["stale"] = list(leg_stats.get("stale") or []) + [
+                        entry for entry in entries
+                        if entry.get("ticker") not in named]
+                    seeded["stats"] = stats
         if seeded.get("leaning"):
             seeded["leaning"] = recent.actionable(seeded["leaning"], shelf)
             # The page says which shelf the list was filtered against, and

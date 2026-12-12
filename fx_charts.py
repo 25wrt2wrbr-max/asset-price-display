@@ -52,7 +52,10 @@ def fx_cross_chart(symbol: str, span: str, interval: str,
         # A disk copy or a stopped leg is an old price: a cross divided out of
         # it would be stamped fresh and saved, so the chart would show old bars
         # as new (invariant 6). No cross is better than an old one.
-        if data.get("cached") or data.get("staleDays") is not None:
+        # A `cached` that only the weekend proxy stamped (Coins.ph silent) says
+        # nothing about Yahoo's weekday bars, which are what a cross is made of.
+        if ((data.get("cached") and not data.get("weekendOnlyStale"))
+                or data.get("staleDays") is not None):
             raise LookupError(f"{code}=X leg is not a fresh reading.")
         leg_sources.add("TradingView" if str(data.get("source") or "")
                         .startswith("TradingView") else "Yahoo")
@@ -437,7 +440,8 @@ def weekend_proxy(card: dict) -> dict:
         # On a weekend today's price is Coins.ph's: without it the latest data
         # is not confirmed, so the card is stamped and the page hides it.
         if coinsph.is_weekend(coinsph.manila_day(time.time())):
-            return dict(card, cached=True, cacheError="Coins.ph did not answer")
+            return dict(card, cached=True, cacheError="Coins.ph did not answer",
+                        weekendOnlyStale=not card.get("cached"))
         return card               # an outage, not a verdict: draw what Yahoo gave
     if not stamps:
         return card
@@ -448,6 +452,7 @@ def weekend_proxy(card: dict) -> dict:
     # not confirmed, so the card is stamped and the page does not draw it.
     now = time.time()
     if stamps[-1] == coinsph.manila_day(now) and age > 2 * coinsph.CACHE_TTL:
+        out["weekendOnlyStale"] = not card.get("cached")
         out["cached"] = True
         out["fetchedAt"] = int(now - age)
         out["cacheError"] = "Coins.ph did not answer"

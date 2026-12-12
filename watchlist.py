@@ -51,10 +51,10 @@ import server as S
 
 _watch_lock = threading.Lock()
 _watch_union: list[str] = []
-_watch_items: list[dict[str, str]] = []
+_watch_items: list[dict] = []
 
 
-def _clean_watch_items(value) -> list[dict[str, str]]:
+def _clean_watch_items(value) -> list[dict]:
     """Validate a declared list into normalized `{symbol, name}` dicts.
 
     Accepts either `{symbol, name}` objects or plain ticker strings (including
@@ -62,7 +62,7 @@ def _clean_watch_items(value) -> list[dict[str, str]]:
     """
     if not isinstance(value, list):
         return []
-    out: list[dict[str, str]] = []
+    out: list[dict] = []
     seen: set[str] = set()
     for item in value:
         if isinstance(item, dict):
@@ -76,7 +76,18 @@ def _clean_watch_items(value) -> list[dict[str, str]]:
         if not symbol or len(symbol) > 32 or symbol in seen:
             continue
         seen.add(symbol)
-        out.append({"symbol": symbol, "name": (name or symbol)[:120]})
+        entry: dict = {"symbol": symbol, "name": (name or symbol)[:120]}
+        if isinstance(item, dict):
+            # The "added" baseline the page draws as "Added Nd ago" chips.
+            added = item.get("addedAt")
+            if isinstance(added, (int, float)) and not isinstance(added, bool) and 0 < added < 1e14:
+                entry["addedAt"] = added
+                price = item.get("addedPrice")
+                if isinstance(price, (int, float)) and not isinstance(price, bool) and 0 < price < 1e15:
+                    entry["addedPrice"] = price
+                if item.get("addedLabel") in ("bullish", "neutral", "bearish"):
+                    entry["addedLabel"] = item["addedLabel"]
+        out.append(entry)
     return out
 
 
@@ -133,7 +144,7 @@ def union_watchlist() -> list[str]:
         return list(_watch_union)
 
 
-def saved_watchlist() -> list[dict[str, str]]:
+def saved_watchlist() -> list[dict]:
     """The saved watchlist entries (`{symbol, name}`) so a new or cleared
     browser can restore them from the local server."""
     with _watch_lock:

@@ -34,7 +34,9 @@ function holdingCostMark(data, shown, holdings) {
   const holding = holdings.find((h) => lineSym(h.symbol) === lineSym(data.symbol));
   if (!holding || !(holding.shares > 0) || !(holding.avgCost > 0) ||
       !Number.isFinite(Number(holding.avgCost))) return null;
-  const currency = lineSym(holding.currency);
+  // A holding saved without a currency was typed for a symbol other than the
+  // chart open at the time; it is then read in its own chart's currency.
+  const currency = lineSym(holding.currency || data.currency);
   let level = Number(holding.avgCost);
   if (currency !== lineSym(shown.currency)) {
     if (!shown.peso || currency !== lineSym(data.currency)) return null;

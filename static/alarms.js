@@ -52,7 +52,12 @@ let alarmSleepAt = 0;
 
 function alarmBeep(freq, count, vol, len, gap) {
   const blocked = navigator.userActivation && !navigator.userActivation.hasBeenActive;
-  if (blocked) { alarmBeepWaiting = [freq, count, vol, len, gap]; return; }
+  if (blocked) {
+    // A price alarm's run of beeps outranks a lone blip: the quieter one
+    // never replaces a held alarm.
+    if (!alarmBeepWaiting || count >= alarmBeepWaiting[1]) alarmBeepWaiting = [freq, count, vol, len, gap];
+    return;
+  }
   try {
     if (!alarmAudio) alarmAudio = new (window.AudioContext || window.webkitAudioContext)();
   } catch { return; }
@@ -123,6 +128,16 @@ function syncAlarmsToServer() {
   }).catch(() => {});
 }
 
+/* The server holds a newer arming of this alarm (a desk restore or a stale
+   tab posted an older one): the server's copy is the one it watches, so the
+   page takes it over and both show the same level. */
+function adoptNewerServerAlarm(local, srv) {
+  if (!srv || pendingRearm.has(local.id) || !((srv.armedAt || 0) > (local.armedAt || 0))) return false;
+  Object.keys(local).forEach((k) => delete local[k]);
+  Object.assign(local, srv);
+  return true;
+}
+
 function mergeCloseProgress(local, srv) {
   if (!srv || !local.onClose || !srv.onClose || pendingRearm.has(local.id) ||
       (srv.armedAt || 0) !== (local.armedAt || 0) || srv.afterT == null ||
@@ -156,6 +171,7 @@ async function restoreAlarmsFromServer() {
     let changed = false;
     for (const local of alarms) {
       const srv = byId.get(local.id);
+      if (adoptNewerServerAlarm(local, srv)) changed = true;
       if (mergeCloseProgress(local, srv)) changed = true;
       if (srv && (srv.armedAt || 0) === (local.armedAt || 0) && srv.fired && !local.fired && !pendingRearm.has(local.id)) {
         local.fired = srv.fired;
@@ -190,6 +206,7 @@ async function pullServerFirings() {
   let progressed = false;
   for (const local of alarms) {
     const srv = byId.get(local.id);
+    if (adoptNewerServerAlarm(local, srv)) progressed = true;
     if (mergeCloseProgress(local, srv)) progressed = true;
     if (!srv || !srv.fired || local.fired || pendingRearm.has(local.id)) continue;
     // An answer from before the user changed or armed it again is not news.
@@ -549,9 +566,12 @@ function loadAlarmHistory() {
 function logFirings(list) {
   const history = loadAlarmHistory();
   const before = history.length;
+  // Once the history is full, a firing older than its oldest entry was already
+  // trimmed away: adding it again would only be trimmed again.
+  const floor = before >= ALARM_HISTORY_MAX ? Math.min(...history.map((h) => h.at)) : -Infinity;
   for (const a of list) {
     const f = a && a.fired;
-    if (!f || !Number.isFinite(f.at) || !Number.isFinite(f.price)) continue;
+    if (!f || !Number.isFinite(f.at) || !Number.isFinite(f.price) || f.at < floor) continue;
     if (history.some((h) => h.id === a.id && h.at === f.at)) continue;
     history.push({ id: a.id, at: f.at, symbol: a.symbol, price: f.price, target: a.target, dir: f.dir,
       close: !!f.close, trail: !!a.trail, unit: a.unit, currency: a.currency, priceHint: a.priceHint });
@@ -779,6 +799,10 @@ function bindAlarmForm() {
     const closeSel = document.getElementById("alarmOnClose");
     const trailing = !!(closeSel && closeSel.value === "trail");
     const count = closeSel && closeSel.value === "consecutive" ? Number(document.getElementById("alarmCount").value) : 1;
+    if (closeSel && closeSel.value === "consecutive" && !(Number.isInteger(count) && count >= 2 && count <= 30)) {
+      note.textContent = "Type a whole number of closes from 2 to 30.";
+      return;
+    }
     const onClose = count > 1 || trailing || !!(closeSel && closeSel.value === "close");
     if (!onClose && now !== null && now === target) {
       note.textContent = "That is the price now. Pick a level above or below it.";
