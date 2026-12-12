@@ -33,6 +33,7 @@
 
   <div class="alarm-banner" id="alarmBanner" role="alert" hidden></div>
   <p class="server-banner" id="serverBanner" role="alert" hidden></p>
+  <div class="masthead">
   <header>
     <div>
       <h1>Asset price display</h1>
@@ -60,6 +61,7 @@
     </div>
     <button class="go" id="go" type="submit">Show chart</button>
   </form>
+  </div>
 
   <p class="status" id="status" role="status" aria-live="polite"></p>
 
@@ -134,8 +136,8 @@
         </div>
         <div class="card-head">
           <div>
-            <h2 class="asset-name" id="assetName">—</h2>
-            <p class="asset-meta" id="assetMeta">Enter a symbol above to load its price history.</p>
+            <h2 class="asset-name" id="assetName">Price history</h2>
+            <p class="asset-meta" id="assetMeta">Search above or choose an example to see three months of prices.</p>
             <details class="asset-about" id="assetAbout" hidden>
               <summary>About this price</summary>
               <p id="assetAboutBody"></p>
@@ -170,12 +172,12 @@
         <!-- Chart directly under the price; extras sit in fold-outs below. -->
         <div class="plot" id="plot">
           <div class="empty-plot" id="emptyPlot">
-            <span class="empty-text">No chart yet. Search above, or try one of these:</span>
+            <span class="empty-text">Explore a chart</span>
             <span class="example-chips">
-              <button type="button" class="example-chip" data-example="BTC-USD">Bitcoin</button>
-              <button type="button" class="example-chip" data-example="AAPL">Apple</button>
-              <button type="button" class="example-chip" data-example="USDPHP=X">US dollar to peso</button>
-              <button type="button" class="example-chip" data-example="^GSPC">S&amp;P 500</button>
+              <button type="button" class="example-chip" data-example="BTC-USD"><strong>BTC</strong>Bitcoin</button>
+              <button type="button" class="example-chip" data-example="AAPL"><strong>AAPL</strong>Apple</button>
+              <button type="button" class="example-chip" data-example="USDPHP=X"><strong>USD/PHP</strong>US dollar to peso</button>
+              <button type="button" class="example-chip" data-example="^GSPC"><strong>SPX</strong>S&amp;P 500</button>
             </span>
           </div>
         </div>
