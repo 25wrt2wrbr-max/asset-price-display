@@ -23,21 +23,47 @@ function watchDatesText(dates) {
   return "Ex-dates: " + bits.join("; ") + ".";
 }
 
+function watchDateGroups(dates) {
+  const groups = new Map();
+  for (const event of dates || []) {
+    if (!event.symbol || !event.ex) continue;
+    if (!groups.has(event.symbol)) groups.set(event.symbol, []);
+    groups.get(event.symbol).push(event);
+  }
+  return groups;
+}
+
 function drawWatchDates(dates) {
   const line = document.getElementById("watchDatesLine");
   if (!line) return;
-  const text = watchDatesText(dates);
-  line.hidden = !text;
-  line.textContent = text;
+  line.replaceChildren();
+  const groups = watchDateGroups(dates);
+  line.hidden = !groups.size;
+  if (!groups.size) return;
+  line.append("Ex-dates ");
+  for (const [symbol, events] of groups) {
+    const pill = document.createElement("button");
+    pill.type = "button";
+    pill.className = "glance-pill";
+    pill.textContent = (events[0].ticker || symbol) + " · " + events[0].ex;
+    pill.title = events.map((event) => watchDatesText([event])).join(" ");
+    pill.addEventListener("click", () => loadChart(symbol));
+    line.append(pill);
+  }
 }
 
-function loadWatchDates() {
-  const line = document.getElementById("watchDatesLine");
-  if (!line || typeof requestJSON !== "function" || typeof state === "undefined") return;
+let watchDatesRequest = 0;
+async function loadWatchDates() {
+  if (typeof requestJSON !== "function" || typeof state === "undefined") return;
+  const request = ++watchDatesRequest;
   const symbols = (state.watch || []).map((item) => item.symbol).filter(isPseChartSymbol);
   if (!symbols.length) { drawWatchDates([]); return; }
-  const url = "/api/watch-dates?symbols=" + encodeURIComponent(symbols.join(","));
-  requestJSON(url).then((body) => drawWatchDates(body && body.dates)).catch(() => {});
+  try {
+    const body = await requestJSON("/api/watch-dates?symbols=" + encodeURIComponent(symbols.join(",")));
+    if (request === watchDatesRequest) drawWatchDates(body.dates);
+  } catch {
+    if (request === watchDatesRequest) drawWatchDates([]);
+  }
 }
 
 function isPseChartSymbol(symbol) {
@@ -194,5 +220,5 @@ async function fetchDividends(symbol) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { dividendMarks, dividendAmountText, dividendSentence, isPseChartSymbol, manilaDay, watchDatesText };
+  module.exports = { dividendMarks, dividendAmountText, dividendSentence, isPseChartSymbol, manilaDay, watchDatesText, watchDateGroups };
 }

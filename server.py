@@ -736,6 +736,7 @@ from yahoo_chart import (  # noqa: E402,F401
     yahoo_bars,
     yahoo_chart,
     yahoo_is_wrong,
+    venue_check,
     yahoo_meta,
 )
 from fx_charts import (  # noqa: E402,F401

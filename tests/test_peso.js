@@ -37,3 +37,27 @@ const sat = convertToPeso({ ...usd, symbol: "BTC-USD", timezone: "UTC",
   points: [{ t: at("2026-11-07", 12), c: 1 }] }, fxWeekend);
 assert.strictEqual(sat.points[0].c, 59);
 console.log("peso view: ok");
+
+const { weekendPesoGap } = require("../static/peso.js");
+const friday = at("2026-11-06", 0);
+const saturday = at("2026-11-07", 0);
+const sunday = at("2026-11-08", 0);
+const pair = { symbol: "USDPHP=X", source: "Wise",
+  points: [{ t: friday, c: 50 }, { t: saturday, c: 55 }, { t: sunday, c: 49 }],
+  weekendProxy: {source: "Coins.ph", pair: "USDC/PHP", stamps: [saturday, sunday]} };
+const manilaSunday = (sunday - 8 * 3600) * 1000;
+assert.equal(weekendPesoGap(pair, manilaSunday).pct.toFixed(1), "-2.0");
+const active = {...pair, points: pair.points.slice(0,2),
+  weekendProxy: {...pair.weekendProxy, stamps: [saturday], age: 40}};
+assert.equal(weekendPesoGap(active, saturday * 1000).pct.toFixed(1), "10.0");
+assert.equal(weekendPesoGap(active, manilaSunday).stamp, saturday);
+assert.equal(weekendPesoGap(active, sunday * 1000 - 1).stamp, saturday);
+assert.equal(weekendPesoGap(active, sunday * 1000), null);
+for (const age of [undefined, -1, 121]) {
+  assert.equal(weekendPesoGap({...active, weekendProxy: {...active.weekendProxy, age}}, manilaSunday), null);
+}
+for (const overrides of [{source:"Yahoo"}, {cached:true}, {symbol:"CNYPHP=X"},
+  {points:pair.points.slice(1)}, {points:pair.points.slice(0,2)}, {weekendProxy:null}]) {
+  assert.equal(weekendPesoGap({...pair, ...overrides}, manilaSunday), null);
+}
+assert.equal(weekendPesoGap(pair, manilaSunday + 86400000), null);

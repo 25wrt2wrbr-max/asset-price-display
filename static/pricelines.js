@@ -131,7 +131,7 @@ function drawMarks(svg, marks, { lo, hi, yOf, endLabel }) {
   endLabel.setAttribute("y", ys[sorted.length]);
   sorted.forEach((m, i) => {
     const y = ys[i];
-    const g = svgEl("g", { class: "mark-tag " + m.color });
+    const g = svgEl("g", { class: "mark-tag " + m.color + (m.alarm ? " alarm-tag" : "") });
     if (!m.off) g.append(svgEl("path", { class: "mark-leader", d: `M${x1} ${m.y} L${tagX} ${y}` }));
     const box = svgEl("rect", { x: tagX, y: y - 7.5, height: 15, rx: 4 });
     const text = svgEl("text", { x: tagX + 4, y, "dominant-baseline": "central" });

@@ -14,7 +14,7 @@ def alarm(**over):
             "afterT": 1, "trail": 0.1, "high": 100.0, **over}
 
 
-class TrailingStop(unittest.TestCase):
+class AlarmTests(unittest.TestCase):
     def setUp(self):
         for target, value in (("_alarms", []), ("send", mock.Mock(return_value=True))):
             p = mock.patch.object(notify, target, value)
@@ -49,10 +49,16 @@ class TrailingStop(unittest.TestCase):
         self.assertNotIn("trail", notify.save_alarms([alarm(trail=2)])[0])
 
 
-if __name__ == "__main__":
-    unittest.main()
+    def test_history_keeps_repeated_firings_after_rearm_and_delete(self):
+        records = {}
+        with mock.patch.object(notify.diskcache, "store_plain", side_effect=records.__setitem__), \
+             mock.patch.object(notify.diskcache, "load_plain", side_effect=records.get):
+            for at in range(1, 15):
+                notify.save_alarms([alarm(fired={"at": at, "price": 80})])
+                notify.save_alarms([alarm(rearm=True)] if at < 14 else [])
+            self.assertEqual([], notify.load_alarms())
+            self.assertEqual(list(range(14, 2, -1)), [a["fired"]["at"] for a in notify.alarm_history()])
 
-class ConsecutiveCloses(TrailingStop):
     def test_counts_new_settled_bars_and_preserves_progress(self):
         item = {"id":"count", "symbol":"AAA", "target":105, "onClose":True,
                 "side":"above", "closeCount":2, "afterT":1}
@@ -65,3 +71,19 @@ class ConsecutiveCloses(TrailingStop):
     def test_equality_does_not_fire_trailing_stop(self):
         notify.save_alarms([alarm()])
         self.assertEqual([], notify.check_close_alarms("AAA", payload([100,90])))
+
+    def test_retries_and_duplicate_dates(self):
+        item = dict(id="pair", symbol="AAA", target=105, onClose=True, side="above",
+                    closeCount=2, afterT=1, armedAt=5000, rearm=True)
+        notify.save_alarms([item])
+        repeated = payload([100, 106, 106])
+        repeated["points"][-1]["t"] = 2
+        self.assertEqual([], notify.check_close_alarms("AAA", repeated))
+        notify.check_close_alarms("AAA", payload([100, 106]))
+        self.assertEqual(1, notify.save_alarms([item])[0]["streak"])
+        self.assertTrue(notify.check_close_alarms("AAA", payload([100, 106, 106])))
+        self.assertTrue(notify.save_alarms([item])[0]["fired"])
+
+
+if __name__ == "__main__":
+    unittest.main()

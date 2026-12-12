@@ -4,6 +4,13 @@ const path = require("path");
 const fees = require(path.join(__dirname, "..", "static", "psefees.js"));
 const pack = require(path.join(__dirname, "..", "static", "deskpack.js"));
 
+const holding = { shares: 2 };
+const fresh = { currency: "USD", trend: { label: "bullish" }, points: [{ c: 10 }] };
+assert.equal(pack.holdingAllocation([{ holding, data: fresh }], new Map([["USD", 1]])).covered, 1);
+for (const stale of [{ cached: true }, { staleDays: 0 }, { stale: 1 }]) {
+  assert.equal(pack.holdingAllocation([{ holding, data: { ...fresh, ...stale } }], new Map([["USD", 1]])).covered, 0);
+}
+
 assert.strictEqual(fees.pseBoardLot(49.95), 100);
 assert.strictEqual(fees.pseBoardLot(5000), 5);
 

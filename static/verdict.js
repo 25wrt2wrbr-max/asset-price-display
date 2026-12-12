@@ -266,3 +266,38 @@ function watchTagPhrase(trend) {
   }
   return { kind: trend.label, lean: null, text: TREND_WORD[trend.label], title: null };
 }
+
+// Contributions use the first close as a common base, so they add to the full move.
+function coinContributions(data) {
+  const points = data?.points;
+  if (data?.type !== "CRYPTOCURRENCY" || !points || points.length < 2 || !(points[0].c > 0)) return null;
+  const parts = { Weekdays: 0, Weekends: 0 };
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1], b = points[i];
+    const day = new Date(b.t * 1000).getUTCDay();
+    if (!Number.isFinite(day) || !Number.isFinite(b.c) ||
+        Math.floor(b.t / 86400) - Math.floor(a.t / 86400) !== 1) return null;
+    parts[day === 6 || day === 0 ? "Weekends" : "Weekdays"] += (b.c - a.c) * 100 / points[0].c;
+  }
+  return parts;
+}
+
+function drawCoinContributions(data) {
+  const box = document.getElementById("coinContributions");
+  if (!box) return;
+  const parts = coinContributions(data);
+  box.hidden = !parts;
+  box.replaceChildren();
+  if (!parts) return;
+  const maximum = Math.max(...Object.values(parts).map(Math.abs), 0.001);
+  for (const [name, amount] of Object.entries(parts)) {
+    const label = document.createElement("span");
+    label.textContent = name + " " + (amount >= 0 ? "+" : "−") + Math.abs(amount).toFixed(2) + " pp";
+    label.title = "Contribution to the three-month move, in percentage points. Each change uses the closing day in UTC.";
+    const bar = document.createElement("span");
+    bar.style.width = Math.abs(amount) / maximum * 100 + "%";
+    bar.style.background = amount < 0 ? "var(--delta-down)" : "var(--delta-up)";
+    label.append(bar);
+    box.append(label);
+  }
+}

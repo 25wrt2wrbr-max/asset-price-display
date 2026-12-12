@@ -107,6 +107,21 @@ def retry_sparse_research(symbol, data, answer, refs, now, fetch_pse, fetch_pse_
     return answer
 
 
+def turn_evidence(stamps, closes, volumes, since, days, months, want):
+    """Read the first labelled bar with its own historical window."""
+    if since not in stamps:
+        return None
+    end = stamps.index(since)
+    _, result = next(onset_module.history_windows(
+        stamps, closes, volumes, first=end, days=days, months=months), (None, None))
+    if not result or result.get("label") != want:
+        return None
+    side = 1 if want == "bullish" else -1
+    return {"score": result["score"], "drift": result["significance"],
+            "entryScore": side * trend.ENTER_SCORE, "entryDrift": side * trend.ENTER_T,
+            "held": result.get("held", False)}
+
+
 def chart_data(symbol: str, span: str, interval: str) -> dict:
     """The chart payload for one symbol, from cache or upstream.
 
@@ -323,7 +338,9 @@ def chart_data(symbol: str, span: str, interval: str) -> dict:
                         substituted = S.ecb_route(symbol, span, interval, yahoo)
                         if substituted is not None:
                             return substituted
-                return S.fill_missing_days(yahoo, coin, interval)
+                result = S.fill_missing_days(yahoo, coin, interval)
+                check = S.venue_check(yahoo, coin) if interval == "1d" else None
+                return dict(result, venueCheck=check) if check else result
 
             if coin is None and not crypto_tried:
                 coin = crypto.try_chart(symbol, span, interval)
@@ -564,6 +581,14 @@ def chart_data(symbol: str, span: str, interval: str) -> dict:
             # bars and the clock, never carried.
             out.pop("staleDays", None)
             out.pop("staleBar", None)
+    turn = out.get("onset")
+    if (call and turn and not turn.get("censored") and interval == "1d"
+            and drawn and len(drawn) == len(points) and turn.get("since") >= drawn[0]["t"]):
+        direction = (out.get("yieldTrend") or call).get("label")
+        evidence = turn_evidence(stamps, closes, volumes, turn["since"], span_days,
+                                 yahoo_months, direction)
+        if evidence:
+            out["onset"] = {**turn, "evidence": evidence}
     out["trend"] = call
     # A stale series has no badge (above), so no level either.
     out["flip"] = flip_levels if call is not None else None

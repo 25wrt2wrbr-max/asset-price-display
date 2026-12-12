@@ -85,6 +85,7 @@ def pse_session_status(now: float | None = None) -> dict:
     }
 
 ALARMS_KEY = "alarms:v1"
+HISTORY_KEY = "alarms:history:v1"
 WATCH_STATE_KEY = "notify:watch_state:v1"
 
 _APPLESCRIPT = (
@@ -244,6 +245,29 @@ def _rearm_ids(items) -> set[str]:
     return ids
 
 
+def alarm_history() -> list[dict]:
+    """Read each snapshot separately since one id can fire many times."""
+    saved = diskcache.load_plain(HISTORY_KEY)
+    if not isinstance(saved, list):
+        return []
+    return [a for raw in saved[:12] for a in _clean_alarms([raw]) if a["fired"]]
+
+
+def _archive_replaced(previous, current):
+    active = {a["id"] for a in current if a["fired"]}
+    removed = [a for a in previous if a.get("fired") and a["id"] not in active]
+    if not removed:
+        return
+    events = {}
+    for a in alarm_history() + removed:
+        at = _finite(a["fired"].get("at"))
+        if at is not None and _finite(a["fired"].get("price")) is not None:
+            events[(at, a["id"])] = a
+    newest = [events[key] for key in sorted(events, reverse=True)[:12]]
+    if newest:
+        diskcache.store_plain(HISTORY_KEY, newest)
+
+
 def save_alarms(items) -> list[dict]:
     """Replace the stored alarm list from the browser.
 
@@ -264,6 +288,8 @@ def save_alarms(items) -> list[dict]:
             if old and old.get("armedAt", 0) > a["armedAt"]:
                 a.update(old)
                 continue
+            if old and a["armedAt"] and old.get("armedAt") == a["armedAt"]:
+                rearm_ids.discard(a["id"])
             # A trailing level moves by itself, so for one only the gap
             # changing (or a rearm) counts as the user setting it again.
             same_trail = bool(old and a.get("trail") and old.get("trail") == a["trail"])
@@ -293,6 +319,7 @@ def save_alarms(items) -> list[dict]:
                 a["afterT"] = old["afterT"]
                 if old.get("closeCount") == a.get("closeCount") and a.get("closeCount"):
                     a["streak"] = old.get("streak", 0)
+        _archive_replaced(_alarms, cleaned)
         _alarms = cleaned
         diskcache.store_plain(ALARMS_KEY, _alarms)
         return [dict(a) for a in _alarms]
@@ -386,7 +413,9 @@ def settled_bars(payload: dict) -> list[dict] | None:
     pts = [p for p in (payload.get("points") or [])
            if isinstance(p, dict) and p.get("t") is not None
            and isinstance(p.get("c"), (int, float)) and math.isfinite(p["c"])]
-    if not pts:
+    if not pts or any(_finite(p["t"]) is None for p in pts):
+        return None
+    if any(b["t"] <= a["t"] for a, b in zip(pts, pts[1:])):
         return None
     basis = payload.get("lastBarBasis")
     if basis is None:

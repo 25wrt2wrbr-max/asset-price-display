@@ -332,6 +332,9 @@ def _reroute_crypto(symbol: str, chart: dict) -> dict | None:
             tried = True
             coin = crypto.try_chart(symbol, S.WARM_SPAN, S.WARM_INTERVAL)
         if not S.yahoo_is_wrong(symbol, chart, coin, tried=tried):
+            check = S.venue_check(chart, coin)
+            if check:
+                chart["venueCheck"] = check
             return None
     except Exception as exc:
         faults.note("warm: crypto check", exc)

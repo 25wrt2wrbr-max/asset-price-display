@@ -3,6 +3,7 @@
 import json
 import os
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -73,6 +74,21 @@ class SourceStatsTest(unittest.TestCase):
         self.assertEqual(row["month"]["calls"], 3)     # the 40-day-old call is outside
         self.assertEqual(row["month"]["failed"], 1)
         self.assertEqual(row["month"]["slowestSeconds"], 1.5)
+
+    def test_flagged_bars_deduplicate_overlapping_warnings_and_read_old_days(self):
+        import quality
+        today = sourcestats._today(time.time())
+        with open(os.path.join(self.dir, sourcestats.FILE_NAME), "w") as handle:
+            json.dump({"Nasdaq": {"last": {}, "days": {today: [3, 1, 2, 4, 2]}}}, handle)
+        quality.check([1, 1, 3], [12, 0, 12], source="Nasdaq")
+        quality.check([1, 2, 3], [12, 13, 14], source="Nasdaq")
+        sourcestats.flush()
+        sourcestats.reset()
+        row = self.row("Nasdaq")
+        for period in ("today", "week", "month"):
+            self.assertEqual(row[period]["calls"], 3)
+            self.assertEqual(row[period]["checkedBars"], 6)
+            self.assertEqual(row[period]["flaggedBars"], 1)
 
     def test_recording_never_raises(self):
         with mock.patch.object(sourcestats, "_today", side_effect=RuntimeError("x")):

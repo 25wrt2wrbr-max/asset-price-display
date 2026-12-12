@@ -51,6 +51,12 @@ function draw(payload) {
     tr.append(cell(tally(row.today)));
     tr.append(cell(tally(row.week)));
     tr.append(cell(tally(row.month)));
+    const checked = row.month?.checkedBars;
+    const flagged = row.month?.flaggedBars || 0;
+    const quality = cell(checked ? flagged.toLocaleString() + " / " + checked.toLocaleString() : "—");
+    quality.title = checked ? (100 * flagged / checked).toFixed(2) +
+      "% flagged. Each bar counts once per check. A warning can reflect a real move." : "No bar checks recorded.";
+    tr.append(quality);
     tr.append(cell(secs(row.month && row.month.avgSeconds)));
     tr.append(cell(secs(row.month && row.month.slowestSeconds)));
     body.append(tr);
@@ -58,7 +64,7 @@ function draw(payload) {
       const why = document.createElement("tr");
       why.className = "status-why";
       const td = cell("Last failure: " + row.lastError);
-      td.colSpan = 9;
+      td.colSpan = 10;
       why.append(td);
       body.append(why);
     }

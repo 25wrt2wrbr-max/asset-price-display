@@ -46,3 +46,8 @@ assert.strictEqual(D.dividendSentence({ coverFrom: "2025-12-02" }, [], "2026-08-
 // Without the company list, no "none" sentence (an outage is not a fact).
 assert.strictEqual(D.dividendSentence({ coverFrom: "2025-12-02", complete: false }, [], "2024-11-26"), "");
 console.log("dividends: ok");
+const groups = D.watchDateGroups([cash, special, after].map((event, i) =>
+  ({ ...event, symbol: i === 2 ? "PSE:B" : "PSE:A" })));
+assert.equal(groups.size, 2);
+assert.equal(groups.get("PSE:A").length, 2);
+assert.equal(D.watchDateGroups([]).size, 0);

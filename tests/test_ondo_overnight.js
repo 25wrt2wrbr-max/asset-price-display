@@ -51,3 +51,8 @@ assert.equal(row.price.toFixed(2), "128.52");
 assert.equal(row.diff, 1.0);  // window move stays close to close
 assert.equal(wctx.quoteSummary({ ...d, ondoOvernight: null }).price, 128.0);
 console.log("ondo overnight: ok");
+vm.runInContext(pick(src("core.js"), "ondoGapPct"), ctx);
+assert.equal(ctx.ondoGapPct(d).toFixed(2), "0.40");
+assert.equal(ctx.ondoGapPct({...d, lastBarBasis: "live"}), null);
+assert.equal(ctx.ondoGapPct({...d, cached: true}), null);
+assert.equal(ctx.ondoGapPct({...d, ondoOvernight: {price: 64}}), -50);

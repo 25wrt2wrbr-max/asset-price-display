@@ -283,6 +283,7 @@ async function loadMorningDesk() {
     } catch { /* sectors optional for the ribbon */ }
   }
   drawMorningDesk();
+  if (typeof loadMarketStrips === "function") loadMarketStrips();
 }
 
 function drawMorningDesk(recentPayload) {

@@ -197,6 +197,18 @@ class ChartRouteTests(unittest.TestCase):
         self.assertEqual(ask.call_count, 1)
         close.assert_not_called()
 
+    def test_venue_check_requires_matching_daily_quotes(self):
+        yahoo = _yahoo()
+        coin = _same_coin(yahoo)
+        chart, ask, _ = self._run(yahoo, coin)
+        self.assertEqual(chart["venueCheck"]["source"], "Binance")
+        self.assertEqual(chart["venueCheck"]["price"], coin["points"][-1]["c"])
+        self.assertEqual(ask.call_count, 1)
+        self.assertNotIn("venueCheck", self._run(yahoo, _coin())[0])
+        self.assertNotIn("venueCheck", self._run(yahoo, dict(coin, cached=True))[0])
+        coin["points"].pop()
+        self.assertNotIn("venueCheck", self._run(yahoo, coin)[0])
+
     def test_a_converged_collision_draws_the_coins_own_series(self):
         # 2026-11-11: inside the old 20% gap, but two different windows.
         yahoo, coin = _converged()
@@ -255,6 +267,7 @@ class WarmerTests(unittest.TestCase):
         with mock.patch.object(server.crypto, "try_chart",
                                return_value=_same_coin(yahoo)) as ask:
             self.assertIsNone(server._reroute_crypto("BEAM-USD", yahoo))
+            self.assertEqual(yahoo["venueCheck"]["source"], "Binance")
         self.assertEqual(ask.call_count, 1)
 
     def test_a_converged_collision_is_replaced_in_the_warm_copy(self):

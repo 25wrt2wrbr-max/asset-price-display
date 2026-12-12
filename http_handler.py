@@ -322,7 +322,7 @@ class Handler(SimpleHTTPRequestHandler):
             if route.path == "/api/watch":
                 return self.send_json(200, {"ok": True, "watchlist": S.saved_watchlist()})
             if route.path == "/api/alarms":
-                return self.send_json(200, {"ok": True, "alarms": notify.load_alarms()})
+                return self.send_json(200, {"ok": True, "alarms": notify.load_alarms(), "history": notify.alarm_history()})
             if route.path == "/api/digest":
                 digest = notify.build_digest(S, netwatch)
                 params = urllib.parse.parse_qs(route.query)
@@ -431,7 +431,7 @@ class Handler(SimpleHTTPRequestHandler):
                 if items is None:
                     return self.fail(400, "Expected a JSON array of alarms")
                 saved = notify.save_alarms(items)
-                return self.send_json(200, {"ok": True, "alarms": saved})
+                return self.send_json(200, {"ok": True, "alarms": saved, "history": notify.alarm_history()})
             # Accept the page's own shape (an array of {symbol, name}) directly;
             # wrapped is tolerated too, since `_clean_watch` reads either spelling.
             symbols = body if isinstance(body, list) else body.get("symbols") \

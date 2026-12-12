@@ -113,7 +113,8 @@ def us_rows(fetch_us_bars, shelf: dict | None = None) -> tuple[list[dict], dict]
             continue
         stamps, closes, volumes = series[:3]
         meta = series[3] if len(series) > 3 and isinstance(series[3], dict) else {}
-        flags[symbol] = quality.check(stamps, closes, volumes)
+        flags[symbol] = quality.check(stamps, closes, volumes,
+                                      source="Nasdaq" if meta.get("fallback") else "Yahoo Finance")
         if meta.get("fallback"):
             fallback.add(symbol)
         # A series the source stopped printing is not judged at all, in either
@@ -290,7 +291,8 @@ def rate_rows(fetch_us_bars) -> tuple[list[dict], dict]:
             stale.append(R.stale_entry(contract["ticker"], stamps, gap,
                                        contract["symbol"]))
             continue
-        flags[contract["symbol"]] = quality.check(stamps, closes, volumes, volume=False)
+        flags[contract["symbol"]] = quality.check(stamps, closes, volumes, volume=False,
+                                                   source="Yahoo Finance")
         side, call = labeled_onset(stamps, closes, volumes,
                                    months=onset_module.WINDOW_MONTHS)
         verdicts[side or "neutral"] += 1
@@ -377,7 +379,7 @@ def crypto_rows() -> tuple[list[dict], dict]:
             continue
         stamps, closes, volumes = R._series(chart.get("points"),
                                           chart.get("volumes"))
-        flags[chart["symbol"]] = quality.check(stamps, closes, volumes)
+        flags[chart["symbol"]] = quality.check(stamps, closes, volumes, source=chart.get("source"))
         side, call = labeled_onset(stamps, closes, volumes,
                                    months=R.CRYPTO_WINDOW_MONTHS)
         verdicts[side or "neutral"] += 1
@@ -642,7 +644,10 @@ def fund_rows() -> tuple[list[dict], dict]:
         # expects of a series that has none (the same value the Philippine
         # sweep gives an index).
         volumes = [0.0] * len(closes)
-        flags[phfunds.symbol_for(code)] = quality.check(stamps, closes, volumes, volume=False)
+        publisher = phfunds.record(code)["source"]
+        source = "UITF register (TOAP)" if publisher == "uitf" else phfunds.SOURCE_NAMES.get(publisher)
+        flags[phfunds.symbol_for(code)] = quality.check(
+            stamps, closes, volumes, volume=False, source=None if answer.get("stale") else source)
         side, call = labeled_onset(stamps, closes, volumes)
         verdicts[side or "neutral"] += 1
         if call is None:

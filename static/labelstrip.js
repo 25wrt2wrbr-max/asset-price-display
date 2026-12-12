@@ -12,11 +12,11 @@ const LABEL_STRIP_TTL = 30 * 60 * 1000;
 const LABEL_STRIP_WORD = { bullish: "Bullish", bearish: "Bearish", neutral: "Neutral" };
 
 /* Runs of equal labels: [{label, from, to}] with bar indices, None kept as null. */
-function labelRuns(labels) {
+function labelRuns(labels, held) {
   const runs = [];
   (labels || []).forEach((x, i) => {
     const last = runs[runs.length - 1];
-    if (last && last.label === x) last.to = i;
+    if (last && last.label === x && Boolean(held?.[i]) === Boolean(held?.[i - 1])) last.to = i;
     else runs.push({ label: x, from: i, to: i });
   });
   return runs;
@@ -140,16 +140,37 @@ function drawBoughtRibbon(h) {
   text.textContent = "Labels since buy · " + holding.bought + (ribbon.partial ? " · available history only" : "");
   const svg = svgEl("svg", {class: "label-strip", viewBox: "0 0 " + ribbon.labels.length + " 10",
     preserveAspectRatio: "none", role: "img", "aria-label": text.textContent});
-  for (const run of labelRuns(ribbon.labels)) {
+  for (const run of labelRuns(ribbon.labels, h.held?.slice(ribbon.start))) {
     const rect = svgEl("rect", {x:run.from, y:0, height:10, width:run.to-run.from+1, class:"strip-"+(run.label || "none")});
     const title = svgEl("title");
     title.textContent = (run.label || "Unscored") + " · " + sessionDay(h.t[ribbon.start+run.from],h.timezone) +
       " to " + sessionDay(h.t[ribbon.start+run.to],h.timezone);
+    if (h.held?.[ribbon.start + run.from]) {
+      rect.setAttribute("fill-opacity", 0.5);
+      title.textContent += " · held";
+    }
     rect.append(title);
     svg.append(rect);
   }
   box.append(text,svg);
   return box;
+}
+
+function firstUnseen(h, start) {
+  if (!h.tuningEnd || !h.t) return -1;
+  return h.t.findIndex((stamp, i) => i >= start && h.labels[i] &&
+    sessionDay(stamp, h.timezone || "UTC") > h.tuningEnd);
+}
+
+function postTuningRate(labels, first) {
+  if (first < 0) return null;
+  let changes = 0, pairs = 0;
+  for (let i = first + 1; i < labels.length; i++) {
+    if (!labels[i] || !labels[i - 1]) continue;
+    pairs++;
+    if (labels[i] !== labels[i - 1]) changes++;
+  }
+  return pairs ? {changes, pairs, rate: 100 * changes / pairs} : null;
 }
 
 function drawLabelStrip(h) {
@@ -172,7 +193,7 @@ function drawLabelStrip(h) {
     const t = h.t && h.t[i + start];
     return t ? fmt.format(new Date(t * 1000)) : "";
   };
-  for (const r of labelRuns(labels.slice(start))) {
+  for (const r of labelRuns(labels.slice(start), h.held?.slice(start))) {
     const rect = svgEl("rect", {
       x: r.from, y: 0, width: r.to - r.from + 1, height: 10,
       class: "strip-" + (r.label || "none"),
@@ -181,6 +202,10 @@ function drawLabelStrip(h) {
     const bars = r.to - r.from + 1;
     title.textContent = `${r.label ? LABEL_STRIP_WORD[r.label] : "Not enough history"}: ` +
       `${day(r.from)} to ${day(r.to)} (${bars} bar${bars === 1 ? "" : "s"})`;
+    if (h.held?.[start + r.from]) {
+      rect.setAttribute("fill-opacity", 0.5);
+      title.textContent += " · held";
+    }
     rect.append(title);
     svg.append(rect);
   }
@@ -190,15 +215,37 @@ function drawLabelStrip(h) {
   a.textContent = day(0);
   const b = document.createElement("span");
   b.textContent = day(n - 1);
-  ends.append(a, b);
+  ends.append(a);
+  const unseen = firstUnseen(h, start);
+  if (unseen >= 0) {
+    const x = unseen - start;
+    const mark = svgEl("rect", {x, y: 0, width: n - x, height: 2, fill: "currentColor",
+      "pointer-events": "none"});
+    svg.append(mark);
+    const key = document.createElement("span");
+    key.textContent = "After tuning · " + (n - x) + " bars";
+    key.title = "The dark edge marks bars after " + h.tuningEnd + ", excluded from tuning.";
+    ends.append(key);
+  }
+  ends.append(b);
   const note = document.createElement("p");
   note.className = "stat-note";
   note.textContent = labelStripSentence(h) +
     (h.inverted ? " Read as the bond price, like the badge." : "") +
     " Each bar is labelled from the three months before it." +
+    (h.held?.some(Boolean) ? " Lighter bars held an earlier label." : "") +
     (h.cached && h.fetchedAt && !h.revalidate ? ` Source unreachable; bars last retrieved ${new Date(h.fetchedAt * 1000).toLocaleString()}.` : "");
   const stay = drawStayingPills(labels.slice(start));
-  box.replaceChildren(...[svg, ends, drawBoughtRibbon(h), stay, note].filter(Boolean));
+  const rate = postTuningRate(labels, unseen);
+  let pill = null;
+  if (rate && Number.isFinite(h.baselineChanges)) {
+    pill = document.createElement("span");
+    pill.className = "stay-pill";
+    pill.textContent = rate.rate.toFixed(1) + " changes per 100 bars · baseline " + h.baselineChanges;
+    pill.title = rate.changes + " label changes across " + rate.pairs +
+      " consecutive bar pairs after " + h.tuningEnd + ". The baseline covers all tuning assets.";
+  }
+  box.replaceChildren(...[svg, ends, drawBoughtRibbon(h), stay, pill, note].filter(Boolean));
   if (h.windowStarts && h.closes && h.tailTimes) {
     const panel = document.createElement("details");
     const summary = document.createElement("summary");

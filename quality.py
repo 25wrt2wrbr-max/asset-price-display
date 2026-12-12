@@ -19,6 +19,8 @@ from __future__ import annotations
 
 import math
 
+import sourcestats
+
 MAX_GAP_DAYS = 10        # holidays and weekends stay well under this
 JUMP_RATIO = 0.5         # a single bar moving more than 50%
 FROZEN_RUN = 10          # identical closes in a row, newest end of the series
@@ -31,7 +33,7 @@ def _is_number(value) -> bool:
     return isinstance(value, (int, float)) and math.isfinite(value)
 
 
-def check(stamps, closes, volumes=None, *, volume: bool = True) -> list[dict]:
+def check(stamps, closes, volumes=None, *, volume: bool = True, source: str | None = None) -> list[dict]:
     """The flags for one series, empty when it looks sound.
 
     `volume` says whether the market has trading volume at all: a fund or a
@@ -81,6 +83,9 @@ def check(stamps, closes, volumes=None, *, volume: bool = True) -> list[dict]:
                  if not _is_number(window[i]) or window[i] <= 0]
         if window and len(empty) / (len(window) - start) >= VOLUME_MISSING_SHARE:
             add("no_volume", "Most recent bars carry no volume", empty)
+    if source:
+        flagged = {i for flag in flags for i in flag["bars"]}
+        sourcestats.record(source, checked=n, flagged=len(flagged))
     return flags
 
 

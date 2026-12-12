@@ -116,6 +116,10 @@ function syncAlarmBadge() {
   } catch {}
 }
 
+function mergeAlarmHistory(res) {
+  if (Array.isArray(res?.history) && logFirings(res.history)) drawAlarms();
+}
+
 function syncAlarmsToServer() {
   if (typeof postJSON !== "function") {
     pendingRearm.clear();
@@ -123,8 +127,9 @@ function syncAlarmsToServer() {
   }
   const ids = [...pendingRearm];
   const body = alarms.map((a) => ids.includes(a.id) ? { ...a, rearm: true } : a);
-  postJSON("/api/alarms", body).then(() => {
+  postJSON("/api/alarms", body).then((res) => {
     ids.forEach((id) => pendingRearm.delete(id));
+    mergeAlarmHistory(res);
   }).catch(() => {});
 }
 
@@ -154,6 +159,7 @@ async function restoreAlarmsFromServer() {
   if (typeof requestJSON !== "function") return;
   try {
     const res = await requestJSON("/api/alarms");
+    mergeAlarmHistory(res);
     const remote = Array.isArray(res && res.alarms) ? res.alarms : [];
     if (!remote.length) {
       if (alarms.length) syncAlarmsToServer();
@@ -277,7 +283,7 @@ function alarmCrossed(prev, now, target) {
 function settledBars(data) {
   if (!data || data.cached || data.staleDays != null) return null;
   const pts = (data.points || []).filter((p) => p && Number.isFinite(p.c) && p.t != null);
-  if (!pts.length) return null;
+  if (!pts.length || pts.some((p, i) => !Number.isFinite(p.t) || (i && p.t <= pts[i - 1].t))) return null;
   const basis = data.lastBarBasis;
   if (basis === "close" || basis === "overnight") return pts;
   if (basis === "live" || basis === "pre" || basis === "after" || basis === "weekend") {
@@ -578,7 +584,7 @@ function logFirings(list) {
   }
   if (history.length === before) return;
   history.sort((x, y) => y.at - x.at);
-  try { localStorage.setItem(ALARM_HISTORY_KEY, JSON.stringify(history.slice(0, ALARM_HISTORY_MAX))); } catch {}
+  try { localStorage.setItem(ALARM_HISTORY_KEY, JSON.stringify(history.slice(0, ALARM_HISTORY_MAX))); return true; } catch {}
 }
 
 function drawAlarmHistory() {
@@ -745,7 +751,7 @@ function drawAlarms() {
       });
       edit.append(input, arm);
     } else {
-      const side = a.onClose ? (a.side === "below" ? "close ≤ " : "close ≥ ")
+      const side = a.trail ? "close < " : a.onClose ? (a.side === "below" ? "close ≤ " : "close ≥ ")
         : Number.isFinite(a.last) ? (a.target >= a.last ? "▲ " : "▼ ") : "";
       const gate = a.needLabel ? ` · only while ${a.needLabel}` : "";
       const trail = a.trail
@@ -784,7 +790,15 @@ function bindAlarmForm() {
   if (!form) return;
   const mode = document.getElementById("alarmOnClose");
   const countBox = document.getElementById("alarmCountBox");
-  if (mode && countBox) mode.addEventListener("change", () => { countBox.hidden = mode.value !== "consecutive"; });
+  const countInput = document.getElementById("alarmCount");
+  if (mode && countBox && countInput) {
+    const syncCount = () => {
+      countBox.hidden = mode.value !== "consecutive";
+      countInput.disabled = countBox.hidden;
+    };
+    mode.addEventListener("change", syncCount);
+    syncCount();
+  }
   form.addEventListener("submit", (ev) => {
     ev.preventDefault();
     const d = state.data;

@@ -193,7 +193,11 @@ function tryPatchLiveChart() {
   if (!first || !last || !Number.isFinite(last.c)) return false;
   if (first.t !== stamp.firstT || last.t !== stamp.lastT) return false;
   if (last.c < stamp.lo || last.c > stamp.hi) return false;
-  if (stamp.marked) return false;       // the tags are spaced around the end label
+  if (state.activeIndex != null || stamp.marked) return false;       // the tags are spaced around the end label
+  const latestRatio = unusualMoves(pts.map((point) => point.c)).get(stamp.n - 1);
+  if (latestRatio !== stamp.latestRatio) return false;
+  if (stamp.extremes !== JSON.stringify(closeExtremes(pts.map((point) => point.c))) ||
+      stamp.endExtreme) return false;
   // Flip tags share the right margin: redraw in full when the new end label
   // would land on one, so the two never overlap.
   if ((stamp.flipYs || []).some((fy) => !Number.isFinite(fy) || Math.abs(fy - stamp.yOf(last.c)) < MARK_TAG_GAP)) return false;
@@ -222,20 +226,57 @@ function tryPatchLiveChart() {
     endLabel.setAttribute("y", y.toFixed(2));
     endLabel.textContent = formatPrice(last.c, d);
   }
-  if (state.activeIndex === stamp.n - 1) {
-    const hover = svg.querySelector(".hover-dot");
-    if (hover && hover.getAttribute("visibility") !== "hidden") {
-      hover.setAttribute("cy", y.toFixed(2));
-    }
-    const tip = el.plot.querySelector(".tooltip");
-    const value = tip && tip.querySelector(".tt-value");
-    if (value && !tip.hidden) {
-      value.textContent = formatPrice(last.c, d);
-      const box = svg.getBoundingClientRect();
-      if (box.height) tip.style.top = (y * (box.height / PLOT_H)) + "px";
-    }
-  }
   return true;
+}
+
+function barMoves(points, i, yieldSeries, filipino) {
+  const parts = [];
+  const add = (name, from, to) => {
+    const move = measureMove(from, to, 1);
+    if (!move) return;
+    const value = yieldSeries ? move.change : move.pct;
+    if (!Number.isFinite(value)) return;
+    parts.push(name + " " + (value < 0 ? "−" : "+") +
+      Math.abs(value).toFixed(yieldSeries ? 3 : 2) + (yieldSeries ? " pt" : "%"));
+  };
+  if (i > 0) add(filipino ? "Araw" : "Day", points[i - 1].c, points[i].c);
+  if (i < points.length - 1) add(filipino ? "Mula noon" : "Since then", points[i].c, points.at(-1).c);
+  return parts.join(" · ");
+}
+
+function unusualMoves(closes) {
+  const moves = new Map();
+  const swings = [];
+  for (let i = 1; i < closes.length; i++) {
+    const pct = measureMove(closes[i - 1], closes[i], 1)?.pct;
+    if (!Number.isFinite(pct)) continue;
+    const size = Math.abs(pct);
+    if (swings.length >= 10) {
+      const sorted = swings.slice(-20).sort((a, b) => a - b);
+      const mid = Math.floor(sorted.length / 2);
+      const median = (sorted[mid] + sorted[sorted.length - mid - 1]) / 2;
+      if (median > 0 && size >= 3 * median) moves.set(i, size / median);
+    }
+    swings.push(size);
+  }
+  return moves;
+}
+
+function turnWords(d) {
+  const e = d.onset?.evidence;
+  if (!e || ![e.score, e.drift, e.entryScore, e.entryDrift].every(Number.isFinite)) return "Trend started on this bar";
+  const prefix = d.yieldSeries ? "Yield trend" : "Trend";
+  return prefix + (e.held ? " held" : " started") + " · score " + e.score.toFixed(3) +
+    " vs " + e.entryScore + " · drift t " + e.drift.toFixed(2) + " vs " + e.entryDrift + " for entry";
+}
+
+function closeExtremes(closes) {
+  if (closes.length < 2 || !closes.every(Number.isFinite)) return [];
+  const high = Math.max(...closes);
+  const low = Math.min(...closes);
+  if (high === low) return [];
+  return [{ i: closes.lastIndexOf(high), kind: "High", offset: -1 },
+          { i: closes.lastIndexOf(low), kind: "Low", offset: 1 }];
 }
 
 function pullbackGuide(data) {
@@ -243,6 +284,36 @@ function pullbackGuide(data) {
   if (!data.trend?.pullback || data.trend.label === "neutral" || points.length < 20) return null;
   const mean = points.slice(-20).reduce((sum, p) => sum + p.c, 0) / 20;
   return { mean, start: points.length - 20, reference: points.length - 11 };
+}
+
+function swipeTarget(symbols, current, dx, dy, elapsed) {
+  if (!symbols.length || elapsed > 500 || Math.abs(dx) < 60 || Math.abs(dx) < 2 * Math.abs(dy)) return null;
+  const index = symbols.findIndex((symbol) => symbol.toUpperCase() === current.toUpperCase());
+  const step = dx < 0 ? 1 : -1;
+  if (index < 0) return step === 1 ? symbols[0] : symbols.at(-1);
+  return symbols.length > 1 ? symbols[(index + step + symbols.length) % symbols.length] : null;
+}
+
+function bindChartSwipe(capture, symbol, clearMeasure) {
+  let start = null;
+  capture.addEventListener("touchstart", (event) => {
+    start = event.touches.length === 1 ? {touch: event.touches[0], time: event.timeStamp} : null;
+  }, {passive: true});
+  capture.addEventListener("touchcancel", () => { start = null; });
+  capture.addEventListener("touchend", (event) => {
+    const origin = start;
+    start = null;
+    if (!origin || event.touches.length || state.loading || !capture.isConnected) return;
+    const end = event.changedTouches[0];
+    if (!end || end.identifier !== origin.touch.identifier) return;
+    const next = swipeTarget(shownWatchSymbols(), symbol, end.clientX - origin.touch.clientX,
+      end.clientY - origin.touch.clientY, event.timeStamp - origin.time);
+    if (!next) return;
+    event.preventDefault();  // suppress the tap used to start a measurement
+    clearMeasure();
+    el.input.value = next;
+    loadChart(next);
+  }, {passive: false});
 }
 
 function drawChart(opts = {}) {
@@ -371,6 +442,8 @@ function drawChart(opts = {}) {
       coords,
       yOf,
       baseY: M.top + IH,
+      extremes: JSON.stringify(closeExtremes(closes)),
+      endExtreme: closes.at(-1) === Math.max(...closes) || closes.at(-1) === Math.min(...closes),
       marked: Boolean(d.trend?.pullback) || marks.some((m) => !m.flip),
       flipYs: marks.filter((m) => m.flip)
         .map((m) => Math.max(M.top, Math.min(M.top + IH, yOf(m.level)))),
@@ -409,6 +482,25 @@ function drawChart(opts = {}) {
        `L ${coords[0].x.toFixed(2)} ${M.top + IH} Z`,
   }));
   svg.append(svgEl("path", { class: "series-line", d: linePath }));
+
+  const unusual = unusualMoves(closes);
+  if (svg._apdLive) svg._apdLive.latestRatio = unusual.get(n - 1);
+  for (const [i] of unusual) {
+    const x = coords[i].x;
+    const base = M.top + IH;
+    svg.append(svgEl("line", {class: "unusual-move", x1: x, x2: x, y1: base + 1, y2: base + 7,
+      stroke: "currentColor", "stroke-width": 2}));
+  }
+  const extremes = closeExtremes(closes);
+  for (const {i, kind, offset} of extremes) {
+    const {x, y} = coords[i];
+    const tip = y + offset * 7;
+    const base = tip + offset * 6;
+    const marker = svgEl("path", {class: "close-extreme", fill: "currentColor",
+      d: `M${x} ${tip}L${x - 4} ${base}H${x + 4}Z`});
+    marker.setAttribute("aria-label", kind + " · " + formatPrice(closes[i], d));
+    svg.append(marker);
+  }
 
   const guide = pullbackGuide(state.data);
   if (guide) {
@@ -454,7 +546,7 @@ function drawChart(opts = {}) {
       class: "onset-dot" + dirCls, cx: oc.x, cy: oc.y, r: 5.5,
     });
     const title = svgEl("title");
-    title.textContent = `Trend started ${fullFmt.format(toDate(oc.point.t))}` +
+    title.textContent = turnWords(d) + " · " + fullFmt.format(toDate(oc.point.t)) +
       (Number.isFinite(d.onset.run) ? ` (${d.onset.run} bars)` : "");
     ring.append(title);
     svg.append(ring);
@@ -528,10 +620,12 @@ function drawChart(opts = {}) {
   volLine.className = "tt-sub";
   const onsetLine = document.createElement("div");
   onsetLine.className = "tt-sub";
-  onsetLine.textContent = "Trend started on this bar";
+  onsetLine.textContent = turnWords(d);
   const qualityLine = document.createElement("div");
   qualityLine.className = "tt-sub";
-  tooltip.append(dateLine, row, volLine, onsetLine, qualityLine);
+  const moveLine = document.createElement("div");
+  moveLine.className = "tt-sub tt-moves";
+  tooltip.append(dateLine, row, moveLine, volLine, onsetLine, qualityLine);
   el.plot.append(tooltip);
 
   // endpoint label lives in the SVG so it tracks the plot's own scale
@@ -582,8 +676,17 @@ function drawChart(opts = {}) {
         ? ` (${(volume / volMed).toFixed(1)}× usual)` : "";
       volLine.textContent = `Vol ${shareFmt.format(volume)}${ratioTxt}`;
     }
+    moveLine.textContent = barMoves(coords.map((p) => p.point), i, d.yieldSeries || d.unit === "%",
+      typeof wikaOn === "function" && wikaOn());
+    moveLine.hidden = !moveLine.textContent;
     onsetLine.hidden = i !== onsetIdx;
     const barNotes = [...(qualityByBar.get(i) || []), ...(rolls.includes(i) ? [ROLL_NOTE] : [])];
+    if (unusual.has(i)) barNotes.push(unusual.get(i).toFixed(1) + "× the usual daily move");
+    const extreme = extremes.find((mark) => mark.i === i);
+    if (extreme) {
+      const gap = coords[n - 1].point.c - c.point.c;
+      barNotes.push(extreme.kind + " · to latest " + formatDelta(gap, d));
+    }
     qualityLine.hidden = !barNotes.length;
     qualityLine.textContent = barNotes.join(" · ");
     tooltip.hidden = false;
@@ -634,6 +737,7 @@ function drawChart(opts = {}) {
     measureLine.setAttribute("visibility", "hidden");
     if (measureNote) { measureNote.hidden = true; measureNote.textContent = ""; }
   };
+  bindChartSwipe(capture, d.symbol, clearMeasure);
   capture.addEventListener("click", (ev) => {
     const i = indexFromEvent(ev);
     if (measureStart === null) {

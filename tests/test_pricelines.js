@@ -45,4 +45,24 @@ assert.equal(app.holdingCostMark(native, native, [holding]).text, "Cost USD 10")
 assert.equal(app.holdingCostMark(native, peso, [holding]).level, 510);
 assert.equal(app.holdingCostMark(native, native, [{ ...holding, currency: "EUR" }]), null);
 assert.equal(app.holdingCostMark(native, native, [{ ...holding, symbol: "OTHER" }]), null);
+// Even in monochrome, a shared level has two lines and distinct tags.
+function svgEl(type, attrs = {}) {
+  return { type, attrs, children: [], append(...nodes) { this.children.push(...nodes); },
+    getAttribute(k) { return attrs[k]; }, setAttribute(k, v) { attrs[k] = v; } };
+}
+Object.assign(app, { M: { top: 20, left: 20 }, IW: 400, IH: 300, PLOT_W: 520, svgEl });
+const svg = svgEl("svg");
+app.drawMarks(svg, [false, true].map(alarm => ({ alarm, level: 100, text: "100" })),
+  { lo: 50, hi: 150, yOf: () => 140, endLabel: svgEl("text", { y: 180 }) });
+const [line, alarm, lineTag, alarmTag] = svg.children;
+assert.notEqual(line.attrs.y1, alarm.attrs.y1);
+assert.doesNotMatch(lineTag.attrs.class, /alarm-tag/);
+assert.match(alarmTag.attrs.class, /alarm-tag/);
+assert.match(alarmTag.children.at(-1).textContent, /🔔/);
+const css = fs.readFileSync(path.join(__dirname, "../static/app.css"), "utf8");
+const contrast = css.split("@media (forced-colors: active), (prefers-contrast: more) {").at(1);
+assert.match(contrast, /\.price-line \{[^}]*stroke-dasharray: none/);
+assert.match(contrast, /\.alarm-line \{[^}]*stroke-dasharray: 9 6/);
+assert.match(contrast, /\.alarm-tag rect \{ fill: CanvasText/);
+assert.match(contrast, /\.alarm-tag text \{ fill: Canvas;/);
 console.log("test_pricelines ok");

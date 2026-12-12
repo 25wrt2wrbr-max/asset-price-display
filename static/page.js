@@ -194,6 +194,33 @@ function renderAll(opts = {}) {
   const overnight = v === d && typeof ondoOvernightPrice === "function" ? ondoOvernightPrice(d) : null;
   el.hero.textContent = formatPrice(overnight != null ? overnight : last.c, v);
   el.hero.title = overnight != null ? "Overnight price via Ondo: " + ondoOvernightWords(d) : "";
+  const venue = document.getElementById("venueCheck");
+  if (venue) {
+    const check = d.venueCheck;
+    const latest = d.points.at(-1);
+    const gap = check?.price > 0 && latest?.t === check.t ? Math.abs(latest.c / check.price - 1) : Infinity;
+    venue.hidden = d.source !== "Yahoo" || !!d.cached || d.staleDays != null || !(gap <= 0.01);
+    venue.textContent = venue.hidden ? "" : "2 venues agree";
+    venue.title = venue.hidden ? "" : "Yahoo " + formatPrice(latest.c, d) + " and " +
+      check.source + " " + formatPrice(check.price, d) + " are within 1% on the same daily bar.";
+  }
+  const pesoGapPill = document.getElementById("weekendPesoGap");
+  if (pesoGapPill) {
+    const gap = weekendPesoGap(d);
+    pesoGapPill.hidden = !gap;
+    pesoGapPill.textContent = gap ? "USDC vs Friday USD " + (gap.pct >= 0 ? "+" : "−") +
+      Math.abs(gap.pct).toFixed(2) + "%" : "";
+    pesoGapPill.title = gap ? "Coins.ph USDC/PHP on " + sessionDay(gap.stamp, "Asia/Manila") +
+      " · " + formatPrice(gap.weekend, d) +
+      " vs Friday’s Wise USD/PHP " + formatPrice(gap.friday, d) : "";
+  }
+  const gapPill = document.getElementById("ondoGap");
+  if (gapPill) {
+    const gap = overnight == null ? null : ondoGapPct(d);
+    gapPill.hidden = gap == null;
+    gapPill.textContent = gap == null ? "" : "Overnight " + (gap >= 0 ? "+" : "−") + Math.abs(gap).toFixed(2) + "%";
+    gapPill.title = gap == null ? "" : ondoOvernightWords(d) + " vs last close " + formatPrice(last.c, d);
+  }
 
   // The delta is the *window's* move -- the first drawn close to the latest --
   // not the last session's. It is the same pair the watchlist row and the
@@ -262,6 +289,7 @@ function renderAll(opts = {}) {
   // The 1-day chip is the newest close over the one before it, so a live
   // tick has to redraw it. The badge and the odds stay on the full re-read.
   drawQuickStats();
+  if (typeof drawCoinContributions === "function") drawCoinContributions(v);
   // Fee / break-even lines follow the newest close on live ticks too.
   drawPseFees();
   // Sell-net / board-lot hero lines track the live price.

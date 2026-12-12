@@ -93,6 +93,8 @@
     </details>
     <p class="overnight-gap" id="overnightGap" hidden></p>
     <div class="rates-strip" id="ratesStrip" role="group" aria-label="Peso cash rates" hidden></div>
+    <div class="morning-ribbon" id="pesoPairs" role="group" aria-label="Peso pairs" hidden></div>
+    <div class="morning-ribbon" id="treasuryTenors" role="group" aria-label="US Treasury futures" hidden></div>
     <div class="commodity-shelf" id="commodityShelf" role="group" aria-label="Commodity shortcuts" hidden></div>
     <div class="staleness-strip" id="stalenessStrip" hidden></div>
     <p class="yield-curve-chip" id="yieldCurveChip" hidden></p>
@@ -168,7 +170,11 @@
         <p class="digest-line" id="chartDigestLine" hidden></p>
 
         <p class="hero" id="hero" hidden>—</p>
+        <span id="venueCheck" class="stay-pill" hidden></span>
+        <span id="weekendPesoGap" class="stay-pill" hidden></span>
+        <span id="ondoGap" class="stay-pill" hidden></span>
         <p class="hero-delta" id="heroDelta" hidden></p>
+        <div id="coinContributions" hidden></div>
         <!-- Chart directly under the price; extras sit in fold-outs below. -->
         <div class="plot" id="plot">
           <div class="empty-plot" id="emptyPlot">
@@ -513,6 +519,7 @@
 <script src="static/pricelines.js"></script>
 <script src="static/glance.js"></script>
 <script src="static/holdout.js"></script>
+<script src="static/marketstrips.js"></script>
 <script src="static/desk.js"></script>
 <script src="static/desk-watch.js"></script>
 <script src="static/deskextras.js"></script>

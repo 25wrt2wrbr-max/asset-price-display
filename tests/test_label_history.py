@@ -57,6 +57,14 @@ class LabelHistoryTests(unittest.TestCase):
         self.assertIsNone(labels[30])           # 30 bars cannot hold three months
         self.assertIsNotNone(labels[-1])
 
+    def test_coin_strip_uses_calendar_months_like_chart(self):
+        import labelhistory
+        data = {"source": "Binance", "type": "CRYPTOCURRENCY", "points": []}
+        with mock.patch.object(labelhistory.S, "chart_data", return_value=data), \
+             mock.patch.object(onset, "history_windows", return_value=[]) as walk:
+            labelhistory.build("BTC-USD")
+            self.assertEqual(3, walk.call_args.kwargs["months"])
+
     def test_summary(self):
         out = onset.history_summary([None, "neutral", "bullish", "bullish", "neutral", "bearish"])
         self.assertEqual(out["bars"], 5)

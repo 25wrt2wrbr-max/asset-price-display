@@ -87,6 +87,33 @@ function wireInstallButton() {
   });
 }
 
+// The desk and movers start hidden until their data arrives.
+function revealAppShortcut() {
+  const id = location.hash.slice(1);
+  if (!["watchHeading", "morningDesk", "moversBox"].includes(id)) return;
+  const target = document.getElementById(id);
+  if (!target) return;
+  if (!target.hidden) {
+    target.scrollIntoView({block: "start"});
+    return;
+  }
+  if (id === "moversBox") document.getElementById("watchHeading")?.scrollIntoView({block: "start"});
+  const observer = new MutationObserver(() => {
+    if (target.hidden) return;
+    stop();
+    if (location.hash === "#" + id) target.scrollIntoView({block: "start"});
+  });
+  const cancelEvents = ["pointerdown", "wheel", "keydown", "hashchange"];
+  const timer = setTimeout(stop, 30000);
+  function stop() {
+    clearTimeout(timer);
+    observer.disconnect();
+    for (const name of cancelEvents) window.removeEventListener(name, stop);
+  }
+  for (const name of cancelEvents) window.addEventListener(name, stop, {once: true});
+  observer.observe(target, {attributes: true, attributeFilter: ["hidden"]});
+}
+
 if (typeof window !== "undefined" && typeof module === "undefined") {
   window.addEventListener("beforeinstallprompt", (ev) => {
     ev.preventDefault();          // the button opens it, not the browser bar
@@ -104,9 +131,9 @@ if (typeof window !== "undefined" && typeof module === "undefined") {
   if (navigator.serviceWorker && window.isSecureContext) {
     navigator.serviceWorker.register("/static/sw.js", { scope: "/" }).catch(() => {});
   }
-  const boot = () => { wireInstallButton(); drawInstallButton(); };
+  const boot = () => { wireInstallButton(); drawInstallButton(); revealAppShortcut(); };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
   else boot();
 }
 
-if (typeof module !== "undefined") module.exports = { installMode, installHelp };
+if (typeof module !== "undefined") module.exports = { installMode, installHelp, revealAppShortcut };

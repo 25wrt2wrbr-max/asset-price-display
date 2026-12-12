@@ -106,7 +106,7 @@ def _load_locked() -> None:
         if isinstance(data, dict):
             for name, entry in data.items():
                 if isinstance(entry, dict) and isinstance(entry.get("days"), dict):
-                    days = {day: list(v) for day, v in entry["days"].items()
+                    days = {day: list(v) + [0] * (7 - len(v)) for day, v in entry["days"].items()
                             if _good_day(v)}
                     last = entry.get("last")
                     _stats[name] = {"last": dict(last) if isinstance(last, dict) else {},
@@ -124,8 +124,8 @@ def _load_locked() -> None:
 
 
 def _good_day(value) -> bool:
-    """A day's record: [calls, failures, attempts timed, total s, slowest s]."""
-    return (isinstance(value, list) and len(value) == 5
+    """A day's record: [calls, failures, attempts timed, total s, slowest s, checked bars, flagged bars]."""
+    return (isinstance(value, list) and len(value) in (5, 7)
             and all(isinstance(x, (int, float)) for x in value))
 
 
@@ -153,7 +153,7 @@ def _prune_locked(now: float) -> None:
 
 def record(source: str, ok: int = 0, failed: int = 0,
            seconds: float | None = None, error: str | None = None,
-           now: float | None = None) -> None:
+           now: float | None = None, *, checked: int = 0, flagged: int = 0) -> None:
     """Add `ok` answered and `failed` unanswered calls to `source`'s tally.
 
     `seconds` is how long the whole attempt took (one browser run can carry
@@ -166,8 +166,9 @@ def record(source: str, ok: int = 0, failed: int = 0,
         with _lock:
             _load_locked()
             entry = _stats.setdefault(name, {"last": {}, "days": {}})
-            # [calls, failures, attempts timed, total seconds, slowest seconds]
-            day = entry["days"].setdefault(_today(now), [0, 0, 0, 0.0, 0.0])
+            day = entry["days"].setdefault(_today(now), [0, 0, 0, 0.0, 0.0, 0, 0])
+            day[5] += checked
+            day[6] += flagged
             day[0] += int(ok) + int(failed)
             day[1] += int(failed)
             if seconds is not None:
@@ -229,10 +230,12 @@ def flush() -> None:
 
 
 def _sum(days: dict, since: str) -> dict:
-    calls = failed = timed_n = 0
+    calls = failed = timed_n = checked = flagged = 0
     total = slowest = 0.0
-    for day, (c, f, n, t, s) in days.items():
+    for day, (c, f, n, t, s, bars, bad) in days.items():
         if day >= since:
+            checked += bars
+            flagged += bad
             calls += c
             failed += f
             timed_n += n
@@ -240,6 +243,8 @@ def _sum(days: dict, since: str) -> dict:
             slowest = max(slowest, s)
     return {
         "calls": calls,
+        "checkedBars": checked,
+        "flaggedBars": flagged,
         "failed": failed,
         "failRate": round(failed / calls, 4) if calls else None,
         "avgSeconds": round(total / timed_n, 3) if timed_n else None,

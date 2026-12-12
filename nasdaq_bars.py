@@ -168,7 +168,7 @@ def chart(ticker: str, span: str = "3mo", interval: str = "1d",
         "trend": call,
         "source": SOURCE,
         "quality": quality.check([p["t"] for p in points],
-                                 [p["c"] for p in points], bar_volumes),
+                                 [p["c"] for p in points], bar_volumes, source=SOURCE),
     }
 
 

@@ -57,3 +57,15 @@ console.log("label strip: ok");
   assert.equal(box.boughtRibbon(h,"1970-01-04"),null);
   assert.equal(box.boughtRibbon(h,null),null);
 }
+const hist = require("node:vm").createContext({sessionDay:require("../static/peso.js").sessionDay});
+require("node:vm").runInContext(require("node:fs").readFileSync(path.join(__dirname,"../static/labelstrip.js"),"utf8"),hist);
+const sample = {tuningEnd:"2026-10-30", t:[29,30,31].map(d => Date.UTC(2026,9,d,16)/1000), labels:L("nun")};
+assert.equal(hist.firstUnseen(sample,0),2);
+assert.equal(hist.firstUnseen({...sample, timezone:"Asia/Manila"},0),1);
+assert.equal(hist.firstUnseen({...sample, tuningEnd:"2027-01-01"},0),-1);
+assert.equal(hist.postTuningRate(L("nuudd"),1).rate,100/3);
+assert.equal(hist.postTuningRate(L("nu-d"),2),null);
+assert.equal(hist.postTuningRate(L("nuud"),-1),null);
+assert.equal(hist.postTuningRate(L("nuud"),3),null);
+assert.deepEqual(labelRuns(L("uuuu"),[false,true,true,false]).map(r=>r.to),[0,2,3]);
+assert.equal(labelRuns(L("uuuu")).length,1);

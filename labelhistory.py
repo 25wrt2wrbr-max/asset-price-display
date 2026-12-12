@@ -14,6 +14,7 @@ is, so the strip says what the badge says.
 
 from __future__ import annotations
 
+import holdout
 import nasdaq_bars
 import onset
 import pse
@@ -41,7 +42,8 @@ def build(symbol: str) -> dict:
     volumes = [p.get("v") or 0.0 for p in full]
     # The same window rule `chart_route` gives the badge for this source.
     months = (S.SPAN_MONTHS[WINDOW_SPAN]
-              if data.get("source") in ("Yahoo", nasdaq_bars.SOURCE) else None)
+              if (data.get("source") in ("Yahoo", nasdaq_bars.SOURCE)
+                  or data.get("type") == "CRYPTOCURRENCY") else None)
     days = pse.RANGE_DAYS[WINDOW_SPAN]
     windows = list(onset.history_windows(stamps, closes, volumes, first=len(tail),
                            days=days, months=months))
@@ -55,6 +57,8 @@ def build(symbol: str) -> dict:
         "inverted": inverted,
         "t": stamps[len(tail):],
         "labels": labels,
+        "tuningEnd": holdout.SINCE,
+        "baselineChanges": holdout.BASE_CHANGES,
         "tailTimes": stamps[:len(tail)],
         "windowStarts": [start for start, _ in windows],
         "held": [bool(call and call.get("held")) for _, call in windows],
@@ -79,7 +83,7 @@ def history(symbol: str, fresh: bool = False) -> dict:
     """`build`, memoised for an hour under its own key. `fresh` drops the
     memo first: the page asks for that when its badge no longer matches the
     strip's newest label."""
-    key = f"labelhistory:windows-v1:{symbol.strip().upper()}"
+    key = f"labelhistory:windows-v2:{symbol.strip().upper()}"
     if fresh:
         with S._cache_lock:
             S._cache.pop(key, None)

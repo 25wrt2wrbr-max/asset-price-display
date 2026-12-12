@@ -27,3 +27,27 @@ const man = JSON.parse(fs.readFileSync(path.join(__dirname, "../static/manifest.
 assert.equal(man.display, "standalone");
 for (const icon of man.icons) assert.ok(fs.existsSync(path.join(__dirname, "..", icon.src)), icon.src);
 console.log("test_install ok");
+
+assert.deepEqual(man.shortcuts.map((s) => s.name), ["Watchlist", "Desk", "Movers"]);
+for (const link of man.shortcuts) {
+  assert.ok(link.url.startsWith("/#"));
+  assert.ok(html.includes('id="' + link.url.slice(2) + '"'));
+}
+const { revealAppShortcut } = require("../static/install.js");
+const visits = [];
+let reveal;
+global.window = {addEventListener() {}, removeEventListener() {}};
+global.MutationObserver = class {
+  constructor(fn) { reveal = fn; }
+  observe() {}
+  disconnect() {}
+};
+const moverBox = {hidden: true, scrollIntoView() {visits.push("movers");}};
+global.location = {hash: "#moversBox"};
+global.document = {getElementById: (id) => id === "moversBox" ? moverBox :
+  {scrollIntoView() {visits.push("watch");}}};
+revealAppShortcut();
+assert.deepEqual(visits, ["watch"]);
+moverBox.hidden = false;
+reveal();
+assert.deepEqual(visits, ["watch", "movers"]);

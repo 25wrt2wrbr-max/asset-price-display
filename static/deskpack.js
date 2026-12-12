@@ -628,12 +628,18 @@ function drawAseanPresets(d) {
 
 /* ---- DOM: rail --------------------------------------------------------- */
 
+function currentHoldingPrice(data) {
+  if (!data || data.cached || data.staleDays != null || data.stale > 0) return null;
+  const price = data.points?.at(-1)?.c;
+  return Number.isFinite(price) && price > 0 ? price : null;
+}
+
 function holdingAllocation(positions, rates) {
   const sums = { bullish: 0, neutral: 0, bearish: 0 };
   let covered = 0;
   for (const { holding, data } of positions) {
     const label = data?.trend?.label;
-    const value = holding.shares * data?.points?.at(-1)?.c * rates.get(data?.currency);
+    const value = holding.shares * currentHoldingPrice(data) * rates.get(data?.currency);
     if (!Object.hasOwn(sums, label) || data.yieldSeries || data.unit === "%" ||
         !(value > 0) || !Number.isFinite(value)) continue;
     sums[label] += value;
@@ -667,7 +673,7 @@ async function drawHoldingAllocation(holdings) {
     if (currency === unit || !/^[A-Z]{3}$/.test(currency)) continue;
     const fx = await togetherData(currency + unit + "=X");
     if (box._allocationRun !== run) return;
-    rates.set(currency, fx?.points?.at(-1)?.c);
+    rates.set(currency, currentHoldingPrice(fx));
   }
   const { sums, covered } = holdingAllocation(positions, rates);
   box.textContent = `Value by label · ${covered}/${holdings.length} holdings priced`;
@@ -1011,5 +1017,7 @@ if (typeof module !== "undefined") {
     wireModeToggle,
     MODE_KEY,
     stopPillParts,
+    currentHoldingPrice,
+    holdingAllocation,
   };
 }

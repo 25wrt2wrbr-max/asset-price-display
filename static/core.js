@@ -161,6 +161,14 @@ const BASIS_WORDS = {
 
 /* Ondo's overnight price per share (server: ondo_quote.py), or null. It is
    shown as the price now; the chart line and the label stay on the closes. */
+function ondoGapPct(d) {
+  const price = ondoOvernightPrice(d);
+  const close = d?.points?.at(-1)?.c;
+  if (!price || d.lastBarBasis !== "overnight" || d.cached || d.staleDays != null ||
+      !Number.isFinite(close) || close <= 0) return null;
+  return (price / close - 1) * 100;
+}
+
 function ondoOvernightPrice(d) {
   const q = d && d.ondoOvernight;
   return q && Number.isFinite(q.price) && q.price > 0 ? q.price : null;
@@ -430,7 +438,7 @@ function chartQuietSig(d) {
     pts.length, last && last.t, last && last.c, last && last.v,
     t.label, t.score, t.held, t.significance, t.pullback, t.lean, t.agreement,
     pp.probability, pp.cost,
-    h.action, quality,
+    h.action, quality, d.venueCheck?.source, d.venueCheck?.t, d.venueCheck?.price,
     d.livePrice, d.prePrice, d.afterPrice,
     d.ondoOvernight && d.ondoOvernight.price,
     d.minInvestment, d.boardLot, d.marketPrice,

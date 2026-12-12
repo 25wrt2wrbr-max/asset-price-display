@@ -17,6 +17,27 @@ let pesoFxAt = 0;          // when the rate was last read
 const PESO_FX_TTL = 15 * 60 * 1000;
 let pesoMemo = { from: null, fx: null, price: null, out: null };
 
+function weekendPesoGap(data, now = Date.now()) {
+  const proxy = data?.weekendProxy;
+  if (data?.source !== "Wise" || !["PHP=X", "USDPHP=X"].includes(data.symbol) ||
+      data.cached || data.staleDays != null || proxy?.source !== "Coins.ph" ||
+      proxy.pair !== "USDC/PHP") return null;
+  // Both feeds use midnight UTC as the key for each Manila date.
+  const day = Math.floor((now / 1000 + 8 * 3600) / 86400) * 86400;
+  const weekday = new Date(day * 1000).getUTCDay();
+  if (weekday !== 0 && weekday !== 6) return null;
+  const latest = data.points?.at(-1);
+  if (!latest || proxy.stamps?.at(-1) !== latest.t || proxy.age > 120) return null;
+  // At the start of Sunday in Manila, Saturday's candle is open until 08:00.
+  const saturdayOpen = weekday === 0 && now < day * 1000 && latest.t === day - 86400 &&
+    Number.isFinite(proxy.age) && proxy.age >= 0;
+  if (latest.t !== day && !saturdayOpen) return null;
+  const friday = day - (weekday === 6 ? 1 : 2) * 86400;
+  const rate = data.points.find((p) => p.t === friday)?.c;
+  if (!(rate > 0 && latest.c > 0) || !Number.isFinite(rate + latest.c)) return null;
+  return { stamp: latest.t, friday: rate, weekend: latest.c, pct: (latest.c / rate - 1) * 100 };
+}
+
 function pesoEligible(d) {
   if (!d || d.currency !== "USD" || d.yieldSeries || d.unit === "%") return false;
   const sym = String(d.symbol || "");
@@ -138,4 +159,4 @@ function pesoNote() {
   });
 })();
 
-if (typeof module !== "undefined") module.exports = { pesoEligible, pesoRates, convertToPeso, sessionDay };
+if (typeof module !== "undefined") module.exports = { weekendPesoGap, pesoEligible, pesoRates, convertToPeso, sessionDay };

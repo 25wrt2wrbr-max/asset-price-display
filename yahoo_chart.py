@@ -443,7 +443,7 @@ def chart_quality(points: list[dict], volumes: list, meta: dict, interval: str) 
         return []
     kind = str(meta.get("instrumentType") or "").upper()
     return quality.check([p["t"] for p in points], [p["c"] for p in points],
-                         volumes, volume=kind in ("EQUITY", "ETF"))
+                         volumes, volume=kind in ("EQUITY", "ETF"), source="Yahoo Finance")
 
 
 def session_window(meta: dict, last_stamp: int) -> dict | None:
@@ -823,6 +823,22 @@ def yahoo_is_wrong(symbol: str, data: dict,
     if ours is None or not truth:
         return False
     return abs(ours - truth) / abs(truth) > S.REROUTE_GAP
+
+
+def venue_check(yahoo: dict, coin: dict | None) -> dict | None:
+    """Same-day second quote after the series identity check passed."""
+    if not coin or coin.get("cached") or coin.get("staleDays") is not None:
+        return None
+    if (coin.get("symbol") != yahoo.get("symbol") or coin.get("currency") != yahoo.get("currency")
+            or coin.get("source") not in ("Binance", "Kraken")):
+        return None
+    if not yahoo.get("points") or not coin.get("points"):
+        return None
+    last, other = yahoo["points"][-1], coin["points"][-1]
+    price = _series_close(other)
+    if price is None or last.get("t") is None or last["t"] != other.get("t"):
+        return None
+    return {"source": coin["source"], "t": last["t"], "price": price}
 
 
 def fill_missing_days(yahoo: dict, coin: dict | None, interval: str) -> dict:

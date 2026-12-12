@@ -63,3 +63,6 @@ for (let i = 6; i < 30; i++) run(`logFirings([{ id: "h", symbol: "AAA", target: 
 assert.equal(run("loadAlarmHistory().length"), 12);
 assert.equal(run("loadAlarmHistory()[0].at"), 29);
 console.log("alarm history ok");
+const repeated = data([100, 106, 106]);
+repeated.points[2].t = 2;
+assert.equal(ctx.settledBars(repeated), null);

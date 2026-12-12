@@ -8,6 +8,11 @@
   "display": "standalone",
   "background_color": "#f9f9f7",
   "theme_color": "#157a43",
+  "shortcuts": [
+    { "name": "Watchlist", "url": "/#watchHeading" },
+    { "name": "Desk", "url": "/#morningDesk" },
+    { "name": "Movers", "url": "/#moversBox" }
+  ],
   "icons": [
     {
       "src": "/static/icon-192.png",
