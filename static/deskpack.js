@@ -11,6 +11,7 @@ const MODE_KEY = "apd-desk-mode-v2";
 const HOLDINGS_KEY = "apd-holdings";
 const WATCH_LISTS_KEY = "apd-watch-lists";
 const CASH_PLANNER_KEY = "apd-cash-planner";
+const STOP_PLANNER_KEY = "apd-stop-planner";   // { symbol: stop price text }
 
 const COMMO_SYMBOLS = [
   ["GC=F", "Gold"],
@@ -353,18 +354,25 @@ function drawBuyPlanner(d) {
   const price = chartPhpPrice(d);
   const show = isPseChart(d) && Number.isFinite(price);
   root.hidden = !show;
-  if (!show) {
-    body.textContent = "";
-    return;
-  }
+  // Hidden, not cleared: the form stays bound, so the next PSE chart shows it.
+  if (!show) return;
   if (!root.dataset.bound) {
     root.dataset.bound = "1";
+    /* Open by default so the cash and stop boxes are in sight; a fold by
+       the user is remembered. */
+    try { root.open = localStorage.getItem("buyPlannerFolded") !== "1"; } catch { root.open = true; }
+    root.addEventListener("toggle", () => {
+      try { localStorage.setItem("buyPlannerFolded", root.open ? "0" : "1"); } catch {}
+    });
     const form = document.createElement("form");
     form.className = "buy-planner-form";
     form.innerHTML = '<label for="buyPlannerCash">Cash (₱)</label>'
       + '<input id="buyPlannerCash" type="text" inputmode="decimal" autocomplete="off" spellcheck="false">'
+      + '<label for="buyPlannerStop">Stop (₱)</label>'
+      + '<input id="buyPlannerStop" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="optional">'
       + '<button class="ghost-btn" type="submit">Plan</button>'
-      + '<p class="buy-planner-out" id="buyPlannerOut"></p>';
+      + '<p class="buy-planner-out" id="buyPlannerOut"></p>'
+      + '<p class="stop-pills" id="buyPlannerStopOut" role="status" hidden></p>';
     body.append(form);
     form.addEventListener("submit", (ev) => {
       ev.preventDefault();
@@ -381,8 +389,89 @@ function drawBuyPlanner(d) {
         redrawBuyPlannerOut();
       });
     }
+    const stopInp = document.getElementById("buyPlannerStop");
+    if (stopInp) {
+      stopInp.addEventListener("change", () => {
+        const sym = typeof state !== "undefined" && state.data && state.data.symbol;
+        if (sym) saveStopFor(sym, stopInp.value);
+        redrawBuyPlannerOut();
+      });
+    }
+  }
+  const stopInp = document.getElementById("buyPlannerStop");
+  if (stopInp && stopInp.dataset.symbol !== String(d.symbol || "")) {
+    stopInp.dataset.symbol = String(d.symbol || "");
+    stopInp.value = loadStopFor(d.symbol);
   }
   redrawBuyPlannerOut();
+}
+
+function loadStopMap() {
+  try {
+    const m = JSON.parse(localStorage.getItem(STOP_PLANNER_KEY) || "{}");
+    return m && typeof m === "object" && !Array.isArray(m) ? m : {};
+  } catch { return {}; }
+}
+
+function loadStopFor(symbol) {
+  const v = symbol ? loadStopMap()[symbol] : "";
+  return typeof v === "string" ? v : "";
+}
+
+function saveStopFor(symbol, text) {
+  const m = loadStopMap();
+  if (String(text || "").trim()) m[symbol] = String(text).trim();
+  else delete m[symbol];
+  try { localStorage.setItem(STOP_PLANNER_KEY, JSON.stringify(m)); } catch {}
+}
+
+/* Pills for the stop: shares bought, pesos lost at the stop, the same as a
+   share of the outlay. Full sentence on hover. Pure, so tests can read it. */
+function stopPillParts(plan, stopText, price, peso) {
+  const raw = Number(String(stopText || "").replace(/,/g, ""));
+  if (!String(stopText || "").trim()) return null;
+  if (!plan) return null;
+  if (!(raw > 0)) return { note: "Stop must be a price above zero." };
+  const r = typeof pseStopLoss === "function" ? pseStopLoss(price, plan.shares, raw) : null;
+  if (!r) return { note: "Stop must be a price above zero." };
+  if (r.above) {
+    return { note: `A stop at ${peso(r.stop)} is not below today's price ${peso(price)}, so it limits no loss.` };
+  }
+  const pct = r.lossPct.toFixed(2);
+  return {
+    pills: [
+      { cls: "stop-pill-shares", text: `${plan.shares.toLocaleString("en-US")} sh` },
+      { cls: "stop-pill-loss", text: `−${peso(r.loss)}` },
+      { cls: "stop-pill-pct", text: `−${pct}%` },
+    ],
+    hover: `Buy ${plan.shares} shares (${plan.lots} board lot${plan.lots === 1 ? "" : "s"}) at ${peso(price)} for ${peso(r.outlay)} with fees. `
+      + `Selling all at the stop ${peso(r.stop)} returns ${peso(r.sellNet)} after fees: a loss of ${peso(r.loss)}, ${pct}% of the outlay.`
+      + (Math.abs(r.stop - raw) > 1e-9 ? ` Your stop ${raw} snapped down to the nearest valid tick.` : ""),
+  };
+}
+
+function drawStopPills(plan, price, peso) {
+  const el = document.getElementById("buyPlannerStopOut");
+  const inp = document.getElementById("buyPlannerStop");
+  if (!el) return;
+  const parts = stopPillParts(plan, inp ? inp.value : "", price, peso);
+  el.textContent = "";
+  el.removeAttribute("title");
+  if (!parts) { el.hidden = true; return; }
+  el.hidden = false;
+  if (parts.note) { el.textContent = parts.note; return; }
+  el.title = parts.hover;
+  el.setAttribute("aria-label", parts.hover);
+  const lead = document.createElement("span");
+  lead.className = "stop-pill-lead";
+  lead.textContent = typeof wikaOn === "function" && wikaOn() ? "Kapag tinamaan ang stop" : "If the stop hits";
+  el.append(lead);
+  for (const p of parts.pills) {
+    const s = document.createElement("span");
+    s.className = "stop-pill " + p.cls;
+    s.textContent = p.text;
+    el.append(s);
+  }
 }
 
 function redrawBuyPlannerOut() {
@@ -392,19 +481,21 @@ function redrawBuyPlannerOut() {
   const price = chartPhpPrice(d);
   if (!out || !(price > 0) || typeof pseCashPlan !== "function") return;
   const cash = inp ? Number(String(inp.value || "").replace(/,/g, "")) : NaN;
-  if (!(cash > 0)) {
-    out.textContent = "Enter cash in pesos to see how many whole lots fit.";
-    return;
-  }
-  const plan = pseCashPlan(cash, price);
-  if (!plan) {
-    out.textContent = "Not enough cash for one board lot at this price, including fees.";
-    return;
-  }
   const nf = typeof Intl !== "undefined"
     ? new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP" })
     : null;
   const peso = (x) => (nf ? nf.format(x) : `₱${x.toFixed(2)}`);
+  if (!(cash > 0)) {
+    out.textContent = "Enter cash in pesos to see how many whole lots fit.";
+    drawStopPills(null, price, peso);
+    return;
+  }
+  const plan = pseCashPlan(cash, price);
+  drawStopPills(plan, price, peso);
+  if (!plan) {
+    out.textContent = "Not enough cash for one board lot at this price, including fees.";
+    return;
+  }
   out.textContent = `${plan.lots} lot${plan.lots === 1 ? "" : "s"} (${plan.shares} shares) · `
     + `outlay ${peso(plan.outlay)} · leftover ${peso(plan.leftover)} · `
     + `break-even ${plan.breakEven != null ? peso(plan.breakEven) : "—"} · `
@@ -537,6 +628,72 @@ function drawAseanPresets(d) {
 
 /* ---- DOM: rail --------------------------------------------------------- */
 
+function holdingAllocation(positions, rates) {
+  const sums = { bullish: 0, neutral: 0, bearish: 0 };
+  let covered = 0;
+  for (const { holding, data } of positions) {
+    const label = data?.trend?.label;
+    const value = holding.shares * data?.points?.at(-1)?.c * rates.get(data?.currency);
+    if (!Object.hasOwn(sums, label) || data.yieldSeries || data.unit === "%" ||
+        !(value > 0) || !Number.isFinite(value)) continue;
+    sums[label] += value;
+    covered++;
+  }
+  return { sums, covered };
+}
+
+async function drawHoldingAllocation(holdings) {
+  const box = document.getElementById("holdingAllocation");
+  if (!box || typeof togetherData !== "function") return;
+  const key = JSON.stringify(holdings.map((h) => [h.symbol, h.shares]));
+  if (box.dataset.key === key && Date.now() - Number(box.dataset.at) < 300000) return;
+  box.dataset.key = key;
+  box.dataset.at = String(Date.now());
+  const run = box._allocationRun = (box._allocationRun || 0) + 1;
+  box.hidden = !holdings.length;
+  box.textContent = holdings.length ? "Reading holding values…" : "";
+  if (!holdings.length) return;
+  const positions = [];
+  for (let i = 0; i < holdings.length; i += 4) {
+    const batch = holdings.slice(i, i + 4);
+    const charts = await Promise.all(batch.map((h) => togetherData(h.symbol)));
+    if (box._allocationRun !== run) return;
+    batch.forEach((holding, j) => positions.push({ holding, data: charts[j] }));
+  }
+  const currencies = [...new Set(positions.map((p) => p.data?.currency).filter(Boolean))];
+  const unit = currencies.length === 1 ? currencies[0] : "PHP";
+  const rates = new Map([[unit, 1]]);
+  for (const currency of currencies) {
+    if (currency === unit || !/^[A-Z]{3}$/.test(currency)) continue;
+    const fx = await togetherData(currency + unit + "=X");
+    if (box._allocationRun !== run) return;
+    rates.set(currency, fx?.points?.at(-1)?.c);
+  }
+  const { sums, covered } = holdingAllocation(positions, rates);
+  box.textContent = `Value by label · ${covered}/${holdings.length} holdings priced`;
+  if (!covered) return;
+  const total = Object.values(sums).reduce((a, b) => a + b, 0);
+  const bar = document.createElement("div");
+  bar.className = "holding-allocation";
+  const details = [];
+  for (const [label, value] of Object.entries(sums)) {
+    const pct = value / total * 100;
+    const detail = `${label} · ${pct.toFixed(1)}% · ${unit} ${value.toLocaleString(undefined, {maximumFractionDigits: 2})}`;
+    details.push(detail);
+    if (!value) continue;
+    const seg = document.createElement("span");
+    seg.className = "allocation-" + label;
+    seg.style.width = pct + "%";
+    seg.title = detail;
+    bar.append(seg);
+  }
+  bar.tabIndex = 0;
+  bar.title = details.join(" / ");
+  bar.setAttribute("role", "img");
+  bar.setAttribute("aria-label", bar.title);
+  box.append(bar);
+}
+
 function drawHoldingsBox() {
   const root = document.getElementById("holdingsBox");
   const list = document.getElementById("holdingsList");
@@ -570,6 +727,7 @@ function drawHoldingsBox() {
     }
     list.append(ul);
   }
+  drawHoldingAllocation(holdings);
   if (typeof drawTogether === "function") drawTogether(holdings);
   if (!root.dataset.bound) {
     root.dataset.bound = "1";
@@ -585,12 +743,20 @@ function drawHoldingsBox() {
         const avgCost = Number(costIn && costIn.value);
         const cur = state.data && state.data.currency;
         if (!sym || !(shares > 0) || !(avgCost > 0)) return;
-        const next = loadHoldings().filter((h) => h.symbol !== sym);
-        next.unshift({ symbol: sym, shares, avgCost, currency: cur || "PHP" });
+        const saved = loadHoldings();
+        const match = (h) => h.symbol.toUpperCase() === sym.toUpperCase();
+        const previous = saved.find(match);
+        const date = document.getElementById("holdingsBought");
+        const bought = (date && date.value) || (previous && previous.bought);
+        const next = saved.filter((h) => !match(h));
+        next.unshift({ symbol: sym, shares, avgCost, currency: cur || "PHP", ...(bought ? { bought } : {}) });
+        if (date) date.value = "";
         saveHoldings(next);
+        if (state.chartSymbol && typeof loadLabelStrip === "function") loadLabelStrip(state.chartSymbol);
         if (shIn) shIn.value = "";
         if (costIn) costIn.value = "";
         drawHoldingsBox();
+        if (typeof redrawChartForLines === "function") redrawChartForLines();
       });
     }
   }
@@ -844,5 +1010,6 @@ if (typeof module !== "undefined") {
     applyDeskMode,
     wireModeToggle,
     MODE_KEY,
+    stopPillParts,
   };
 }

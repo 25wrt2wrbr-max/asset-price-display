@@ -38,6 +38,11 @@ LENGTHS = {"1mo": (1, "month"), "3mo": (3, "month"), "6mo": (6, "month"),
            "1y": (1, "year"), "2y": (2, "year"), "5y": (5, "year"),
            "10y": (5, "year")}
 DAY = 86400
+# Wise's daily list can be late by hours with yesterday's close (2026-12-11:
+# no 00:00 UTC row at 08:30 UTC), so the day went missing from the chart.
+# The hourly list already has the 00:00 rate, which is the same close.
+HOURLY = ("https://wise.com/rates/history+live?source=%s&target=%s"
+          "&resolution=hourly&length=3&unit=day")
 
 # Many new connections go unanswered on some networks, so a quiet read gets
 # another beside it and the first answer wins.
@@ -101,6 +106,28 @@ def _read(url: str) -> list:
             return rows
 
 
+def fill_closes(rows: list, base: str, quote: str) -> list:
+    """`rows` with any missing 00:00 UTC close before the live rate taken
+    from Wise's hourly list; `rows` unchanged when nothing is missing."""
+    if len(rows) < 2:
+        return rows
+    live = int(rows[-1]["time"]) // 1000
+    last = int(rows[-2]["time"]) // 1000
+    if live % DAY == 0 or last >= live // DAY * DAY:
+        return rows
+    extra = []
+    for row in _read(HOURLY % (base, quote)) or []:
+        try:
+            stamp = int(row["time"]) // 1000
+        except (KeyError, TypeError, ValueError):
+            continue
+        if stamp % DAY == 0 and last < stamp < live:
+            extra.append(row)
+    if not extra:
+        return rows
+    return rows[:-1] + sorted(extra, key=lambda r: int(r["time"])) + rows[-1:]
+
+
 def daily_bars(rows: list) -> list:
     """Wise's rows as weekday closes; the last row is the rate now."""
     bars: dict[int, float] = {}
@@ -141,7 +168,7 @@ def usd_bars(code: str, now: float | None = None) -> list:
     try:
         if not rows or now - int(rows[-1]["time"]) / 1000 > MAX_AGE:
             return []
-        bars = daily_bars(rows)
+        bars = daily_bars(fill_closes(rows, "USD", code))
     except (KeyError, TypeError, ValueError) as exc:
         faults.note("wise leg", exc)
         return []
@@ -161,7 +188,7 @@ def chart(symbol: str, span: str, interval: str,
     try:
         if not rows or now - int(rows[-1]["time"]) / 1000 > MAX_AGE:
             return None
-        bars = daily_bars(rows)
+        bars = daily_bars(fill_closes(rows, base, quote))
         live = float(rows[-1]["value"])
     except (KeyError, TypeError, ValueError) as exc:
         faults.note("wise rows", exc)

@@ -29,6 +29,21 @@ function priceLinesFor(symbol) {
   return priceLines.filter((l) => lineSym(l.symbol) === key).sort((a, b) => a.price - b.price);
 }
 
+function holdingCostMark(data, shown, holdings) {
+  if (!data.currency || data.yieldSeries || data.unit === "%") return null;
+  const holding = holdings.find((h) => lineSym(h.symbol) === lineSym(data.symbol));
+  if (!holding || !(holding.shares > 0) || !(holding.avgCost > 0) ||
+      !Number.isFinite(Number(holding.avgCost))) return null;
+  const currency = lineSym(holding.currency);
+  let level = Number(holding.avgCost);
+  if (currency !== lineSym(shown.currency)) {
+    if (!shown.peso || currency !== lineSym(data.currency)) return null;
+    level *= shown.peso.rate;
+  }
+  if (!Number.isFinite(level)) return null;
+  return { cost: true, alarm: false, level, text: "Cost " + formatPrice(level, shown) };
+}
+
 /* Adds a line; the same price twice on one asset is kept once. Returns the
    line, or null when the price is not a number. */
 function addPriceLine(symbol, price) {
@@ -93,15 +108,18 @@ function drawMarks(svg, marks, { lo, hi, yOf, endLabel }) {
   const sorted = marks.slice().sort((a, b) => b.level - a.level || a.alarm - b.alarm);
   let colorIdx = 0;
   sorted.forEach((m) => {
-    m.color = m.flip ? "mark-flip" : "mark-c" + (colorIdx++ % MARK_COLORS);
+    m.color = m.cost ? "mark-cost" : m.pullback ? "mark-pullback" : m.flip ? "mark-flip" : "mark-c" + (colorIdx++ % MARK_COLORS);
     m.off = m.level > hi ? "▲ " : m.level < lo ? "▼ " : "";
     m.y = m.off ? (m.level > hi ? M.top : M.top + IH) : yOf(m.level);
     // A line sharing its price with an alarm sits just under it, so both show.
     if (!m.off && !m.alarm && !m.flip && marks.some((o) => o.alarm && o.level === m.level)) m.y += 2.5;
+    if (!m.off && m.cost && marks.some((o) => !o.cost && !o.alarm && o.level === m.level)) m.y -= 3;
+    // A flip line under an alarm at (nearly) the same height steps aside the same way.
+    if (!m.off && m.flip && marks.some((o) => o.alarm && Math.abs(yOf(o.level) - m.y) < 2)) m.y += 2.5;
   });
   // Solid lines first: a dashed alarm at the same price then shows both colours.
   for (const m of sorted.slice().sort((a, b) => a.alarm - b.alarm)) {
-    if (m.off) continue;
+    if (m.off || m.noLine) continue;
     svg.append(svgEl("line", {
       class: (m.flip ? "flip-line " : m.alarm ? "alarm-line " : "price-line ") + m.color, x1: x0, x2: x1, y1: m.y, y2: m.y,
     }));
@@ -117,7 +135,7 @@ function drawMarks(svg, marks, { lo, hi, yOf, endLabel }) {
     const text = svgEl("text", { x: tagX + 4, y, "dominant-baseline": "central" });
     text.textContent = m.off + (m.alarm ? "🔔 " : "") + m.text;
     const title = svgEl("title");
-    title.textContent = m.flip ? m.hover : (m.alarm ? "Price alarm " : "Price line ") + m.text;
+    title.textContent = m.cost ? "Average buy price · " + m.text.slice(5) : m.flip || m.pullback ? m.hover : (m.alarm ? "Price alarm " : "Price line ") + m.text;
     g.append(title, box, text);
     svg.append(g);
     // Some engines report 0 for an unmeasured label; estimate then.
@@ -187,11 +205,84 @@ function drawFlipChip() {
   if (!chip) return;
   const d = typeof state !== "undefined" ? state.data : null;
   const parts = d ? flipChipParts(d, (p) => formatPrice(p, d)) : null;
+  drawFlipBells();
   chip.hidden = !parts;
   if (!parts) { chip.textContent = ""; delete chip.dataset.hover; return; }
   chip.textContent = parts.text;
   chip.dataset.hover = parts.hover;
   chip.setAttribute("aria-label", parts.text + ". " + parts.hover);
+}
+
+/* ---- alarm at the flip price ----
+   One bell per flip level. A click arms a close-only alarm there: the flip is
+   about the newest close, so a passing intraday touch should not ring. The
+   flip level is worked out again each day; the alarm stays where it was set. */
+function flipBellSpecs(data, fmt, armed) {
+  const f = data && data.flip;
+  const now = data && data.trend && data.trend.label;
+  if (!f || !FLIP_WORD[now] || !data.symbol) return [];
+  const out = [];
+  for (const side of ["down", "up"]) {
+    const e = f[side];
+    if (!e || !Number.isFinite(e.price) || !FLIP_WORD[e.to]) continue;
+    // Snap away from the label: a down flip rounds down and an up flip rounds
+    // up, so the tick sits at or past the flip and a close there turns the label.
+    const target = typeof snapAlarmTarget === "function" ? snapAlarmTarget(data, e.price, side) : e.price;
+    const already = (armed || []).some((a) => a.symbol === data.symbol && !a.fired &&
+      Number.isFinite(a.target) && Math.abs(a.target - target) < 1e-9);
+    const price = fmt(target);
+    out.push({
+      side, target, already,
+      text: "🔔 " + (side === "down" ? "↓" : "↑"),
+      title: already
+        ? "An alarm is already set at " + price + ". Remove it in the alarm list below the chart."
+        : "Ring when a day closes " + (side === "down" ? "at or below " : "at or above ") + price +
+          ", where the label would turn " + FLIP_WORD[e.to] + ". The flip level moves each day; " +
+          "this alarm stays at " + price + ". Not a forecast.",
+    });
+  }
+  return out;
+}
+
+function drawFlipBells() {
+  const box = document.getElementById("flipBells");
+  if (!box) return;
+  const d = typeof state !== "undefined" ? state.data : null;
+  const armed = typeof alarms !== "undefined" ? alarms : [];
+  const specs = d ? flipBellSpecs(d, (p) => formatPrice(p, d), armed) : [];
+  box.textContent = "";
+  box.hidden = !specs.length;
+  for (const s of specs) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "flip-bell" + (s.already ? " is-set" : "");
+    b.textContent = s.text;
+    b.title = s.title;
+    b.setAttribute("aria-label", s.title);
+    b.setAttribute("aria-pressed", s.already ? "true" : "false");
+    b.addEventListener("click", () => setFlipAlarm(s.side));
+    box.append(b);
+  }
+}
+
+function setFlipAlarm(side) {
+  const d = typeof state !== "undefined" ? state.data : null;
+  const say = (t) => { if (typeof chartNotice === "function") chartNotice(t); };
+  const spec = d ? flipBellSpecs(d, (p) => formatPrice(p, d), typeof alarms !== "undefined" ? alarms : [])
+    .find((s) => s.side === side) : null;
+  if (!spec || typeof addAlarm !== "function") { say("No flip price to set an alarm at."); return; }
+  if (spec.already) { say(spec.title); return; }
+  // Asked inside the click, the only moment a browser lets a page ask.
+  try {
+    if (typeof Notification !== "undefined" && Notification.permission === "default") Notification.requestPermission();
+  } catch {}
+  if (typeof unlockAlarmAudio === "function") unlockAlarmAudio();
+  const a = addAlarm(d, spec.target, "", true);
+  if (!a) { say("Could not set the alarm at this price."); return; }
+  if (typeof drawAlarms === "function") drawAlarms();
+  drawFlipBells();
+  say("Alarm set at " + formatPrice(a.target, d) + ". It rings when a day closes " +
+    (a.side === "below" ? "at or below" : "at or above") + " it. The flip price moves each day; this alarm does not.");
 }
 
 function redrawChartForLines() {

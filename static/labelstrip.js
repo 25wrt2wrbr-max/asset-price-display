@@ -123,6 +123,35 @@ function labelStripSentence(h) {
   return bits.join(" · ") + ". What happened, not odds.";
 }
 
+function boughtRibbon(h, bought) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(bought || "") || !Array.isArray(h.t)) return null;
+  const start = h.t.findIndex((t) => sessionDay(t, h.timezone || "UTC") >= bought);
+  if (start < 0) return null;
+  return { start, labels: h.labels.slice(start), partial: bought < sessionDay(h.t[0], h.timezone || "UTC") };
+}
+
+function drawBoughtRibbon(h) {
+  const holding = typeof loadHoldings === "function" && loadHoldings().find((row) =>
+    String(row.symbol).toUpperCase() === String(h.symbol).toUpperCase());
+  const ribbon = holding && boughtRibbon(h, holding.bought);
+  if (!ribbon) return null;
+  const box = document.createElement("div");
+  const text = document.createElement("span");
+  text.textContent = "Labels since buy · " + holding.bought + (ribbon.partial ? " · available history only" : "");
+  const svg = svgEl("svg", {class: "label-strip", viewBox: "0 0 " + ribbon.labels.length + " 10",
+    preserveAspectRatio: "none", role: "img", "aria-label": text.textContent});
+  for (const run of labelRuns(ribbon.labels)) {
+    const rect = svgEl("rect", {x:run.from, y:0, height:10, width:run.to-run.from+1, class:"strip-"+(run.label || "none")});
+    const title = svgEl("title");
+    title.textContent = (run.label || "Unscored") + " · " + sessionDay(h.t[ribbon.start+run.from],h.timezone) +
+      " to " + sessionDay(h.t[ribbon.start+run.to],h.timezone);
+    rect.append(title);
+    svg.append(rect);
+  }
+  box.append(text,svg);
+  return box;
+}
+
 function drawLabelStrip(h) {
   const box = document.getElementById("labelHistory");
   if (!box) return;
@@ -169,7 +198,7 @@ function drawLabelStrip(h) {
     " Each bar is labelled from the three months before it." +
     (h.cached && h.fetchedAt && !h.revalidate ? ` Source unreachable; bars last retrieved ${new Date(h.fetchedAt * 1000).toLocaleString()}.` : "");
   const stay = drawStayingPills(labels.slice(start));
-  box.replaceChildren(...[svg, ends, stay, note].filter(Boolean));
+  box.replaceChildren(...[svg, ends, drawBoughtRibbon(h), stay, note].filter(Boolean));
   if (h.windowStarts && h.closes && h.tailTimes) {
     const panel = document.createElement("details");
     const summary = document.createElement("summary");

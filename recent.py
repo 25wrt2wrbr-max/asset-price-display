@@ -261,8 +261,9 @@ STALE_GAP_DAYS = 5
 
 # The markets `drop_stale` re-filters in a table read back from disk: the leg
 # this rule is written for, and the only one whose bars come from a market that
-# never closes for more than a holiday weekend plus one day.
-STALE_MARKETS = ("US",)
+# never closes for more than a holiday weekend plus one day. The Treasury
+# futures trade on the same calendar and get the same rule.
+STALE_MARKETS = ("US", "US Treasury")
 
 
 # How many coins are fetched at once. Binance is a public endpoint and this

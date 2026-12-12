@@ -112,6 +112,7 @@ function drawLeaning(payload) {
       priceCell.prepend(spark);
     }
     tr.append(priceCell);
+    if (typeof appendBoardLotPill === "function") appendBoardLotPill(priceCell, row);
 
     const vol = document.createElement("td");
     vol.className = "vol";

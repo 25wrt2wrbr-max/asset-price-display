@@ -51,3 +51,10 @@ assert.equal(open().openWatchVisit('X-USD').prior, null);
   assert.equal(open().periodChanges([{t: t0, c: 1}]), null);
 }
 console.log('Watchlist visit, outage, ordering and rename checks passed.');
+{
+  const row = { addedAt: 1000 };
+  assert.equal(app.saveAddQuote(row, { points: [{ c: 5 }], cached: true }, 1000), false);
+  assert.equal(app.saveAddQuote(row, { points: [{ c: 5 }], trend: { label: "bullish" } }, 1000), true);
+  assert.equal(app.watchSinceText(row, { points: [{ c: 6 }] }, 86401000), "Added 1d ago · bullish · +20.0%");
+  assert.equal(app.watchSinceText({}, {}, 1000), "");
+}

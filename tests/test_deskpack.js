@@ -12,6 +12,21 @@ assert.strictEqual(pack.pseSettleDate("2026-11-24"), "2026-11-26"); // Mon → W
 const hol = new Set(["2026-11-26"]);
 assert.strictEqual(pack.pseSettleDate("2026-11-24", hol), "2026-11-27");
 
+// Stop pills read the planner's lots and the fee-aware stop loss.
+global.pseStopLoss = fees.pseStopLoss;
+{
+  const peso = (x) => "P" + x.toFixed(2);
+  const plan = fees.pseCashPlan(100_295, 5);
+  assert.strictEqual(plan.shares, 20000);
+  const parts = pack.stopPillParts(plan, "4.80", 5, peso);
+  assert.deepStrictEqual(parts.pills.map((p) => p.text), ["20,000 sh", "−P4674.20", "−4.66%"]);
+  assert.match(parts.hover, /P95620\.80 after fees/);
+  assert.strictEqual(pack.stopPillParts(plan, "", 5, peso), null);
+  assert.match(pack.stopPillParts(plan, "5.10", 5, peso).note, /not below/);
+  assert.match(pack.stopPillParts(plan, "abc", 5, peso).note, /above zero/);
+  assert.match(pack.stopPillParts(plan, "4.805", 5, peso).hover, /snapped down/);
+}
+
 const quiet = pack.morningPulseLines({ freshTurns: [], alarms: { fired: [] }, markets: [] });
 assert.ok(quiet[0].toLowerCase().includes("quiet"));
 
@@ -73,6 +88,38 @@ assert.ok(pack.COMMO_SYMBOLS.some((row) => row[0] === "GC=F"));
   assert.strictEqual(store.get(pack.MODE_KEY), "focus");
   delete global.document;
   delete global.localStorage;
+}
+
+// The buy planner is rebuilt after a non-PSE chart hid it:
+// PSE chart, then US chart, then PSE chart again shows the form again.
+{
+  const vm = require("vm");
+  const fs = require("fs");
+  const mk = () => ({ dataset: {}, hidden: false, children: [], textContent: "",
+    append(c) { this.children.push(c); this.textContent = "x"; },
+    addEventListener() {} });
+  const root = mk(), body = mk();
+  Object.defineProperty(body, "textContent", {
+    get() { return this.children.length ? "x" : ""; },
+    set(v) { if (v === "") this.children = []; }, configurable: true });
+  const els = { buyPlanner: root, buyPlannerBody: body };
+  const ctx = vm.createContext({
+    localStorage: { getItem: () => null, setItem() {} },
+    document: { getElementById: (id) => els[id] || null,
+      createElement: () => ({ className: "", innerHTML: "", addEventListener() {} }) },
+    state: { data: null }, setTimeout() {}, setInterval() {},
+  });
+  for (const f of ["psefees.js", "deskpack.js"]) {
+    vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "static", f), "utf8"), ctx);
+  }
+  const pseChart = { symbol: "PSE:ALI", currency: "PHP", marketPrice: 30, points: [{ c: 30 }] };
+  ctx.drawBuyPlanner(pseChart);
+  assert.strictEqual(body.children.length, 1, "planner form drawn");
+  ctx.drawBuyPlanner({ symbol: "AAPL", currency: "USD", marketPrice: 200, points: [{ c: 200 }] });
+  assert.strictEqual(root.hidden, true);
+  ctx.drawBuyPlanner(pseChart);
+  assert.strictEqual(root.hidden, false);
+  assert.strictEqual(body.children.length, 1, "planner form drawn again after a US chart");
 }
 
 console.log("deskpack: ok");

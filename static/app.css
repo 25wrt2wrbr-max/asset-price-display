@@ -295,6 +295,21 @@ select.theme-pick { appearance: auto; padding-right: 8px; }
   border: 1px solid var(--border); color: var(--text-primary); background: var(--surface-1); }
 .heat-tile.up { background: color-mix(in srgb, var(--delta-up) var(--heat, 10%), var(--surface-1)); }
 .heat-tile.down { background: color-mix(in srgb, var(--delta-down) var(--heat, 10%), var(--surface-1)); }
+/* Moved most today: diverging bars, up to the right, down to the left. */
+.movers { margin: 6px 0 10px; }
+.movers[hidden] { display: none; }
+.movers-head { margin: 0 0 4px; font-size: 12px; font-weight: 600; color: var(--text-secondary); }
+.movers-list { display: flex; flex-direction: column; gap: 3px; }
+.mover-row { display: grid; grid-template-columns: 76px 1fr 82px; align-items: center; gap: 8px; padding: 2px 4px;
+  background: transparent; border: 0; border-radius: 6px; color: inherit; font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+.mover-row:hover { background: var(--surface-1); }
+.mover-sym { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mover-track { position: relative; height: 10px; }
+.mover-track::before { content: ""; position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: var(--border); }
+.mover-bar { position: absolute; top: 0; bottom: 0; border-radius: 3px; }
+.mover-row.up .mover-bar { left: 50%; background: var(--delta-up); }
+.mover-row.down .mover-bar { right: 50%; background: var(--delta-down); }
+.mover-val { text-align: right; font-variant-numeric: tabular-nums; }
 .heat-tile.is-active { border-color: var(--text-primary); }
 .heat-tile:hover { border-color: var(--axis); }
 .heat-period:hover { color: var(--text-primary); border-color: var(--axis); }
@@ -984,6 +999,15 @@ footer code { font-size: 12px; }
 .alarm-row .alarm-what { flex: 1; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 .alarm-row.is-fired .alarm-what { color: var(--text-primary); font-weight: 600; }
 .alarm-edit { display: inline-flex; align-items: center; gap: 4px; }
+.alarm-history { display: flex; flex-wrap: wrap; gap: 6px; margin-block: 6px; }
+.alarm-history[hidden] { display: none; }
+.alarm-history h4 { flex-basis: 100%; margin: 0; font-size: 12px; }
+.alarm-tile { display: flex; flex-direction: column; align-items: flex-start; padding: 4px 8px; font: inherit;
+  font-size: 12px; color: inherit; background: transparent; border: 1px solid var(--border); border-left-width: 4px;
+  border-radius: 8px; cursor: pointer; }
+.alarm-tile.up { border-left-color: #17764c; }
+.alarm-tile.down { border-left-color: #ba4242; }
+.alarm-tile small { color: var(--text-secondary); }
 .alarm-edit input { font: inherit; font-size: 12.5px; width: 7em; padding: 2px 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-1); color: inherit; }
 .alarm-edit input[aria-invalid="true"] { border-color: var(--warn-line); }
 .alarm-open { font: inherit; font-weight: 600; background: none; border: 0; padding: 0; color: inherit; cursor: pointer; text-decoration: underline; }
@@ -1013,6 +1037,8 @@ footer code { font-size: 12px; }
 .alarm-line, .price-line { stroke: currentColor; stroke-width: 1.8; pointer-events: none; }
 .alarm-line { stroke-dasharray: 7 5; }
 .flip-line { stroke: currentColor; stroke-width: 1.4; stroke-dasharray: 1.5 4; stroke-linecap: round; pointer-events: none; }
+.mark-cost { color: #137350; }
+.mark-pullback { color: #9465bf; }
 .mark-flip { color: #6b7280; }
 .install-note { font-size: 12px; color: var(--text-secondary); max-width: 26em; }
 .stay-pills { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 2px; }
@@ -1607,6 +1633,12 @@ main.card {
   background: var(--surface); color: var(--text-primary); max-width: 10rem;
 }
 .buy-planner-out { margin: 6px 0 0; color: var(--text-secondary); }
+/* Stop-loss pills: shares, pesos lost, share of outlay. Sentence on hover. */
+.stop-pills { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0 0; cursor: help; color: var(--text-secondary); }
+.stop-pills[hidden] { display: none; }
+.stop-pill { display: inline-flex; align-items: center; padding: 2px 10px; border-radius: 999px; font-variant-numeric: tabular-nums; border: 1px solid var(--border); }
+.stop-pill-loss, .stop-pill-pct { color: #b42318; border-color: rgba(180, 35, 24, 0.45); background: rgba(180, 35, 24, 0.08); font-weight: 600; }
+.stop-pill-lead { font-size: 11.5px; }
 .t2-line, .chart-in-words {
   margin: 6px 0; font-size: 12px; color: var(--text-secondary);
 }
@@ -1902,4 +1934,28 @@ button.overnight-chip:hover { border-color: var(--accent-solid); }
   font-variant-numeric: tabular-nums; border: 1px solid var(--new-gold); color: var(--text-primary);
   background: color-mix(in srgb, var(--new-gold) 14%, transparent); cursor: help; animation: new-shine 2.4s ease-in-out infinite; }
 .flip-chip[hidden] { display: none; }
+.flip-bells { display: inline-flex; gap: 4px; }
+.flip-bells[hidden] { display: none; }
+.flip-bell { padding: 2px 8px; border-radius: 999px; font-size: 12px; cursor: pointer; background: transparent;
+  color: inherit; border: 1px dashed var(--new-gold, #b7791f); }
+.flip-bell.is-set { border-style: solid; background: rgba(183, 121, 31, 0.15); }
 @media (prefers-reduced-motion: reduce) { .flip-chip { animation: none; } }
+
+.quality-pin { fill: #ad5600; }
+.roll-mark line { stroke: var(--text-secondary); stroke-width: 1; stroke-dasharray: 2 4; opacity: 0.6; }
+.roll-mark text { fill: var(--text-secondary); font-size: 11px; font-weight: 700; }
+
+.pullback-average, .pullback-reference { fill: none; stroke: #9465bf; stroke-width: 2; }
+.pullback-average { stroke-dasharray: 6 3; }
+
+.holding-allocation { display: flex; overflow: hidden; height: 14px; border-radius: 5px; margin-block: 4px 8px; }
+.allocation-bullish { background: #17764c; }
+.allocation-neutral { background: #798492; }
+.allocation-bearish { background: #ba4242; }
+
+.board-lot-pill { display: inline-block; border: 1px solid var(--border); border-radius: 8px; padding: 1px 4px; margin-inline: 3px; font-size: 10px; white-space: nowrap; }
+
+.source-health { display: inline-block; width: .65em; height: .65em; margin-right: .35em; border-radius: 50%; background: #7b8490; }
+.source-health[data-health="green"] { background: #16804c; }
+.source-health[data-health="amber"] { background: #b57410; }
+.source-health[data-health="red"] { background: #bd3c3c; }

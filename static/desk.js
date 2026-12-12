@@ -489,16 +489,7 @@ function ringLabelFlip(symbol, prior, current) {
     banner.append(p);
     banner.hidden = false;
   }
-  try {
-    if (typeof alarmAudio !== "undefined" && alarmAudio) {
-      if (alarmAudio.state === "suspended") alarmAudio.resume();
-      const osc = alarmAudio.createOscillator(), gain = alarmAudio.createGain();
-      osc.frequency.value = 660;
-      gain.gain.value = 0.1;
-      osc.connect(gain).connect(alarmAudio.destination);
-      osc.start(); osc.stop(alarmAudio.currentTime + 0.15);
-    }
-  } catch {}
+  if (typeof alarmBeep === "function") alarmBeep(660, 1, 0.1, 0.15, 0);
 }
 
 function noteWatchLabelFlip(symbol, prior, current) {

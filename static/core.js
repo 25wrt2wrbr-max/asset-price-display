@@ -423,7 +423,7 @@ function chartQuietSig(d) {
   const pp = d.profitProbability || {};
   const h = d.halt || {};
   const quality = Array.isArray(d.quality)
-    ? d.quality.map((f) => (f && f.code) || "").join(",")
+    ? JSON.stringify(d.quality)
     : "";
   return [
     d.symbol, d.name, d.currency, d.lastBarBasis, d.fetchedAt, d.cached,

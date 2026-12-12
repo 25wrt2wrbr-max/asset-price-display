@@ -83,6 +83,23 @@ function pseBoardLot(price) {
   return ABOVE_TOP_LOT;
 }
 
+function appendBoardLotPill(parent, data, quote) {
+  const symbol = data?.chartSymbol || data?.symbol || "";
+  if (!/^(PSE|EDGE):|\.PS$/i.test(symbol) || data?.currency !== "PHP") return;
+  const price = quote ?? data.price ?? data.marketPrice ?? data.points?.at(-1)?.c;
+  if (!(price > 0) || !Number.isFinite(price)) return;
+  const lot = pseBoardLot(price);
+  const gross = lot * price;
+  const fees = pseTradeFees(gross, "buy");
+  const pesos = (n) => "₱" + round2(n).toLocaleString("en-PH", { maximumFractionDigits: 2 });
+  const pill = document.createElement("span");
+  pill.className = "board-lot-pill";
+  pill.textContent = "1 lot ≈ " + pesos(gross + fees.total);
+  pill.title = lot + " shares · " + pesos(gross) + " + " + pesos(fees.total) +
+    " estimated buy fees (" + PSE_FEES.source + ").";
+  parent.append(pill);
+}
+
 /* Largest whole board lots affordable with `cash` at `price`, including buy fees. */
 function pseCashPlan(cash, price) {
   if (!(cash > 0) || !(price > 0)) return null;
@@ -130,9 +147,25 @@ function pseBreakEven(price, shares) {
   return null;
 }
 
+/* What selling `shares` at a stop price returns against what buying them at
+   `price` cost, fees on both sides included. The stop snaps down to a valid
+   tick, the price a sell order there would really fill at or above. A stop at
+   or above the buy price is no stop: { stop, above: true }. */
+function pseStopLoss(price, shares, stop) {
+  if (!(price > 0) || !(shares > 0) || !(stop > 0)) return null;
+  const s = pseRoundToTick(stop, "down");
+  if (!(s > 0)) return null;
+  if (s >= price - 1e-9) return { stop: s, above: true };
+  const buyValue = price * shares;
+  const outlay = round2(buyValue + pseTradeFees(buyValue, "buy").total);
+  const sellNet = pseSellNet(s, shares);
+  const loss = round2(outlay - sellNet);
+  return { stop: s, above: false, outlay, sellNet, loss, lossPct: (loss / outlay) * 100 };
+}
+
 if (typeof module !== "undefined") {
   module.exports = {
     PSE_FEES, pseTick, pseRoundToTick, pseTradeFees, pseBreakEven, pseSellNet,
-    pseBoardLot, pseCashPlan, PSE_BOARD_LOTS, ABOVE_TOP_LOT,
+    pseBoardLot, pseCashPlan, pseStopLoss, PSE_BOARD_LOTS, ABOVE_TOP_LOT,
   };
 }

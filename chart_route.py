@@ -242,8 +242,8 @@ def chart_data(symbol: str, span: str, interval: str) -> dict:
                 if "USD" not in (pair[:3], pair[3:]):
                     try:
                         return S.fx_cross_chart(symbol.upper(), span, interval)
-                    except (LookupError, ZeroDivisionError):
-                        pass
+                    except (LookupError, ZeroDivisionError) as exc:
+                        faults.note("chart_route.fx_cross", exc)
 
             # A bare futures ticker is not one of Yahoo's symbols -- the
             # Treasury contract is `ZB=F` -- so "zb" submitted straight from
@@ -260,8 +260,8 @@ def chart_data(symbol: str, span: str, interval: str) -> dict:
                             S.chart_key(alias, S.FETCH_SPAN.get(span, span),
                                       interval),
                             alias, span, interval)
-                    except LookupError:
-                        pass
+                    except LookupError as exc:
+                        faults.note("chart_route.futures_alias", exc)
 
             # Ask the crypto module for the coin's own chart once. It is both
             # the independent price for the disagreement test below and the
@@ -367,15 +367,15 @@ def chart_data(symbol: str, span: str, interval: str) -> dict:
                 and len(data.get("points") or []) < 2):
             try:
                 data = S.fx_cross_chart(symbol.upper(), span, interval, data)
-            except (LookupError, ZeroDivisionError):
-                pass
-            except S.TRANSIENT_ERRORS:
+            except (LookupError, ZeroDivisionError) as exc:
+                faults.note("chart_route.fx_cross_fill", exc)
+            except S.TRANSIENT_ERRORS as exc:
                 # An outage during synthesis: the legs failed offline while
                 # the cross's own copy was rescued, so `data` still carries
-                # that stamped copy. Serving it beats failing the symbol,
+                # the stamped copy. Serving it beats failing the symbol,
                 # and keeping it stamped keeps `cached`'s memo entry the
                 # same shape a direct rescue would have produced.
-                pass
+                faults.note("chart_route.fx_cross_outage", exc)
             else:
                 # Synthesis succeeded: persist the composed series under the
                 # cross's own key, so the disk copy a later outage rescues
@@ -395,8 +395,8 @@ def chart_data(symbol: str, span: str, interval: str) -> dict:
                 and len(data.get("points") or []) < 2):
             try:
                 data = S.tv_fx_chart(symbol.upper(), span, interval, data)
-            except (LookupError, pse.PseError):
-                pass
+            except (LookupError, pse.PseError) as exc:
+                faults.note("chart_route.tv_fx_fill", exc)
             else:
                 S._store_chart(url, {k: v for k, v in data.items()
                                    if k not in ("cached", "fetchedAt",
@@ -495,8 +495,12 @@ def chart_data(symbol: str, span: str, interval: str) -> dict:
             stamps = [int(p["t"]) for p in full]
             closes = [float(p["c"]) for p in full]
             volumes = [p.get("v") or 0.0 for p in full]
+            # Calendar months wherever the source trims by them: Yahoo, Nasdaq
+            # and the coin chart (`crypto.RANGE_MONTHS`), the same window the
+            # badge and the recent row read.
             yahoo_months = (S.SPAN_MONTHS.get(span)
-                            if out.get("source") in ("Yahoo", nasdaq_bars.SOURCE) else None)
+                            if (out.get("source") in ("Yahoo", nasdaq_bars.SOURCE)
+                                or out.get("type") == "CRYPTOCURRENCY") else None)
             span_days = pse.RANGE_DAYS.get(span, pse.RANGE_DAYS["3mo"])
             call = onset_module.decorate(
                 call, stamps, closes, volumes,

@@ -101,7 +101,10 @@ class LegTests(unittest.TestCase):
         with mock.patch.object(wise, "_read", return_value=rows) as read:
             wise.usd_bars("CNY", now=SUNDAY)
             bars = wise.usd_bars("CNY", now=SUNDAY + 60)
-            self.assertEqual(read.call_count, 1)
+            # One daily read; the fixture lacks Friday's close, so the hourly
+            # list is asked for it once too (wise.fill_closes).
+            daily = [c for c in read.call_args_list if "hourly" not in c.args[0]]
+            self.assertEqual(len(daily), 1)
             self.assertEqual(bars[-1]["c"], 6.4)
             wise._legs.clear()
             self.assertEqual(wise.usd_bars("CNY", now=SUNDAY + 86400), [])

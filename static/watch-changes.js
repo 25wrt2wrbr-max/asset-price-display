@@ -10,7 +10,19 @@ function visitReading(data) {
   const t = data && data.trend;
   if (!t || data.cached || data.stale || data.staleDays != null ||
       !['neutral', 'bullish', 'bearish'].includes(t.label)) return null;
-  return badgePhrase(t);
+  // Saved in English, so a language switch is never read as a trend change.
+  return (badgePhrase._wikaOrig || badgePhrase)(t);
+}
+
+// Older saved readings may be in Filipino: compare both in one language.
+function sameReading(a, b) {
+  if (a === b) return true;
+  return typeof wika === 'function' && wika(a) === wika(b);
+}
+
+// Shown words follow the language switch; saved words stay English.
+function shownReading(s) {
+  return typeof wika === 'function' && typeof wikaOn === 'function' && wikaOn() ? wika(s) : s;
 }
 
 function openWatchVisit(symbol) {
@@ -45,8 +57,8 @@ function recordWatchVisit(was, symbol, data) {
   // session (or the prior visit, once we have a current). Server notify.py also
   // posts macOS banners; this is the in-page / Notification path.
   const baseline = row.current || row.prior;
-  if (baseline && baseline !== current && typeof noteWatchLabelFlip === "function") {
-    noteWatchLabelFlip(symbol, baseline, current);
+  if (baseline && !sameReading(baseline, current) && typeof noteWatchLabelFlip === "function") {
+    noteWatchLabelFlip(symbol, shownReading(baseline), shownReading(current));
   }
   row.current = current;
   // Storage already holds the baseline; write only when the badge moved.
@@ -73,9 +85,9 @@ function drawWatchChanges() {
     checked++;
     if (!prior) continue;
     compared++;
-    if (prior === current) continue;
+    if (sameReading(prior, current)) continue;
     flips++;
-    lines.push(`${item.symbol}: ${prior} → ${current}`);
+    lines.push(`${item.symbol}: ${shownReading(prior)} → ${shownReading(current)}`);
   }
   const parts = [];
   if (compared && !flips) parts.push(`No trend changes among ${compared} compared.`);

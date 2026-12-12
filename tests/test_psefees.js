@@ -56,6 +56,25 @@ assert.strictEqual(pseBoardLot(10), 100);
 assert.strictEqual(pseBoardLot(6000), 5);
 assert.strictEqual(pseBoardLot(null), null);
 
+// Stop loss on COL's ALI example: 20,000 at 5.00 costs 100,295.00;
+// selling at 4.80 nets 96,000 − 379.20 = 95,620.80, a loss of 4,674.20.
+{
+  const { pseStopLoss } = require(path.join(__dirname, "..", "static", "psefees.js"));
+  const r = pseStopLoss(5, 20000, 4.8);
+  assert.strictEqual(r.above, false);
+  assert.strictEqual(r.outlay, 100295);
+  assert.strictEqual(r.sellNet, 95620.8);
+  assert.strictEqual(r.loss, 4674.2);
+  assert.ok(Math.abs(r.lossPct - 4.6604) < 0.001);
+  // Off-tick stop snaps down (tick 0.02 above 10): 10.03 → 10.02.
+  assert.strictEqual(pseStopLoss(11, 100, 10.03).stop, 10.02);
+  // A stop at or above the buy price limits nothing.
+  assert.strictEqual(pseStopLoss(5, 1000, 5).above, true);
+  assert.strictEqual(pseStopLoss(5, 1000, 6).above, true);
+  assert.strictEqual(pseStopLoss(5, 1000, 0), null);
+  assert.strictEqual(pseStopLoss(5, 0, 4), null);
+}
+
 const plan = pseCashPlan(100_000, 5);
 assert.ok(plan);
 assert.strictEqual(plan.lot, 100);

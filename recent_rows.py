@@ -275,6 +275,7 @@ def rate_rows(fetch_us_bars) -> tuple[list[dict], dict]:
     rows: list[dict] = []
     missing: list[str] = []
     verdicts = new_tally()
+    stale: list[dict] = []
     flags: dict[str, list] = {}
     for contract in contracts:
         series = bars.get(contract["symbol"])
@@ -282,6 +283,13 @@ def rate_rows(fetch_us_bars) -> tuple[list[dict], dict]:
             missing.append(contract["ticker"])
             continue
         stamps, closes, volumes = series[:3]
+        # A contract the source stopped printing is not judged, as in
+        # `us_rows`: the chart its click opens drops the badge for the same gap.
+        gap = R.stale_gap(stamps)
+        if gap is not None:
+            stale.append(R.stale_entry(contract["ticker"], stamps, gap,
+                                       contract["symbol"]))
+            continue
         flags[contract["symbol"]] = quality.check(stamps, closes, volumes, volume=False)
         side, call = labeled_onset(stamps, closes, volumes,
                                    months=onset_module.WINDOW_MONTHS)
@@ -310,7 +318,8 @@ def rate_rows(fetch_us_bars) -> tuple[list[dict], dict]:
                   "count": sum(1 for row in rows
                                if not row.get("lean")
                                and row.get("direction") != "bearish"),
-                  "missing": sorted(missing), "verdicts": verdicts}
+                  "missing": sorted(missing), "verdicts": verdicts,
+                  "stale": stale}
 
 
 def crypto_rows() -> tuple[list[dict], dict]:

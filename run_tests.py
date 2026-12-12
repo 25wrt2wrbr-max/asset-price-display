@@ -36,7 +36,8 @@ JS_TESTS = (
     "test_deskextras.js", "test_desksuggest.js", "test_deskpack.js",
     "test_deskbackup.js", "test_friendly_ux.js", "test_glance.js", "test_quotation.js",
     "test_unconfirmed_chart.js",
-    "test_pse_redial.js", "test_pricelines.js", "test_flip_marks.js", "test_together.js", "test_holdout.js", "test_install.js", "test_hovercard.js",
+    "test_pse_redial.js", "test_pricelines.js", "test_flip_marks.js", "test_together.js", "test_holdout.js", "test_install.js", "test_hovercard.js", "test_sharecard.js", "test_wika.js", "test_movers.js",
+    "test_alarm_beep.js", "test_flip_bell_tick.js", "test_trail.js", "test_rollticks.js", "test_watch_since.js",
 )
 
 

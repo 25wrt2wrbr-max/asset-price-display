@@ -136,6 +136,36 @@ function sparkline(values, up, SPARK_W) {
   return canvas;
 }
 
+function watchBaseline(item) {
+  if (!item || !Number.isFinite(item.addedAt) || item.addedAt <= 0) return {};
+  const saved = { addedAt: item.addedAt };
+  if (Number.isFinite(item.addedPrice) && item.addedPrice > 0) saved.addedPrice = item.addedPrice;
+  if (["bullish", "neutral", "bearish"].includes(item.addedLabel)) saved.addedLabel = item.addedLabel;
+  return saved;
+}
+
+function saveAddQuote(item, data, now = Date.now()) {
+  if (!item.addedAt || item.addedPrice || now - item.addedAt > 60000 ||
+      !data || data.cached || data.staleDays != null || data.stale > 0) return false;
+  const point = (data.points || []).at(-1);
+  if (!(point && Number.isFinite(point.c) && point.c > 0)) return false;
+  item.addedPrice = point.c;
+  item.addedLabel = data.trend && data.trend.label;
+  return true;
+}
+
+function watchSinceText(item, data, now = Date.now()) {
+  if (!item.addedAt) return "";
+  const days = Math.max(0, Math.floor((now - item.addedAt) / 86400000));
+  const parts = [days ? "Added " + days + "d ago" : "Added <1d ago"];
+  if (item.addedLabel) parts.push(item.addedLabel);
+  const last = data && !data.cached && data.staleDays == null && !(data.stale > 0)
+    && (data.points || []).at(-1);
+  if (last && Number.isFinite(last.c) && item.addedPrice > 0)
+    parts.push(signedPct((last.c / item.addedPrice - 1) * 100));
+  return parts.join(" · ");
+}
+
 function loadWatch() {
   try {
     const stored = localStorage.getItem(WATCH_KEY);
@@ -144,7 +174,7 @@ function loadWatch() {
     if (!Array.isArray(raw)) return;
     state.watch = raw
       .filter((it) => it && typeof it.symbol === "string" && it.symbol.trim())
-      .map((it) => ({ symbol: it.symbol.trim(), name: String(it.name || it.symbol).trim() }));
+      .map((it) => ({ symbol: it.symbol.trim(), name: String(it.name || it.symbol).trim(), ...watchBaseline(it) }));
   } catch { state.watch = []; }
 }
 
@@ -172,7 +202,7 @@ function parseWatchItems(raw) {
     seen.add(key);
     const name = it && typeof it === "object" && typeof it.name === "string" && it.name.trim()
       ? it.name.trim() : symbol;
-    out.push({ symbol, name });
+    out.push({ symbol, name, ...watchBaseline(it) });
   }
   return out;
 }
@@ -221,6 +251,7 @@ async function importWatchFile(file) {
     const key = it.symbol.toUpperCase();
     if (existing.has(key)) continue;
     existing.add(key);
+    if (!it.addedAt) it.addedAt = Date.now();
     state.watch.push(it);
     added.push(it);
   }
@@ -274,7 +305,7 @@ function setWatchQuote(symbol, entry, payload, seq) {
   const was = item.symbol;
   const canonical = payload && payload.symbol ? String(payload.symbol).trim() : was;
   const realName = payload && payload.name ? String(payload.name).trim() : "";
-  let changed = false;
+  let changed = saveAddQuote(item, payload);
 
   if (canonical && canonical.toUpperCase() !== was.toUpperCase()) {
     item.symbol = canonical;
@@ -406,7 +437,9 @@ function addToWatch(symbol, name) {
   // No length cap: the list is the reader's own and grows as far as they want.
   // The only bound left is the one that was never a product decision -- the
   // server's request-body ceiling, which is about not buffering junk.
-  state.watch.push({ symbol: sym, name: (name || sym).trim() });
+  const item = { symbol: sym, name: (name || sym).trim(), addedAt: Date.now() };
+  if (state.data && String(state.data.symbol).toUpperCase() === key) saveAddQuote(item, state.data);
+  state.watch.push(item);
   saveWatch();
   drawWatchList();
   fetchWatchQuote(sym);

@@ -365,7 +365,7 @@ function drawAlarmShortcuts() {
         try {
           if (typeof Notification !== "undefined" && Notification.permission === "default") Notification.requestPermission();
         } catch {}
-        try { if (typeof alarmAudio !== "undefined" && !alarmAudio) alarmAudio = new (window.AudioContext || window.webkitAudioContext)(); } catch {}
+        if (typeof unlockAlarmAudio === "function") unlockAlarmAudio();
         addAlarm(state.data, t.value);
         drawAlarms();
         document.getElementById("alarmNote").textContent = `Alarm set at ${formatPrice(t.value, state.data)}.`;

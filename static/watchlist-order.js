@@ -348,6 +348,15 @@ function drawWatchList() {
     sym.textContent = item.symbol;
     const context = document.createElement("span");
     context.className = "watch-context";
+    const since = watchSinceText(item, quote && quote.data);
+    if (since) {
+      const chip = document.createElement("span");
+      chip.className = "glance-pill";
+      chip.textContent = since;
+      chip.title = "Added " + new Date(item.addedAt).toLocaleDateString() +
+        (item.addedPrice ? " · Starting price " + item.addedPrice : " · Starting price unavailable");
+      context.append(chip);
+    }
     if (typeof appendFlagDot === "function") appendFlagDot(id, item.symbol);
     if (quote && quote.data && typeof appendFreshnessChip === "function") {
       appendFreshnessChip(id, quote.data, item.symbol);
@@ -409,6 +418,7 @@ function drawWatchList() {
       price.textContent = "";               // error -> the sub-line carries it
     }
     top.append(sym, price);
+    if (typeof appendBoardLotPill === "function") appendBoardLotPill(context, quote?.data, quote?.price);
 
     const sub = document.createElement("span");
     sub.className = "watch-sub";
@@ -654,6 +664,7 @@ function drawWatchList() {
   dragRepaint();   // a drag outlives the rows it started on
   list.scrollTop = keepTop;   // the rail keeps the place the reader left it in
   if (typeof drawWatchHeat === "function") drawWatchHeat();
+  if (typeof drawMovers === "function") drawMovers();
   if (typeof syncTableStars === "function") syncTableStars();
   if (typeof deskOnWatchDrawn === "function") deskOnWatchDrawn();
 }

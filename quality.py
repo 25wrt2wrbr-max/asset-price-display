@@ -44,38 +44,43 @@ def check(stamps, closes, volumes=None, *, volume: bool = True) -> list[dict]:
     stamps = list(stamps)[:n]
     closes = list(closes)[:n]
 
-    if any(not _is_number(c) or c <= 0 for c in closes):
-        flags.append({"code": "bad_price",
-                      "text": "A close is zero, negative or missing"})
+    def add(code, text, bars):
+        flags.append({"code": code, "text": text, "bars": bars,
+                      "stamps": [stamps[i] if _is_number(stamps[i]) else None for i in bars]})
 
-    numeric_stamps = [s for s in stamps if _is_number(s)]
-    if len(numeric_stamps) != n or any(b <= a for a, b in zip(stamps, stamps[1:])):
-        flags.append({"code": "unordered",
-                      "text": "Bar dates repeat or run backwards"})
+    bad = [i for i, c in enumerate(closes) if not _is_number(c) or c <= 0]
+    if bad:
+        add("bad_price", "A close is zero, negative or missing", bad)
+
+    unordered = [i for i, t in enumerate(stamps) if not _is_number(t) or
+                 (i and _is_number(stamps[i - 1]) and t <= stamps[i - 1])]
+    if unordered:
+        add("unordered", "Bar dates repeat or run backwards", unordered)
     else:
-        widest = max(((b - a) / DAY for a, b in zip(stamps, stamps[1:])), default=0)
-        if widest > MAX_GAP_DAYS:
-            flags.append({"code": "gap",
-                          "text": "A %d-day gap between two bars" % round(widest)})
+        gaps = [(i, (stamps[i] - stamps[i - 1]) / DAY) for i in range(1, n)]
+        wide = [(i, days) for i, days in gaps if days > MAX_GAP_DAYS]
+        if wide:
+            add("gap", "A %d-day gap between two bars" % round(max(days for _, days in wide)),
+                [i for i, _ in wide])
 
-    good = [c for c in closes if _is_number(c) and c > 0]
-    biggest = 0.0
-    for a, b in zip(good, good[1:]):
-        biggest = max(biggest, abs(b / a - 1.0))
-    if biggest > JUMP_RATIO:
-        flags.append({"code": "jump",
-                      "text": "One bar moved %.0f%% — a split or a bad print?" % (biggest * 100)})
+    good = [(i, c) for i, c in enumerate(closes) if _is_number(c) and c > 0]
+    jumps = [(i, abs(b / a - 1)) for (_, a), (i, b) in zip(good, good[1:])
+             if abs(b / a - 1) > JUMP_RATIO]
+    if jumps:
+        add("jump", "One bar moved %.0f%% — a split or a bad print?" %
+            (max(r for _, r in jumps) * 100), [i for i, _ in jumps])
 
-    if len(good) >= FROZEN_RUN and len(set(good[-FROZEN_RUN:])) == 1:
-        flags.append({"code": "frozen",
-                      "text": "The last %d closes are identical" % FROZEN_RUN})
+    tail = good[-FROZEN_RUN:]
+    if len(tail) == FROZEN_RUN and len({c for _, c in tail}) == 1:
+        add("frozen", "The last %d closes are identical" % FROZEN_RUN, [i for i, _ in tail])
 
     if volume and volumes is not None and n >= VOLUME_LOOKBACK:
-        recent = list(volumes)[-VOLUME_LOOKBACK:]
-        empty = sum(1 for v in recent if not _is_number(v) or v <= 0)
-        if empty / len(recent) >= VOLUME_MISSING_SHARE:
-            flags.append({"code": "no_volume",
-                          "text": "Most recent bars carry no volume"})
+        window = list(volumes)[:n]
+        start = max(0, len(window) - VOLUME_LOOKBACK)
+        empty = [i for i in range(start, len(window))
+                 if not _is_number(window[i]) or window[i] <= 0]
+        if window and len(empty) / (len(window) - start) >= VOLUME_MISSING_SHARE:
+            add("no_volume", "Most recent bars carry no volume", empty)
     return flags
 
 

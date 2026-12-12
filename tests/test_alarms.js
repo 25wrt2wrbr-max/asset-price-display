@@ -134,3 +134,22 @@ console.log('Price alarm crossing, reload, one-shot, label-gate and re-arm check
   assert.match(c.alarmMessage(vm.runInContext('alarms[0]', c)), /closed the day at .*at or above your close alarm/);
   console.log('Close-only alarm checks passed.');
 }
+assert.equal(app.alarmDistance({last: 100, target: 90}).text, "10.0% away");
+assert.equal(app.alarmDistance({last: 100, target: 105}).pct, 5);
+assert.equal(app.alarmDistance({last: 0, target: 2}), null);
+{
+  const data = (cs) => ({symbol: "PAIR", lastBarBasis: "close", points: cs.map((c,i)=>({t:i+1,c}))});
+  const alarm = app.addAlarm(data([90]), 100, "", true, false, 2);
+  app.checkAlarms(data([90,100,99,101]));
+  assert.equal(alarm.streak,1);
+  assert.equal(alarm.fired,null);
+  const newer = {...alarm,afterT:5,streak:0};
+  assert.equal(app.mergeCloseProgress(alarm,newer),true);
+  assert.equal(alarm.streak,0);
+  assert.equal(app.mergeCloseProgress(alarm,{...newer,afterT:6,armedAt:200}),false);
+  app.checkAlarms(data([90,100,99,101,80,105,105]));
+  assert.equal(alarm.fired.t,7);
+  assert.equal(app.rearmAlarm(alarm.id,105).ok,true);
+  assert.equal(alarm.streak,0);
+  assert.equal(app.trailStep({target:90,high:100,trail:.1},90,true),false);
+}

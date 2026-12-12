@@ -47,3 +47,13 @@ assert.strictEqual(labelStaying(L("uunnuun-")).current, null);
 assert.strictEqual(stayingPills(labelStaying(L("nnnnn"))).length, 0);
 assert.strictEqual(stayingPills(labelStaying([])).length, 0);
 console.log("label strip: ok");
+{
+  const fs = require("node:fs"), vm = require("node:vm");
+  const box = vm.createContext({sessionDay:t=>new Date(t*1000).toISOString().slice(0,10)});
+  vm.runInContext(fs.readFileSync(path.join(__dirname,"../static/labelstrip.js"),"utf8"),box);
+  const h = {t:[86400,172800],labels:["neutral","bullish"]};
+  assert.equal(box.boughtRibbon(h,"1970-01-03").labels.join(),"bullish");
+  assert.equal(box.boughtRibbon(h,"1970-01-01").partial,true);
+  assert.equal(box.boughtRibbon(h,"1970-01-04"),null);
+  assert.equal(box.boughtRibbon(h,null),null);
+}

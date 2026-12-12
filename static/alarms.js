@@ -15,6 +15,72 @@ const ALARM_POLL = 60 * 1000;
 
 let alarms = [];
 let alarmAudio = null;
+
+/* The beep must never stop the user's music. "ambient" asks Safari to mix
+   the page's sound with other apps instead of taking the audio over, and the
+   context sleeps between beeps so the page holds no sound session at rest. */
+try { if (navigator.audioSession) navigator.audioSession.type = "ambient"; } catch {}
+
+/* Called inside a click: make the beep allowed later, then go quiet again. */
+let alarmAudioUnlocked = false;
+function unlockAlarmAudio() {
+  // Once per page: later clicks leave the sound system alone, so they cannot
+  // touch music playing in other apps.
+  if (alarmAudioUnlocked) return;
+  alarmAudioUnlocked = true;
+  try {
+    if (!alarmAudio) alarmAudio = new (window.AudioContext || window.webkitAudioContext)();
+    const ctx = alarmAudio;
+    // A held beep plays right after this click; putting the context to sleep
+    // here would land after its resume and silence it.
+    const keepAwake = () => alarmBeepWaiting || alarmSleepTimer;
+    const hold = !!alarmBeepWaiting;
+    if (ctx.state === "suspended") {
+      ctx.resume().then(() => { if (!hold && !keepAwake()) ctx.suspend(); }).catch(() => {});
+    } else if (ctx.state === "running" && !hold && !keepAwake()) ctx.suspend().catch(() => {});
+  } catch {}
+}
+
+/* Play `count` beeps, then put the context back to sleep. */
+/* A beep asked for before the page was clicked once: the browser keeps it
+   silent, so it plays on the first click or key instead of being lost. */
+let alarmBeepWaiting = null;
+/* One sleep timer for every beep, set to the end of the longest one still
+   playing, so a short beep never cuts a longer alarm started after it. */
+let alarmSleepTimer = null;
+let alarmSleepAt = 0;
+
+function alarmBeep(freq, count, vol, len, gap) {
+  const blocked = navigator.userActivation && !navigator.userActivation.hasBeenActive;
+  if (blocked) { alarmBeepWaiting = [freq, count, vol, len, gap]; return; }
+  try {
+    if (!alarmAudio) alarmAudio = new (window.AudioContext || window.webkitAudioContext)();
+  } catch { return; }
+  const ctx = alarmAudio;
+  const play = () => {
+    const t0 = ctx.currentTime;
+    for (let i = 0; i < count; i++) {
+      const osc = ctx.createOscillator(), gain = ctx.createGain();
+      osc.frequency.value = freq;
+      gain.gain.value = vol;
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(t0 + i * gap); osc.stop(t0 + i * gap + len);
+    }
+    const wait = Math.ceil(((count - 1) * gap + len) * 1000) + 300;
+    const end = Date.now() + wait;
+    if (alarmSleepTimer && end <= alarmSleepAt) return;
+    if (alarmSleepTimer) clearTimeout(alarmSleepTimer);
+    alarmSleepAt = end;
+    alarmSleepTimer = setTimeout(() => {
+      alarmSleepTimer = null;
+      ctx.suspend().catch(() => {});
+    }, wait);
+  };
+  try {
+    if (ctx.state === "suspended") ctx.resume().then(play).catch(() => {});
+    else play();
+  } catch {}
+}
 /* Ids the user just armed again. The next save tells the server to drop the
    fired flag. A plain save must not, or a tab that has not heard about a
    firing yet would wipe it. */
@@ -57,6 +123,18 @@ function syncAlarmsToServer() {
   }).catch(() => {});
 }
 
+function mergeCloseProgress(local, srv) {
+  if (!srv || !local.onClose || !srv.onClose || pendingRearm.has(local.id) ||
+      (srv.armedAt || 0) !== (local.armedAt || 0) || srv.afterT == null ||
+      (local.afterT != null && local.afterT >= srv.afterT) ||
+      (local.trail ? local.trail !== srv.trail : local.target !== srv.target) ||
+      local.closeCount !== srv.closeCount) return false;
+  local.afterT = srv.afterT;
+  if (local.closeCount) local.streak = srv.streak || 0;
+  if (local.trail) { local.target = srv.target; local.high = srv.high; }
+  return true;
+}
+
 async function restoreAlarmsFromServer() {
   if (typeof requestJSON !== "function") return;
   try {
@@ -78,9 +156,11 @@ async function restoreAlarmsFromServer() {
     let changed = false;
     for (const local of alarms) {
       const srv = byId.get(local.id);
-      if (srv && srv.fired && !local.fired && !pendingRearm.has(local.id)) {
+      if (mergeCloseProgress(local, srv)) changed = true;
+      if (srv && (srv.armedAt || 0) === (local.armedAt || 0) && srv.fired && !local.fired && !pendingRearm.has(local.id)) {
         local.fired = srv.fired;
         local.last = srv.last;
+        if (local.trail && srv.trail === local.trail) { local.target = srv.target; local.high = srv.high; }
         changed = true;
         ringAlarm(local);
       }
@@ -107,30 +187,37 @@ async function pullServerFirings() {
   if (!Array.isArray(remote)) return;
   const byId = new Map(remote.map((a) => [a.id, a]));
   const rang = [];
+  let progressed = false;
   for (const local of alarms) {
     const srv = byId.get(local.id);
+    if (mergeCloseProgress(local, srv)) progressed = true;
     if (!srv || !srv.fired || local.fired || pendingRearm.has(local.id)) continue;
     // An answer from before the user changed or armed it again is not news.
-    if (srv.target !== local.target || srv.fired.at <= (local.armedAt || 0)) continue;
+    const same = local.trail ? srv.trail === local.trail : srv.target === local.target;
+    if (!same || srv.fired.at <= (local.armedAt || 0)) continue;
+    if (local.trail) { local.target = srv.target; local.high = srv.high; }
     local.fired = srv.fired;
     local.last = srv.last;
     rang.push(local);
   }
-  if (!rang.length) return;
+  if (!rang.length && !progressed) return;
   try { localStorage.setItem(ALARM_KEY, JSON.stringify(alarms)); } catch {}
   rang.forEach(ringAlarm);
   drawAlarms();
-  rang.forEach((a) => redrawChartForAlarm(a.symbol));
+  if (progressed) redrawChartForAlarm();
+  else rang.forEach((a) => redrawChartForAlarm(a.symbol));
 }
 
 /* A reloaded page may not make sound until it is clicked once, so the first
    click or key readies the beep for alarms set before the reload. */
 function readyAlarmSound() {
-  if (!alarms.some((a) => !a.fired)) return;
-  try {
-    if (!alarmAudio) alarmAudio = new (window.AudioContext || window.webkitAudioContext)();
-    if (alarmAudio.state === "suspended") alarmAudio.resume();
-  } catch {}
+  // Always: trend-change beeps need sound too, not only armed price alarms.
+  unlockAlarmAudio();
+  if (alarmBeepWaiting) {
+    const args = alarmBeepWaiting;
+    alarmBeepWaiting = null;
+    alarmBeep(...args);
+  }
 }
 
 function redrawChartForAlarm(symbol) {
@@ -193,7 +280,7 @@ function closeMeets(side, close, target) {
   return side === "below" ? close <= target : close >= target;
 }
 
-function snapAlarmTarget(data, target) {
+function snapAlarmTarget(data, target, mode) {
   let t = Number(target);
   if (!Number.isFinite(t)) return null;
   // PSE names: snap to a valid tick so the alert matches what can be traded.
@@ -202,17 +289,43 @@ function snapAlarmTarget(data, target) {
     && (sym.startsWith("PSE:") || sym.startsWith("EDGE:") || sym.endsWith(".PS")
       || Number.isFinite(data.boardLot));
   if (pse && typeof pseRoundToTick === "function") {
-    const snapped = pseRoundToTick(t, "nearest");
+    const snapped = pseRoundToTick(t, mode === "up" || mode === "down" ? mode : "nearest");
     if (Number.isFinite(snapped)) t = snapped;
   }
   return t;
 }
 
-function addAlarm(data, target, needLabel, onClose) {
+/* ---- trailing close stop ----
+   A close alarm whose level follows the highest settled close since it was
+   set. `trail` is the gap as a fraction, fixed when armed; the level only
+   ever moves up. Twin of the trail branch in notify.py. */
+function trailGap(ref, target) {
+  return Number.isFinite(ref) && target > 0 && target < ref ? 1 - target / ref : null;
+}
+
+function trailRef(data, price) {
+  const pts = (data && data.points) || [];
+  return Number.isFinite(price) ? price : pts.length ? pts[pts.length - 1].c : null;
+}
+
+/* Judge one settled close: true when it fires, else the level may rise. */
+function trailStep(a, close, gateOk) {
+  if (gateOk && close < a.target) return true;
+  if (close > a.high) {
+    a.high = close;
+    a.target = Math.max(a.target, close * (1 - a.trail));
+  }
+  return false;
+}
+
+function addAlarm(data, target, needLabel, onClose, trailing, closeCount = 1) {
   const price = alarmPrice(data);
   const want = needLabel === "bullish" || needLabel === "bearish" ? needLabel : null;
   const snapped = snapAlarmTarget(data, target);
   if (!Number.isFinite(snapped)) return null;
+  const ref = trailRef(data, price);
+  const trail = trailing ? trailGap(ref, snapped) : null;
+  if (trailing && trail === null) return null;   // a stop must start below the price
   const a = {
     id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
     symbol: data.symbol,
@@ -226,9 +339,14 @@ function addAlarm(data, target, needLabel, onClose) {
     // Descriptive gate on today's badge — not a forecast that it will stay.
     needLabel: want,
     created: Date.now(),
-    onClose: !!onClose,
+    onClose: !!onClose || !!trailing,
     fired: null,                 // {at, price, dir} once it has gone off
   };
+  if (a.onClose && !trailing && Number.isInteger(closeCount) && closeCount >= 2 && closeCount <= 30) {
+    a.closeCount = closeCount;
+    a.streak = 0;
+  }
+  if (trailing) { a.trail = trail; a.high = ref; }
   if (a.onClose) armCloseAlarm(a, data, price);
   alarms.push(a);
   saveAlarms();
@@ -242,7 +360,8 @@ function armCloseAlarm(a, data, price) {
   const pts = (data && data.points) || [];
   const ref = Number.isFinite(price) ? price
     : (pts.length && Number.isFinite(pts[pts.length - 1].c) ? pts[pts.length - 1].c : a.last);
-  a.side = Number.isFinite(ref) && a.target < ref ? "below" : "above";
+  if (a.closeCount) a.streak = 0;
+  a.side = a.trail ? "below" : Number.isFinite(ref) && a.target < ref ? "below" : "above";
   a.afterT = newestSettledT(data);   // null: the first live read sets it
 }
 
@@ -275,7 +394,22 @@ function rearmAlarm(id, target) {
   if (!a.onClose && live !== null && live === snapped) {
     return { ok: false, reason: "now" };
   }
-  a.target = snapped;
+  let level = snapped;
+  if (a.trail) {
+    const ref = live !== null ? live : a.last;
+    // The list's box shows the level rounded, so that counts as unchanged too.
+    const same = [a.target, Number(alarmInputValue(a))]
+      .some((v) => snapped === snapAlarmTarget(alarmSnapData(a), v));
+    if (same && Number.isFinite(ref)) {
+      level = ref * (1 - a.trail);           // same level asked: same gap, from today
+    } else {
+      const gap = trailGap(ref, snapped);
+      if (gap === null) return { ok: false, reason: "above" };
+      a.trail = gap;
+    }
+    a.high = ref;
+  }
+  a.target = level;
   a.fired = null;
   a.armedAt = Date.now();
   if (live !== null) a.last = live;
@@ -314,7 +448,9 @@ function checkAlarms(data) {
   for (const a of alarms) {
     if (a.fired || alarmSym(a.symbol) !== key) continue;
     if (a.onClose) {
+      const level = a.target;
       const r = checkCloseAlarm(a, data, labelNow);
+      if (a.target !== level) redrawChartForAlarm(a.symbol);
       if (a.last !== price) { a.last = price; changed = true; }
       if (r) changed = true;
       if (r === "rang") rang = true;
@@ -354,7 +490,12 @@ function checkCloseAlarm(a, data, labelNow) {
   // Label gate: the chart's label now, the same filter as a crossing alarm.
   const gateOk = !a.needLabel || labelNow === a.needLabel;
   for (const p of fresh) {
-    if (gateOk && closeMeets(a.side, p.c, a.target)) {
+    let met = a.trail ? trailStep(a, p.c, gateOk) : gateOk && closeMeets(a.side, p.c, a.target);
+    if (a.closeCount) {
+      a.streak = met ? (a.streak || 0) + 1 : 0;
+      met = a.streak >= a.closeCount;
+    }
+    if (met) {
       a.afterT = p.t;
       a.fired = { at: Date.now(), price: p.c, dir: a.side === "below" ? "down" : "up", t: p.t, close: true };
       ringAlarm(a);
@@ -379,6 +520,10 @@ function alarmFmt(value, a) {
 
 function alarmMessage(a) {
   const f = a.fired;
+  if (a.trail) {
+    return `${a.symbol} closed the day at ${alarmFmt(f.price, a)}, ` +
+      `below your trailing stop at ${alarmFmt(a.target, a)}.`;
+  }
   if (a.onClose) {
     return `${a.symbol} closed the day at ${alarmFmt(f.price, a)}, ` +
       `${a.side === "below" ? "at or below" : "at or above"} your close alarm at ${alarmFmt(a.target, a)}.`;
@@ -387,7 +532,68 @@ function alarmMessage(a) {
     `crossing your alarm at ${alarmFmt(a.target, a)}.`;
 }
 
+/* ---- fired-alarm history ----
+   The last 12 firings, kept after the alarm is armed again or removed. */
+const ALARM_HISTORY_KEY = "apd-alarm-history";
+const ALARM_HISTORY_MAX = 12;
+
+function loadAlarmHistory() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(ALARM_HISTORY_KEY) || "[]");
+    return Array.isArray(raw) ? raw.filter((h) => h && typeof h.symbol === "string" &&
+      Number.isFinite(h.at) && Number.isFinite(h.price) && Number.isFinite(h.target)) : [];
+  } catch { return []; }
+}
+
+/* Adds the firing of each fired alarm, once, newest first. */
+function logFirings(list) {
+  const history = loadAlarmHistory();
+  const before = history.length;
+  for (const a of list) {
+    const f = a && a.fired;
+    if (!f || !Number.isFinite(f.at) || !Number.isFinite(f.price)) continue;
+    if (history.some((h) => h.id === a.id && h.at === f.at)) continue;
+    history.push({ id: a.id, at: f.at, symbol: a.symbol, price: f.price, target: a.target, dir: f.dir,
+      close: !!f.close, trail: !!a.trail, unit: a.unit, currency: a.currency, priceHint: a.priceHint });
+  }
+  if (history.length === before) return;
+  history.sort((x, y) => y.at - x.at);
+  try { localStorage.setItem(ALARM_HISTORY_KEY, JSON.stringify(history.slice(0, ALARM_HISTORY_MAX))); } catch {}
+}
+
+function drawAlarmHistory() {
+  const box = document.getElementById("alarmHistory");
+  if (!box) return 0;
+  const history = loadAlarmHistory();
+  box.textContent = "";
+  box.hidden = !history.length;
+  if (!history.length) return 0;
+  const head = document.createElement("h4");
+  head.textContent = "Fired before";
+  box.append(head);
+  for (const h of history) {
+    const tile = document.createElement("button");
+    tile.type = "button";
+    tile.className = "alarm-tile " + (h.dir === "down" ? "down" : "up");
+    const when = new Date(h.at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+    const name = document.createElement("b");
+    name.textContent = (h.dir === "down" ? "▼ " : "▲ ") + h.symbol;
+    const price = document.createElement("span");
+    price.textContent = alarmFmt(h.price, h);
+    const day = document.createElement("small");
+    day.textContent = when;
+    tile.append(name, price, day);
+    tile.title = `${h.symbol} ${h.close ? "closed at" : "reached"} ${alarmFmt(h.price, h)} against your ` +
+      `${h.trail ? "trailing stop" : "alarm"} at ${alarmFmt(h.target, h)}, ${when}. Click to chart it.`;
+    tile.setAttribute("aria-label", tile.title);
+    tile.addEventListener("click", () => { el.input.value = h.symbol; loadChart(h.symbol); });
+    box.append(tile);
+  }
+  return history.length;
+}
+
 function ringAlarm(a) {
+  logFirings([a]);
   const text = alarmMessage(a);
   // 1. a system notification, so it is seen with the tab in the background
   try {
@@ -429,19 +635,7 @@ function ringAlarm(a) {
     banner.hidden = false;
   }
   // 3. a short beep
-  try {
-    if (alarmAudio) {
-      if (alarmAudio.state === "suspended") alarmAudio.resume();
-      const t0 = alarmAudio.currentTime;
-      for (let i = 0; i < 3; i++) {
-        const osc = alarmAudio.createOscillator(), gain = alarmAudio.createGain();
-        osc.frequency.value = 880;
-        gain.gain.value = 0.15;
-        osc.connect(gain).connect(alarmAudio.destination);
-        osc.start(t0 + i * 0.35); osc.stop(t0 + i * 0.35 + 0.2);
-      }
-    }
-  } catch {}
+  alarmBeep(880, 3, 0.15, 0.2, 0.35);
   // 4. the tab title & Safari Dock badge, for a tab the reader is not looking at
   if (!document.title.startsWith("🔔")) document.title = "🔔 " + document.title;
   syncAlarmBadge();
@@ -465,11 +659,21 @@ function drawAlarmForm() {
     `Now ${formatPrice(price, d)}.` + (own ? ` ${own} alarm${own > 1 ? "s" : ""} armed on ${d.symbol}.` : "");
 }
 
+function alarmDistance(a) {
+  if (a.fired || !Number.isFinite(a.last) || !Number.isFinite(a.target)) return null;
+  const gap = Math.abs(a.target - a.last);
+  if (!a.last) return null;
+  const pct = 100 * gap / Math.abs(a.last);
+  return { pct, text: pct.toFixed(1) + "% away" };
+}
+
 function drawAlarms() {
   const list = document.getElementById("alarmList");
   if (!list) return;
   const section = document.getElementById("alarmSection");
-  section.hidden = !alarms.length;
+  logFirings(alarms);                 // also catches a firing from before this log
+  const past = drawAlarmHistory();
+  section.hidden = !alarms.length && !past;
   list.textContent = "";
   for (const a of alarms) {
     const li = document.createElement("li");
@@ -510,7 +714,8 @@ function drawAlarms() {
           return;
         }
         input.setAttribute("aria-invalid", "true");
-        alarmEditNote(result.reason === "now"
+        alarmEditNote(result.reason === "above" ? "A trailing stop starts below the price. Type a lower level."
+          : result.reason === "now"
           ? "That is the price now. Pick a level above or below it."
           : "Type a price to arm the alarm at.");
       };
@@ -523,9 +728,11 @@ function drawAlarms() {
       const side = a.onClose ? (a.side === "below" ? "close ≤ " : "close ≥ ")
         : Number.isFinite(a.last) ? (a.target >= a.last ? "▲ " : "▼ ") : "";
       const gate = a.needLabel ? ` · only while ${a.needLabel}` : "";
-      what.textContent = `${side}${alarmFmt(a.target, a)}` +
+      const trail = a.trail
+        ? `trail ${(a.trail * 100).toFixed(1)}% (high ${alarmFmt(a.high, a)}) · ` : "";
+      what.textContent = `${trail}${side}${alarmFmt(a.target, a)}` +
         (Number.isFinite(a.last) ? ` · now ${alarmFmt(a.last, a)}` : " · waiting for a live price") +
-        gate;
+        gate + (a.closeCount ? " · " + (a.streak || 0) + "/" + a.closeCount + " closes" : "");
     }
     const del = document.createElement("button");
     del.type = "button"; del.className = "watch-io-btn";
@@ -533,17 +740,31 @@ function drawAlarms() {
     del.setAttribute("aria-label", `${del.textContent} alarm on ${a.symbol} at ${alarmFmt(a.target, a)}`);
     del.addEventListener("click", () => { removeAlarm(a.id); drawAlarmForm(); });
     li.append(open, what);
+    const distance = alarmDistance(a);
+    if (distance) {
+      const meter = document.createElement("meter");
+      meter.min = 0;
+      meter.max = 100;
+      meter.value = Math.min(100, distance.pct);
+      meter.setAttribute("aria-label", "Distance to target: " + distance.text);
+      meter.title = distance.text + " from the latest price. Scale runs from zero to 100%.";
+      what.append(document.createTextNode(" · " + distance.text + " "), meter);
+    }
     if (edit) li.append(edit);
     li.append(del);
     list.append(li);
   }
   drawAlarmForm();
   syncAlarmBadge();
+  if (typeof drawFlipBells === "function") drawFlipBells();
 }
 
 function bindAlarmForm() {
   const form = document.getElementById("alarmBox");
   if (!form) return;
+  const mode = document.getElementById("alarmOnClose");
+  const countBox = document.getElementById("alarmCountBox");
+  if (mode && countBox) mode.addEventListener("change", () => { countBox.hidden = mode.value !== "consecutive"; });
   form.addEventListener("submit", (ev) => {
     ev.preventDefault();
     const d = state.data;
@@ -556,19 +777,26 @@ function bindAlarmForm() {
     }
     const now = alarmPrice(d);
     const closeSel = document.getElementById("alarmOnClose");
-    const onClose = !!(closeSel && closeSel.value === "close");
+    const trailing = !!(closeSel && closeSel.value === "trail");
+    const count = closeSel && closeSel.value === "consecutive" ? Number(document.getElementById("alarmCount").value) : 1;
+    const onClose = count > 1 || trailing || !!(closeSel && closeSel.value === "close");
     if (!onClose && now !== null && now === target) {
       note.textContent = "That is the price now. Pick a level above or below it.";
+      return;
+    }
+    const ref = trailRef(d, now);
+    if (trailing && trailGap(ref, snapAlarmTarget(d, target)) === null) {
+      note.textContent = `A trailing stop starts below the price. Type a level under ${formatPrice(ref, d)}.`;
       return;
     }
     // Asked inside the click, the only moment a browser lets a page ask.
     try {
       if (typeof Notification !== "undefined" && Notification.permission === "default") Notification.requestPermission();
     } catch {}
-    try { if (!alarmAudio) alarmAudio = new (window.AudioContext || window.webkitAudioContext)(); } catch {}
+    unlockAlarmAudio();
     const needSel = document.getElementById("alarmNeedLabel");
     const needLabel = needSel ? needSel.value : "";
-    const a = addAlarm(d, target, needLabel, onClose);
+    const a = addAlarm(d, target, needLabel, onClose, trailing, count);
     drawAlarms();
     const denied = typeof Notification === "undefined" || Notification.permission === "denied";
     const shown = a ? a.target : target;
@@ -578,7 +806,8 @@ function bindAlarmForm() {
     note.textContent = `Alarm set at ${formatPrice(shown, d)}` +
       (a && a.target !== target ? " (snapped to a valid PSE tick)" : "") +
       (needLabel ? ` (only while currently labelled ${needLabel})` : "") +
-      (a && a.onClose ? `. It goes off only when a day closes ${a.side === "below" ? "at or below" : "at or above"} it` : "") + "." +
+      (a && a.trail ? `. It trails ${(a.trail * 100).toFixed(1)}% under the highest close and only moves up` : "") +
+      (a && a.closeCount ? `. Needs ${a.closeCount} consecutive closes at or past the level` : a && a.trail ? ". Rings on a close below the stop" : a && a.onClose ? `. It goes off only when a day closes ${a.side === "below" ? "at or below" : "at or above"} it` : "") + "." +
       (denied ? " Browser notifications are off, so it will show on this page and beep." : "");
   });
   document.addEventListener("visibilitychange", () => {

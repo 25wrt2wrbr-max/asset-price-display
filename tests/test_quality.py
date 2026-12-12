@@ -55,6 +55,14 @@ class QualityTests(unittest.TestCase):
         closes[15:] = [c * 2.5 for c in closes[15:]]
         self.assertIn("jump", codes(quality.check(stamps, closes, volumes)))
 
+    def test_exact_bar_indices(self):
+        stamps, closes, volumes = series()
+        stamps[7] = stamps[6]
+        closes[3] = 0
+        closes[15:] = [c * 2.5 for c in closes[15:]]
+        flags = {f["code"]: f["bars"] for f in quality.check(stamps, closes, volumes)}
+        self.assertEqual(flags, {"bad_price": [3], "unordered": [7], "jump": [15]})
+
     def test_frozen_run(self):
         stamps, closes, volumes = series()
         closes[-quality.FROZEN_RUN:] = [closes[-quality.FROZEN_RUN]] * quality.FROZEN_RUN

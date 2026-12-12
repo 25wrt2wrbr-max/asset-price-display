@@ -49,6 +49,11 @@ def fx_cross_chart(symbol: str, span: str, interval: str,
         # `JPY=X` quotes yen *per* dollar, but `EUR=X` quotes dollars *per*
         # euro -- market convention, not a Yahoo quirk -- so those legs invert.
         data = S.chart_data(f"{code}=X", span, interval)
+        # A disk copy or a stopped leg is an old price: a cross divided out of
+        # it would be stamped fresh and saved, so the chart would show old bars
+        # as new (invariant 6). No cross is better than an old one.
+        if data.get("cached") or data.get("staleDays") is not None:
+            raise LookupError(f"{code}=X leg is not a fresh reading.")
         leg_sources.add("TradingView" if str(data.get("source") or "")
                         .startswith("TradingView") else "Yahoo")
         return [{"t": p["t"], "c": 1.0 / p["c"]} if code in S.USD_QUOTED_BASES else p
@@ -71,7 +76,9 @@ def fx_cross_chart(symbol: str, span: str, interval: str,
     # Each leg's forming daily bar is stamped at its own fetch instant, so the
     # final stamps differ and strict alignment drops today's price. Both last
     # closes *are* today for a daily FX series, so re-append their cross.
-    if base_pts and quote_pts:
+    # Only when both last bars fall on one day: otherwise one leg's newest
+    # close is from another day and the ratio would mix two days' prices.
+    if base_pts and quote_pts and day(base_pts[-1]["t"]) == day(quote_pts[-1]["t"]):
         live_t = max(base_pts[-1]["t"], quote_pts[-1]["t"])
         if not points or day(points[-1]["t"]) < day(live_t):
             points.append({"t": live_t,

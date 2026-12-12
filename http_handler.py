@@ -23,6 +23,7 @@ import time
 import urllib.parse
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import faults
+import futures_roll
 import holdout
 import sectors
 import live_quote
@@ -147,8 +148,8 @@ class Handler(SimpleHTTPRequestHandler):
         for folder in ("static", "export"):
             try:
                 names += sorted((root / folder).iterdir())
-            except OSError:
-                pass
+            except OSError as exc:
+                faults.note("http_handler.page_stamp", exc)
         stamp = []
         for path in names:
             try:
@@ -286,6 +287,15 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.api_quote(route.query)
             if route.path == "/api/labelhistory":
                 return self.api_label_history(route.query)
+            if route.path == "/api/futures-rolls":
+                symbol = urllib.parse.parse_qs(route.query).get("symbol", [""])[0].upper()
+                if symbol not in {r["symbol"] for r in rates.CONTRACTS}:
+                    return self.fail(400, "Choose a Treasury future.")
+                try:
+                    data = S.cached("rolls:v1:" + symbol, lambda: futures_roll.read(symbol), ttl=3600)
+                    return self.send_json(200, data)
+                except (S.UpstreamError, KeyError, ValueError, TypeError) as exc:
+                    return self.fail(502, str(exc))
             if route.path == "/api/dividends":
                 return self.api_dividends(route.query)
             if route.path == "/api/quotation":
@@ -453,6 +463,10 @@ class Handler(SimpleHTTPRequestHandler):
             return self.fail(400, "Missing ?symbol=")
         if len(symbol) > 32:
             return self.fail(400, "Symbol too long")
+        # Control characters (a %00 in the query) are no symbol at all; asking
+        # upstream with one would blame the source for a bad request.
+        if any(ord(ch) < 32 or ord(ch) == 127 for ch in symbol):
+            return self.fail(400, "Invalid symbol")
         if span not in S.ALLOWED_RANGES:
             return self.fail(400, f"Unsupported range {span!r}")
         if interval not in S.ALLOWED_INTERVALS:

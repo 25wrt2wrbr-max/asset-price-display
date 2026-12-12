@@ -37,4 +37,12 @@ for (let i = 1; i < sortedYs.length; i++) assert.ok(sortedYs[i] - sortedYs[i - 1
 assert.ok(sortedYs[0] >= 26 && sortedYs.at(-1) <= 384);
 assert.ok(ys[1] < ys[0] && ys[0] < ys[2]);
 assert.equal(ys[4], 30);
+app.formatPrice = (v, d) => d.currency + " " + v;
+const native = { symbol: "SAMPLE", currency: "USD" };
+const peso = { ...native, currency: "PHP", peso: { rate: 51 } };
+const holding = { symbol: "sample", currency: "USD", shares: 2, avgCost: 10 };
+assert.equal(app.holdingCostMark(native, native, [holding]).text, "Cost USD 10");
+assert.equal(app.holdingCostMark(native, peso, [holding]).level, 510);
+assert.equal(app.holdingCostMark(native, native, [{ ...holding, currency: "EUR" }]), null);
+assert.equal(app.holdingCostMark(native, native, [{ ...holding, symbol: "OTHER" }]), null);
 console.log("test_pricelines ok");

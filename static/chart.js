@@ -238,6 +238,13 @@ function tryPatchLiveChart() {
   return true;
 }
 
+function pullbackGuide(data) {
+  const points = data.points || [];
+  if (!data.trend?.pullback || data.trend.label === "neutral" || points.length < 20) return null;
+  const mean = points.slice(-20).reduce((sum, p) => sum + p.c, 0) / 20;
+  return { mean, start: points.length - 20, reference: points.length - 11 };
+}
+
 function drawChart(opts = {}) {
   if (opts.patch && tryPatchLiveChart()) return;
   const d = shownData();   // the peso copy when that view is on (static/peso.js)
@@ -263,12 +270,17 @@ function drawChart(opts = {}) {
     : [];
   const marks = [
     ...userLines.map((l) => ({ alarm: false, price: l.price })),
-    ...armedAlarms.filter((a) => Number.isFinite(a.target)).map((a) => ({ alarm: true, price: a.target })),
+    ...armedAlarms.filter((a) => Number.isFinite(a.target))
+      .map((a) => ({ alarm: true, price: a.target, trail: Boolean(a.trail) })),
   ].map((m) => ({
     alarm: m.alarm,
     level: d.peso ? m.price * d.peso.rate : m.price,
-    text: formatPrice(m.price, state.data),
+    text: (m.trail ? "Trail " : "") + formatPrice(m.price, state.data),
   }));
+  if (typeof loadHoldings === "function" && typeof holdingCostMark === "function") {
+    const cost = holdingCostMark(state.data, d, loadHoldings());
+    if (cost) marks.push(cost);
+  }
   // Flip prices: where the newest price would change the badge (flip.py).
   if (typeof flipMarks === "function") {
     marks.push(...flipMarks(state.data, (p) => formatPrice(p, state.data))
@@ -359,7 +371,7 @@ function drawChart(opts = {}) {
       coords,
       yOf,
       baseY: M.top + IH,
-      marked: marks.some((m) => !m.flip),
+      marked: Boolean(d.trend?.pullback) || marks.some((m) => !m.flip),
       flipYs: marks.filter((m) => m.flip)
         .map((m) => Math.max(M.top, Math.min(M.top + IH, yOf(m.level)))),
     };
@@ -398,6 +410,29 @@ function drawChart(opts = {}) {
   }));
   svg.append(svgEl("path", { class: "series-line", d: linePath }));
 
+  const guide = pullbackGuide(state.data);
+  if (guide) {
+    const path = coords.slice(guide.start).map((c, j) => {
+      const native = state.data.points[guide.start + j].c;
+      const rate = d.peso && native ? c.point.c / native : 1;
+      return `${j ? "L" : "M"}${c.x} ${yOf(guide.mean * rate)}`;
+    }).join(" ");
+    const average = svgEl("path", { class: "pullback-average", d: path });
+    const title = svgEl("title");
+    title.textContent = "20-bar average · " + formatPrice(guide.mean, state.data);
+    average.append(title);
+    const ref = coords[guide.reference];
+    const ring = svgEl("circle", { class: "pullback-reference", cx: ref.x, cy: ref.y, r: 5 });
+    const ringTitle = svgEl("title");
+    ringTitle.textContent = "Close 10 bars ago · " + formatPrice(ref.point.c, d);
+    ring.append(ringTitle);
+    svg.append(average, ring);
+    const lastRate = d.peso && state.data.points.at(-1).c ? pts[n - 1].c / state.data.points.at(-1).c : 1;
+    marks.push({ level: guide.mean * lastRate, alarm: false, pullback: true, noLine: true,
+      text: "20-bar avg " + formatPrice(guide.mean * lastRate, d),
+      hover: "20-bar average price. Next to the ring (close 10 bars ago), it is why the badge says pulling back or bouncing." });
+  }
+
   // --- onset marker dot (hollow ring where the current trend run started) ---
   let onsetIdx = -1;
   if (d.onset && Number.isFinite(d.onset.since) && !d.onset.censored && n >= 2) {
@@ -424,6 +459,33 @@ function drawChart(opts = {}) {
     ring.append(title);
     svg.append(ring);
   }
+
+  const qualityByBar = new Map();
+  for (const flag of d.quality || []) {
+    for (const [j, index] of (flag.bars || []).entries()) {
+      const stamp = flag.stamps?.[j];
+      let i = index;
+      if (!Number.isFinite(stamp)) continue;
+      if (pts[i]?.t !== stamp) {
+        i = pts.findIndex((p) => p.t === stamp);
+        if (i < 0 || pts.some((p, k) => k !== i && p.t === stamp)) continue;
+      }
+      if (!qualityByBar.has(i)) qualityByBar.set(i, []);
+      qualityByBar.get(i).push(flag.text);
+    }
+  }
+  for (const [i, messages] of qualityByBar) {
+    const x = coords[i].x, y = M.top + 1;
+    const pin = svgEl("path", { class: "quality-pin", d: `M${x - 3} ${y}h6l-3 6Z` });
+    const title = svgEl("title");
+    title.textContent = messages.join(" · ");
+    pin.append(title);
+    svg.append(pin);
+  }
+
+  // --- "R" ticks where a Treasury future changes contract (static/rollticks.js)
+  const rolls = typeof rollBars === "function" ? rollBars(d.symbol, pts, vols) : [];
+  if (rolls.length) drawRollMarks(svg, rolls, coords);
 
   // --- ex-dividend "D" ticks on PSE names (static/dividends.js) ---
   if (typeof drawDividendMarks === "function") drawDividendMarks(svg, d, coords);
@@ -467,7 +529,9 @@ function drawChart(opts = {}) {
   const onsetLine = document.createElement("div");
   onsetLine.className = "tt-sub";
   onsetLine.textContent = "Trend started on this bar";
-  tooltip.append(dateLine, row, volLine, onsetLine);
+  const qualityLine = document.createElement("div");
+  qualityLine.className = "tt-sub";
+  tooltip.append(dateLine, row, volLine, onsetLine, qualityLine);
   el.plot.append(tooltip);
 
   // endpoint label lives in the SVG so it tracks the plot's own scale
@@ -519,6 +583,9 @@ function drawChart(opts = {}) {
       volLine.textContent = `Vol ${shareFmt.format(volume)}${ratioTxt}`;
     }
     onsetLine.hidden = i !== onsetIdx;
+    const barNotes = [...(qualityByBar.get(i) || []), ...(rolls.includes(i) ? [ROLL_NOTE] : [])];
+    qualityLine.hidden = !barNotes.length;
+    qualityLine.textContent = barNotes.join(" · ");
     tooltip.hidden = false;
 
     const box = svg.getBoundingClientRect();

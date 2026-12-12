@@ -186,6 +186,7 @@ function drawWatchHeat() {
         ? (trend.label + (trend.pullback ? ", pullback" : ""))
         : "no label yet";
       tile.append(sym, val, dot, word);
+      if (typeof appendBoardLotPill === "function") appendBoardLotPill(tile, t.quote?.data, t.quote?.price);
       const what = byTurnover
         ? (t.turn == null
           ? (t.quote && t.quote.error ? `no figure: ${t.quote.error}` : "no turnover figure")

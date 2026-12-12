@@ -362,7 +362,9 @@ function drawRecent(payload, listKey, view) {
     // Bars, not days: the label is decided a bar at a time, so a run of five
     // is five sessions of it however far apart they fell.
     tr.append(cell(Number.isFinite(row.run) ? String(row.run) : "—"));
-    tr.append(cell(recentPrice(row.price, row.currency, row.priceHint)));
+    const priceCell = cell(recentPrice(row.price, row.currency, row.priceHint));
+    if (typeof appendBoardLotPill === "function") appendBoardLotPill(priceCell, row);
+    tr.append(priceCell);
 
     // The window's move: the first bar the chart draws to the newest close,
     // which is the same pair the chart prints under the price when the row is

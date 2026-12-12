@@ -42,6 +42,7 @@
       <button class="ghost-btn" id="installApp" type="button" hidden>Install app</button>
       <span class="install-note" id="installNote" role="status" hidden></span>
       <button class="ghost-btn" id="modeToggle" type="button" aria-pressed="false" title="Scan mode hides chart fold-outs">Scan</button>
+      <button class="ghost-btn" id="langToggle" type="button" aria-pressed="false" lang="fil">Filipino</button>
       <select class="ghost-btn theme-pick" id="theme" aria-label="Colour theme" title="Match system follows your computer's light or dark setting">
         <option value="system">Theme: match system</option>
         <option value="light">Theme: light</option>
@@ -150,12 +151,15 @@
             </button>
             <button class="ghost-btn" id="sixPackPin" type="button" hidden title="Pin this asset to the strip at the top">Pin to top</button>
             <button class="ghost-btn" id="journalBtn" type="button" hidden title="Copy a plain journal line">Journal</button>
+            <button class="ghost-btn" id="shareCardBtn" type="button" hidden title="Save this chart as a picture, with its badge. Price lines and alarms are left out.">Save picture</button>
+            <button class="ghost-btn" id="shareSheetBtn" type="button" hidden title="Send this chart picture to another app. Price lines and alarms are left out.">Share</button>
             <span class="trend" id="trendBadge" hidden>
               <span class="trend-glyph" id="trendGlyph" aria-hidden="true"></span>
               <span class="trend-label" id="trendLabel"></span>
               <span class="trend-score" id="trendScore"></span>
             </span>
             <span class="flip-chip" id="flipChip" tabindex="0" hidden></span>
+            <span class="flip-bells" id="flipBells" role="group" aria-label="Alarms at the flip prices" hidden></span>
           </div>
         </div>
         <p id="scanComparison" class="stat-note" hidden></p>
@@ -253,13 +257,16 @@
           <label for="alarmPrice" class="stat-label">Price alarm</label>
           <input id="alarmPrice" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" aria-describedby="alarmNote">
           <button class="ghost-btn" type="submit">Set alarm</button>
-          <label class="alarm-need-label" title="Any time: rings the moment a live price touches the level. Day's close: rings only when a settled daily close ends at or past it.">
+          <label class="alarm-need-label" title="Any time: rings the moment a live price touches the level. Day's close: rings only when a settled daily close ends at or past it. Trailing stop: type a level below the price; it rises with the highest close and rings on the first close below it.">
             Rings
             <select id="alarmOnClose" aria-label="When the alarm rings">
               <option value="">any time</option>
               <option value="close">only on the day's close</option>
+              <option value="consecutive">after consecutive closes</option>
+              <option value="trail">trailing stop (day's close)</option>
             </select>
           </label>
+          <label id="alarmCountBox" hidden>Consecutive closes <input id="alarmCount" type="number" min="2" max="30" step="1" value="2"></label>
           <label class="alarm-need-label" title="Fire only while the chart’s trend still looks this way. Not a forecast.">
             Only if trend still looks
             <select id="alarmNeedLabel" aria-label="Only fire while trend still looks this way">
@@ -298,6 +305,7 @@
                      role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="compareSuggestions">
               <ul class="suggestions" id="compareSuggestions" role="listbox" aria-label="Matching comparison assets" hidden></ul>
             </div>
+            <label>Buy date <input id="holdingsBought" type="date"></label>
             <button class="ghost-btn" type="submit">Add</button>
             <button class="ghost-btn" id="compareCsv" type="button" hidden>Download CSV</button>
             <button class="ghost-btn" id="compareClear" type="button" hidden>Clear all</button>
@@ -350,6 +358,7 @@
         <details class="holdings-box" id="holdingsBox" hidden>
           <summary>Holdings ledger</summary>
           <div id="holdingsList"></div>
+          <div id="holdingAllocation" hidden></div>
           <form id="holdingsForm" class="holdings-form">
             <input id="holdingsSymbol" type="text" placeholder="Symbol (defaults to chart)" spellcheck="false" autocomplete="off">
             <input id="holdingsShares" type="text" inputmode="decimal" placeholder="Shares" required>
@@ -369,6 +378,10 @@
         <p class="watch-hint" id="quotationLine" hidden></p>
         <p class="watch-hint halt-watch" id="haltWatchLine" hidden></p>
         <p class="watch-hint" id="watchDatesLine" hidden></p>
+        <div class="movers" id="moversBox" hidden>
+          <h3 class="movers-head">Moved most today</h3>
+          <div id="moversList" class="movers-list" role="group" aria-label="Biggest one-day moves in the watchlist"></div>
+        </div>
         <ul class="watch-list" id="watchList" aria-label="Watchlist"></ul>
         <p class="watch-stats" id="watchStats" hidden></p>
         <div id="togetherBox" class="together" hidden></div>
@@ -393,6 +406,7 @@
           <h3 id="alarmHeading">Price alarms</h3>
           <ul class="alarm-list" id="alarmList"></ul>
           <p class="watch-hint" id="alarmEditNote" role="status"></p>
+          <div class="alarm-history" id="alarmHistory" hidden></div>
           <p class="watch-hint">Checked every minute, even while you look at other assets. A triggered alarm can be armed again, or set to a new price. Saved in this browser.</p>
         </section>
       </section>
@@ -482,6 +496,7 @@
 <script src="static/chart.js"></script>
 <script src="static/labelstrip.js"></script>
 <script src="static/dividends.js"></script>
+<script src="static/rollticks.js"></script>
 <script src="export/trend.js"></script>
 <script src="static/compare.js"></script>
 <script src="static/peso.js"></script>
@@ -490,6 +505,7 @@
 <script src="static/watchlist-order.js"></script>
 <script src="static/quotation.js"></script>
 <script src="static/heatmap.js"></script>
+<script src="static/movers.js"></script>
 <script src="static/watch-changes.js"></script>
 <script src="static/alarms.js"></script>
 <script src="static/pricelines.js"></script>
@@ -501,11 +517,13 @@
 <script src="static/desksuggest.js"></script>
 <script src="static/deskpack.js"></script>
 <script src="static/together.js"></script>
+<script src="static/sharecard.js"></script>
 <script src="static/rates.js"></script>
 <script src="static/deskbackup.js"></script>
 <script src="static/events.js"></script>
 <script src="static/tables.js"></script>
 <script src="static/tables-leaning.js"></script>
+<script src="static/wika.js"></script>
 <script src="static/main.js"></script>
 <script src="static/install.js"></script>
 <script src="static/hovercard.js"></script>

@@ -113,7 +113,23 @@ def enabled() -> bool:
     return sys.platform == "darwin"
 
 
-def send(title: str, body: str, subtitle: str = "") -> bool:
+ALARM_SOUND = "/System/Library/Sounds/Glass.aiff"
+
+
+def _ring_sound(times: int = 3) -> None:
+    """Play the alarm chime from the server, so it is heard with the page's
+    tab hidden, throttled or closed. Fire and forget; never blocks."""
+    if not os.path.exists(ALARM_SOUND):
+        return
+    try:
+        subprocess.Popen(
+            ["/bin/sh", "-c", f'for i in $(seq {int(times)}); do afplay "$1"; done', "sh", ALARM_SOUND],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except Exception as exc:                  # noqa: BLE001 - best-effort OS hook
+        faults.note("notify.sound", exc)
+
+
+def send(title: str, body: str, subtitle: str = "", alarm: bool = False) -> bool:
     """Post one native macOS Notification Center banner via osascript.
 
     Arguments are passed through `on run argv`, never interpolated into source.
@@ -121,6 +137,8 @@ def send(title: str, body: str, subtitle: str = "") -> bool:
     """
     if not enabled():
         return False
+    if alarm:
+        _ring_sound()
     try:
         res = subprocess.run(
             ["osascript", "-e", _APPLESCRIPT, "--",
@@ -135,6 +153,12 @@ def send(title: str, body: str, subtitle: str = "") -> bool:
 
 def _norm_symbol(symbol: str) -> str:
     return str(symbol or "").strip().upper()
+
+
+def _finite(value) -> float | None:
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
+        return value
+    return None
 
 
 def _clean_alarms(items) -> list[dict]:
@@ -173,7 +197,15 @@ def _clean_alarms(items) -> list[dict]:
                 "afterT": after_t if isinstance(after_t, (int, float))
                 and not isinstance(after_t, bool) and math.isfinite(after_t) else None,
             }
+            trail, high = _finite(raw.get("trail")), _finite(raw.get("high"))
+            if trail is not None and 0 < trail < 1 and high is not None:
+                close_fields.update(side="below", trail=trail, high=high)
+            count = raw.get("closeCount")
+            if not close_fields.get("trail") and type(count) is int and 2 <= count <= 30:
+                streak = raw.get("streak")
+                close_fields.update(closeCount=count, streak=min(count, max(0, streak)) if type(streak) is int else 0)
         out.append({
+            "armedAt": _finite(raw.get("armedAt")) or 0,
             "id": aid,
             "symbol": sym,
             "name": str(raw.get("name") or sym)[:120],
@@ -229,8 +261,21 @@ def save_alarms(items) -> list[dict]:
         prior = {a["id"]: a for a in _alarms}
         for a in cleaned:
             old = prior.get(a["id"])
+            if old and old.get("armedAt", 0) > a["armedAt"]:
+                a.update(old)
+                continue
+            # A trailing level moves by itself, so for one only the gap
+            # changing (or a rearm) counts as the user setting it again.
+            same_trail = bool(old and a.get("trail") and old.get("trail") == a["trail"])
+            if same_trail and a["id"] not in rearm_ids:
+                # A tab behind the server must not lower the level.
+                if old.get("fired"):
+                    a["target"], a["high"] = old["target"], old["high"]
+                else:
+                    a["target"] = max(a["target"], old["target"])
+                    a["high"] = max(a["high"], old["high"])
             if old and old.get("fired") and (
-                a["id"] in rearm_ids or old.get("target") != a["target"]
+                a["id"] in rearm_ids or (not same_trail and old.get("target") != a["target"])
             ):
                 a["fired"] = None
             elif not a.get("fired") and old and old.get("fired"):
@@ -241,10 +286,13 @@ def save_alarms(items) -> list[dict]:
             # user armed it again: a tab with an older copy must not make the
             # server judge a day it has already judged.
             if (a.get("onClose") and old and old.get("onClose")
-                    and a["id"] not in rearm_ids and old.get("target") == a["target"]
+                    and a["id"] not in rearm_ids
+                    and (same_trail or old.get("target") == a["target"])
                     and old.get("afterT") is not None
                     and (a.get("afterT") is None or a["afterT"] < old["afterT"])):
                 a["afterT"] = old["afterT"]
+                if old.get("closeCount") == a.get("closeCount") and a.get("closeCount"):
+                    a["streak"] = old.get("streak", 0)
         _alarms = cleaned
         diskcache.store_plain(ALARMS_KEY, _alarms)
         return [dict(a) for a in _alarms]
@@ -322,7 +370,7 @@ def check_alarms(symbol: str, price: float | None, unit=None, currency=None,
         t_txt = _fmt_price(a["target"], a.get("unit") or unit, a.get("currency") or currency, a.get("priceHint"))
         send(f"Price alarm: {a['symbol']}",
              f"{a['symbol']} {arrow} {p_txt}, crossing {t_txt}.",
-             a.get("name") or "")
+             a.get("name") or "", alarm=True)
     return triggered
 
 
@@ -391,8 +439,21 @@ def check_close_alarms(symbol: str, payload: dict) -> list[dict]:
             if not fresh:
                 continue
             gate_ok = not a.get("needLabel") or label_now == a["needLabel"]
-            hit = next((p for p in fresh
-                        if gate_ok and close_meets(a.get("side"), float(p["c"]), a["target"])), None)
+            hit = None
+            for p in fresh:
+                close = float(p["c"])
+                met = gate_ok and (close < a["target"] if a.get("trail")
+                                   else close_meets(a.get("side"), close, a["target"]))
+                if a.get("closeCount"):
+                    a["streak"] = a.get("streak", 0) + 1 if met else 0
+                    met = a["streak"] >= a["closeCount"]
+                if met:
+                    hit = p
+                    break
+                # Trailing stop: twin of `trailStep` in static/alarms.js.
+                if a.get("trail") and close > a["high"]:
+                    a["high"] = close
+                    a["target"] = max(a["target"], close * (1 - a["trail"]))
             changed = True
             if hit:
                 a["afterT"] = hit["t"]
@@ -409,9 +470,11 @@ def check_close_alarms(symbol: str, payload: dict) -> list[dict]:
         p_txt = _fmt_price(a["fired"]["price"], unit, currency, a.get("priceHint"))
         t_txt = _fmt_price(a["target"], unit, currency, a.get("priceHint"))
         where = "at or below" if a.get("side") == "below" else "at or above"
+        if a.get("trail"):
+            where = "below your trailing stop"
         send(f"Close alarm: {a['symbol']}",
              f"{a['symbol']} closed the day at {p_txt}, {where} {t_txt}.",
-             a.get("name") or "")
+             a.get("name") or "", alarm=True)
     return triggered
 
 

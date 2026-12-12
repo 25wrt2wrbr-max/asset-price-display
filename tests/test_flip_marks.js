@@ -33,4 +33,18 @@ assert.match(chip.hover, /at or below 90.00/);
 const none = ctx.flipChipParts({ trend: { label: "bullish" }, points: [{ c: 100 }], flip: { down: null, up: null } }, fmt);
 assert.equal(none.text, "Flip: none within half to double the price");
 assert.equal(ctx.flipChipParts({ trend: { label: "bullish" }, points: [{ c: 100 }] }, fmt), null);
+// Flip bells: one per level, marked when an open alarm already sits there.
+const bd = { symbol: "AAPL", trend: { label: "neutral" }, points: [{ c: 100 }],
+  flip: { down: { price: 90, to: "bearish" }, up: { price: 112.5, to: "bullish" } } };
+const bells = ctx.flipBellSpecs(bd, fmt, []);
+assert.equal(bells.map((b) => b.text).join("|"), "🔔 ↓|🔔 ↑");
+assert.equal(bells[0].target, 90);
+assert.match(bells[0].title, /closes at or below 90.00, where the label would turn Bearish/);
+assert.match(bells[1].title, /flip level moves each day; this alarm stays at 112.50/);
+const set = ctx.flipBellSpecs(bd, fmt, [{ symbol: "AAPL", target: 90, fired: null }, { symbol: "MSFT", target: 112.5 }]);
+assert.equal(set[0].already, true);
+assert.equal(set[1].already, false);
+assert.equal(ctx.flipBellSpecs(bd, fmt, [{ symbol: "AAPL", target: 90, fired: { at: 1 } }])[0].already, false);
+assert.equal(ctx.flipBellSpecs({ ...bd, symbol: "" }, fmt, []).length, 0);
+assert.equal(ctx.flipBellSpecs({ ...bd, trend: null }, fmt, []).length, 0);
 console.log("test_flip_marks ok");

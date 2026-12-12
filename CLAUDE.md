@@ -78,6 +78,11 @@ shows feedback** (`#chartNotice`).
   (holdings "move together" tiles), staying-power pills in `static/labelstrip.js`,
   `holdout.py` + `static/holdout.js` (`/api/holdout` countdown pill),
   `static/install.js` + `static/sw.js` (install button; the worker stores nothing).
+- Five more (2026-12-11): stop price in the buy planner (`pseStopLoss`,
+  `stopPillParts`), flip-price alarm bells (`flipBellSpecs`, close-only),
+  `static/sharecard.js` (chart PNG, drops price lines and alarms),
+  `static/wika.js` (Filipino words, wraps phrase functions, English default),
+  `static/movers.js` (top five 1D moves as bars).
 - None of these touch `trend.classify`.
 
 ## Layout (2026-11-16) — read this before looking for a file

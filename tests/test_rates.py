@@ -1,4 +1,5 @@
 import math
+import time
 import unittest
 from unittest import mock
 
@@ -6,8 +7,13 @@ import rates
 import recent
 
 
-def _series(closes, start=1_700_000_000):
-    """(stamps, closes, volumes) for a synthetic daily series."""
+def _series(closes, start=None):
+    """(stamps, closes, volumes) for a synthetic daily series.
+
+    Ends today by default: a series whose newest bar is weeks old is a stopped
+    series, and the Treasury leg leaves it out (`recent.stale_gap`)."""
+    if start is None:
+        start = int(time.time()) - (len(closes) - 1) * 86_400
     stamps = [start + i * 86_400 for i in range(len(closes))]
     return stamps, [float(c) for c in closes], [0.0] * len(closes)
 

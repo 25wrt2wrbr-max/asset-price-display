@@ -22,6 +22,42 @@ function setBusy(busy) {
 // `live`: a price tick on the chart already open. It must not close the
 // search list the reader is typing in, drop the hovered bar, or rebuild a
 // bar table nobody is looking at.
+const sourceNames = [
+  [/yahoo/i, "Yahoo Finance"], [/tradingview/i, "TradingView chart socket"],
+  [/ecb|frankfurter/i, "Frankfurter (ECB)"], [/ondo/i, "Ondo Finance"],
+  [/toap|uitf/i, "UITF register (TOAP)"], [/binance/i, "Binance"],
+  [/wise/i, "Wise"], [/nasdaq/i, "Nasdaq"], [/coins\.ph/i, "Coins.ph"],
+  [/pifa/i, "PIFA"], [/bpi/i, "BPI Wealth"], [/pse edge/i, "PSE Edge"],
+];
+let sourceSnapshotAt = 0, sourceSnapshot = null, sourceRead = null;
+
+function sourceHealth(source, rows) {
+  const names = sourceNames.filter(([pattern]) => pattern.test(source)).map(([, name]) => name);
+  if (!names.length) names.push(source);
+  const states = names.map((name) => rows?.find((r) => r.source === name)?.state || "unused");
+  if (states.includes("failing")) return ["red", "Recent source request failed"];
+  if (states.includes("failed")) return ["amber", "Last source request failed earlier"];
+  if (states.every((s) => s === "ok")) return ["green", "Last source request answered"];
+  return ["unknown", "No recent source status available"];
+}
+
+async function updateSourceDot() {
+  const dot = document.querySelector(".source-health");
+  if (!dot || document.hidden) return;
+  if (Date.now() - sourceSnapshotAt >= 30000) {
+    if (!sourceRead) sourceRead = requestJSON("/api/sources")
+      .then((data) => { sourceSnapshot = data.sources; })
+      .catch(() => { sourceSnapshot = null; })
+      .finally(() => { sourceSnapshotAt = Date.now(); sourceRead = null; });
+    await sourceRead;
+  }
+  if (!dot.isConnected) return;
+  const [color, note] = sourceHealth(dot.dataset.source, sourceSnapshot);
+  dot.dataset.health = color;
+  dot.title = dot.dataset.source + " · " + note;
+  dot.setAttribute("aria-label", dot.title);
+}
+
 function fillAssetMeta(d) {
   el.assetName.textContent = d.name;
   // Short line under the title; longer source notes sit in "About this price".
@@ -98,6 +134,14 @@ function fillAssetMeta(d) {
   if (el.assetAbout && el.assetAboutBody) {
     if (more.length) {
       el.assetAboutBody.textContent = more.join(" · ");
+      if (d.source) {
+        const dot = document.createElement("span");
+        dot.className = "source-health";
+        dot.dataset.source = d.source;
+        dot.setAttribute("role", "img");
+        el.assetAboutBody.prepend(dot);
+        updateSourceDot();
+      }
       el.assetAbout.hidden = false;
     } else {
       el.assetAboutBody.textContent = "";
@@ -225,6 +269,7 @@ function renderAll(opts = {}) {
   drawChart({ keep: live, patch: live });
   if (live && !el.tableWrap.hidden && typeof patchLastTableRow === "function") patchLastTableRow();
   if (!live && typeof loadLabelStrip === "function") loadLabelStrip(d.symbol);
+  if (!live && typeof loadRollMarks === "function") loadRollMarks(d.symbol);
   if (!live && typeof loadDividends === "function") loadDividends(d.symbol);
   if (!live && typeof loadBenchmarkLine === "function") loadBenchmarkLine(d);
   if (!live && typeof loadBeatCash === "function") loadBeatCash(d);
@@ -234,6 +279,7 @@ function renderAll(opts = {}) {
   const pin = document.getElementById("sixPackPin");
   if (journal) journal.hidden = !d;
   if (pin) pin.hidden = !d;
+  if (typeof drawShareCardButton === "function") drawShareCardButton();
   if (typeof deskOnChartDrawn === "function") deskOnChartDrawn(live);
 }
 
@@ -542,3 +588,5 @@ function drawQuality() {
     ? "⚠ Data check: " + flags.map((f) => f.text).join("; ") + ". The label is unchanged."
     : "";
 }
+
+setInterval(updateSourceDot, 30000);
