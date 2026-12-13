@@ -237,6 +237,8 @@ class BackfillTests(Base):
 
     def setUp(self):
         super().setUp()
+        # Binance lists it: never decided by the live coin list.
+        self.patch(crypto, "coin", return_value={"ticker": "HYPEUSDT"})
         self.market = {day(d): 50.0 for d in
                        ("2026-12-04", "2026-12-07", "2026-12-08", "2026-12-09")}
         self.usd.return_value = card(self.BARS)

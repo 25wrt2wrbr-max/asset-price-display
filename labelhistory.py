@@ -42,7 +42,7 @@ def build(symbol: str) -> dict:
     volumes = [p.get("v") or 0.0 for p in full]
     # The same window rule `chart_route` gives the badge for this source.
     months = (S.SPAN_MONTHS[WINDOW_SPAN]
-              if (data.get("source") in ("Yahoo", nasdaq_bars.SOURCE)
+              if (data.get("source") in ("Yahoo", nasdaq_bars.SOURCE, "Ondo")
                   or data.get("type") == "CRYPTOCURRENCY") else None)
     days = pse.RANGE_DAYS[WINDOW_SPAN]
     windows = list(onset.history_windows(stamps, closes, volumes, first=len(tail),

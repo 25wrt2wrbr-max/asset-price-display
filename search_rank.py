@@ -12,6 +12,7 @@ import re
 import urllib.parse
 import markets
 import phfunds
+import ondopeso
 import phpcoins
 import crypto
 
@@ -133,6 +134,27 @@ def fx_search_extra(needle: str) -> list[dict]:
 _PESO_QUERY_RE = re.compile(r"^([a-z0-9]{2,10}?)[/ \-]?php$")
 
 
+# "v", "mcdphp", "mcd php".
+_ONDO_QUERY_RE = re.compile(r"^([a-z0-9.]{1,10}?)(?:[/ \-]?php)?$")
+
+
+def _ondo_peso_rows(needle: str) -> list[dict]:
+    """The peso row of an Ondo asset whose exact ticker was typed."""
+    m = _ONDO_QUERY_RE.fullmatch(needle)
+    ticker = m.group(1).upper() if m else ""
+    if not ticker or not ondopeso.is_listed(ticker):
+        return []
+    listed = ondopeso.saved_listing()
+    entry = listed.get(ticker)
+    if listed and not entry and ticker not in ondopeso.FUNDS:
+        return []                           # on the site map, but no price
+    name = ondopeso.FUNDS.get(ticker) or (entry[1] if entry else ticker) + " (Ondo)"
+    return [{"symbol": ticker + "PHP", "name": name + " in pesos",
+             "exchange": "Ondo · PHP",
+             "type": ("CRYPTOCURRENCY" if ticker == "USDY" else
+                      entry[2] if entry else "Tokenized asset")}]
+
+
 def peso_coin_rows(needle: str) -> list[dict]:
     """Search rows for coins priced in pesos (`phpcoins`).
 
@@ -142,22 +164,22 @@ def peso_coin_rows(needle: str) -> list[dict]:
     needle = needle.strip().lower()
     m = _PESO_QUERY_RE.fullmatch(needle)
     base = (m.group(1) if m else needle).upper()
+    ondo = _ondo_peso_rows(needle)
     if base == "USDY":
-        return [{"symbol": "USDYPHP", "name": "Ondo US Dollar Yield in pesos",
-                 "exchange": "Ondo · PHP", "type": "CRYPTOCURRENCY"}]
+        return ondo
     if not re.fullmatch(r"[A-Z0-9]{2,10}", base):
-        return []
+        return ondo
     # A currency code is left alone unless Coins.ph trades a coin by it (RON).
     if base in ISO_CURRENCIES and base not in phpcoins.coins_bases():
-        return []
+        return ondo
     name = next((row["name"] for row in crypto.search_coins(base, limit=1)
                  if row["symbol"] == base + "-USD"), None)
     # Coins.ph also trades some Binance does not list (USDT, BGB, RON, FORM).
     if name is None and base in phpcoins.coins_bases():
         name = base
     if name is None:
-        return []
-    return [{"symbol": base + "-PHP", "name": name + " in pesos",
+        return ondo
+    return ondo + [{"symbol": base + "-PHP", "name": name + " in pesos",
              "exchange": "crypto · PHP", "type": "CRYPTOCURRENCY"}]
 
 

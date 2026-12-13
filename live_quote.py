@@ -23,6 +23,7 @@ import urllib.parse
 
 import faults
 import ondo
+import ondopeso
 import phfunds
 import pse
 import tv
@@ -42,7 +43,7 @@ _flight: dict[str, threading.Event] = {}
 
 def is_yahoo_symbol(symbol: str) -> bool:
     s = symbol.strip().upper()
-    return bool(s) and s not in ("USDYPHP", "USDY-PHP") and not (tv.is_bond_symbol(s) or pse.is_pse_symbol(s)
+    return bool(s) and not ondopeso.ticker_of(s) and not (tv.is_bond_symbol(s) or pse.is_pse_symbol(s)
                             or s.startswith("EDGE:")
                             or phfunds.is_fund_symbol(s) or ondo.is_ondo_symbol(s)
                             or s.startswith(phfunds.PREFIX) or s.startswith(ondo.PREFIX))

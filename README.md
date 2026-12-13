@@ -145,7 +145,8 @@ To install Moli, see `~/.claude/skills/moli-webfetch/SKILL.md`.
 | `markets.py` | The two most-traded tables (TradingView scanner) and the PSE board-lot table. The tables are still built and served at `/api/top`, but no longer drawn on the page (removed 2026-11-07 at the reader's request). |
 | `crypto.py` | Coin identity (CoinGecko) and bars (Binance, or Kraken for a coin Binance has delisted) for coins Yahoo gets wrong. |
 | `cryptobull.py` | The most-traded crypto of the last 24 hours, filtered to the bullish ones. |
-| `phpcoins.py` | Crypto priced in pesos (`BTC-PHP`, `ZEC-PHP`, ...): each dollar close times the day's USD/PHP, from the BSP rate, Wise or Coins.ph. `USDYPHP` uses app.ondo.finance's daily USDY price. |
+| `phpcoins.py` | Crypto priced in pesos (`BTC-PHP`, `ZEC-PHP`, ...): each dollar close times the day's USD/PHP, from the BSP rate, Wise or Coins.ph. |
+| `ondopeso.py` | Any app.ondo.finance asset in pesos (`MCDPHP`, `PGPHP`, `MAG7XPHP`, `USDYPHP`): Ondo's daily token price times the day's rate. |
 | `export_php_coins.py` | Writes the daily peso crypto data beside real Coins.ph closes to `~/Downloads`. |
 | `wise.py` | Currencies against the peso from Wise's rate history, tried before the other sources. |
 | `ecb.py` | ECB daily reference rates (via the Frankfurter API, no key) for currency crosses Yahoo fabricates — the honest history for pairs with no dollar leg. |

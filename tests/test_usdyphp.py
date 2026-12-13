@@ -1,7 +1,11 @@
-"""`USDYPHP`: Ondo's daily USDY price in pesos. Offline: every source is a mock."""
+"""Ondo assets priced in pesos (`USDYPHP`, `MCDPHP`). Offline: every source is a mock."""
 import unittest
+from unittest import mock
 
+import diskcache
 import live_quote
+import ondolist
+import ondopeso
 import phpcoins
 import server
 from tests.test_phpcoins import Base, day
@@ -9,38 +13,110 @@ from tests.test_phpcoins import Base, day
 DATES = ["2026-12-07", "2026-12-08", "2026-12-09"]
 
 
-class UsdyPeso(Base):
+def tag(kind):
+    return [{"categorySlug": "instrument-type", "tagSlug": kind}]
+
+
+class OndoPeso(Base):
     def setUp(self):
         super().setUp()
-        self.rows = [[day(d), c] for d, c in zip(DATES, (1.10, 1.11, 1.12))]
-        self.history = self.patch(phpcoins, "_ondo_history",
-                                  side_effect=lambda: self.rows)
+        self.disk = {}
+        self.patch(diskcache, "load", side_effect=lambda key: self.disk.get(key))
+        self.patch(diskcache, "store", side_effect=lambda key, value:
+                   self.disk.__setitem__(key, (__import__("time").time(), value)))
+        shelf = ondolist._record({"mcdon", "von", "nearon", "brk.bon", "usdy", "ousg"},
+                                 self.now, False, {"mag7xon"})
+        self.patch(ondolist, "saved", side_effect=lambda: shelf)
+        self.points = list(zip(DATES, (1.10, 1.11, 1.12)))
+        self.asked = []
+        self.patch(ondopeso, "_get", side_effect=self.answer)
         self.market = {day(d): 60.0 for d in DATES}
 
-    def test_both_spellings_give_ondo_price_times_peso_rate(self):
-        for symbol in ("USDYPHP", "usdy-php"):
+    def answer(self, path):
+        self.asked.append(path)
+        if path == "assets":
+            return {"assets": [
+                {"ticker": "MCD", "symbol": "MCDon", "assetName": "McDonald's",
+                 "tags": tag("stock")},
+                {"ticker": "V", "symbol": "Von", "assetName": "Visa",
+                 "tags": tag("stock")},
+                {"ticker": None, "symbol": "USDY", "assetName": "Yield"}]}
+        if path == "portfolios":
+            return {"portfolios": [{"ticker": "MAG7X", "slug": "mag7xon",
+                                    "name": "Ondo Magnificent 7"}]}
+        return {"primaryMarketPrice": [{"timestamp": day(d) * 1000, "value": c}
+                                       for d, c in self.points]}
+
+    def test_stock_fund_and_portfolio_are_priced_in_pesos(self):
+        for symbol, path in (("MCDPHP", "assets/mcdon/history?range=all"),
+                             ("VPHP", "assets/von/history?range=all"),
+                             ("MAG7XPHP", "portfolios/mag7xon/history?range=all"),
+                             ("OUSGPHP", "assets/ousg/history"),
+                             ("USDYPHP", "assets/usdy/history"),
+                             ("usdy-php", "assets/usdy/history")):
+            self.disk.pop("ondo:history:USDY", None)
             out = self.chart(symbol)
-            self.assertEqual(out["symbol"], "USDYPHP")
-            self.assertEqual(out["source"], "Ondo")
-            self.assertEqual(out["currency"], "PHP")
+            self.assertIn(path, self.asked, symbol)
+            self.assertEqual(out["symbol"], symbol.upper().replace("-", ""))
+            self.assertEqual((out["source"], out["currency"]), ("Ondo", "PHP"))
             self.assertAlmostEqual(out["marketPrice"], 67.2)
-            self.assertFalse(out["liveLastBar"])
             self.assertNotIn("volumes", out)
         self.usd.assert_not_called()
+        self.assertEqual(self.chart("MCDPHP")["name"], "McDonald's (Ondo Tokenized) PHP")
+        self.assertEqual(self.chart("MCDPHP")["type"], "Tokenized stock")
+
+    def test_today_s_token_bar_is_live_and_an_older_one_is_not(self):
+        self.assertTrue(self.chart("MCDPHP")["liveLastBar"])
+        self.assertFalse(self.chart("USDYPHP")["liveLastBar"])
 
     def test_weekly_bar_takes_the_week_s_last_price(self):
-        out = self.chart("USDYPHP", interval="1wk")
+        out = self.chart("MCDPHP", interval="1wk")
         self.assertEqual([p["t"] for p in out["points"]], [day("2026-12-07")])
         self.assertAlmostEqual(out["marketPrice"], 67.2)
 
-    def test_an_old_series_is_not_drawn(self):
-        self.rows = [[day("2026-12-01"), 1.1]]
+    def test_a_weekend_or_holiday_point_folds_into_the_trading_day(self):
+        # Wednesday, Thanksgiving, Friday, a Saturday stub.
+        self.points = [("2026-11-25", 1.0), ("2026-11-26", 1.05),
+                       ("2026-11-27", 1.1), ("2026-11-28", 1.2)]
+        self.now = day("2026-11-28") + 12 * 3600
+        self.market = {day(d): 60.0 for d in ("2026-11-25", "2026-11-27")}
+        out = self.chart("MCDPHP")
+        self.assertEqual([p["t"] for p in out["points"]],
+                         [day("2026-11-25"), day("2026-11-27")])
+        self.assertEqual([round(p["c"], 6) for p in out["points"]], [63.0, 72.0])
+        self.assertFalse(out["liveLastBar"])
+
+    def test_old_series_a_stock_waits_out_a_weekend_a_fund_may_not(self):
+        self.now = day("2026-12-07") + 12 * 3600          # a Monday
+        self.points = [("2026-12-04", 1.1)]               # Friday's price
+        self.disk.clear()
+        self.market = {day("2026-12-04"): 60.0}
+        self.assertEqual(self.chart("MCDPHP")["symbol"], "MCDPHP")
         with self.assertRaises(phpcoins.RateError):
             self.chart("USDYPHP")
+        self.now += 2 * 86400                             # Wednesday
+        with self.assertRaises(phpcoins.RateError):
+            self.chart("MCDPHP")
+
+    def test_listed_without_a_price_is_not_found(self):
+        with self.assertRaises(LookupError):
+            self.chart("BRK.BPHP")
+
+    def test_dashed_and_unlisted_spellings_stay_out(self):
+        self.assertIsNone(ondopeso.ticker_of("MCD-PHP"))
+        self.assertIsNone(ondopeso.ticker_of("JPYPHP"))
+        self.assertIsNone(ondopeso.ticker_of("JPYPHP=X"))
 
     def test_search_offers_it_and_yahoo_is_not_asked(self):
-        for text in ("usdy", "usdyphp", "usdy php"):
-            self.assertEqual(server.peso_coin_rows(text)[0]["symbol"], "USDYPHP")
+        with mock.patch.object(server.crypto, "search_coins", return_value=[]), \
+                mock.patch.object(phpcoins, "coins_bases", return_value=set()):
+            for text in ("v", "mcd", "mcdphp", "mcd php", "usdy", "ousg"):
+                self.assertTrue(server.peso_coin_rows(text)[0]["symbol"].endswith("PHP"), text)
+        with mock.patch.object(server.crypto, "search_coins",
+                               return_value=[{"symbol": "NEAR-USD", "name": "NEAR"}]):
+            self.assertEqual([r["symbol"] for r in server.peso_coin_rows("near")],
+                             ["NEARPHP", "NEAR-PHP"])
+        self.assertFalse(live_quote.is_yahoo_symbol("MCDPHP"))
         self.assertFalse(live_quote.is_yahoo_symbol("USDYPHP"))
 
 

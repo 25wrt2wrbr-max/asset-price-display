@@ -526,7 +526,7 @@ def chart_data(symbol: str, span: str, interval: str) -> dict:
             # and the coin chart (`crypto.RANGE_MONTHS`), the same window the
             # badge and the recent row read.
             yahoo_months = (S.SPAN_MONTHS.get(span)
-                            if (out.get("source") in ("Yahoo", nasdaq_bars.SOURCE)
+                            if (out.get("source") in ("Yahoo", nasdaq_bars.SOURCE, "Ondo")
                                 or out.get("type") == "CRYPTOCURRENCY") else None)
             span_days = pse.RANGE_DAYS.get(span, pse.RANGE_DAYS["3mo"])
             call = onset_module.decorate(

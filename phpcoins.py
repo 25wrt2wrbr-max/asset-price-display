@@ -13,10 +13,8 @@ A calculated series, not a traded one. The dollar close is the coin's own chart
 
 The newest bar must have a rate for its own day, or nothing is drawn.
 
-`USDYPHP` (also `USDY-PHP`) is Ondo's US Dollar Yield token. Its dollar figure
-is the daily `primaryMarketPrice` app.ondo.finance draws on `/assets/usdy`: the
-published price, not a trade. The site's robots.txt asks crawlers to stay out of
-`/api/`; this is the one address there it reads, at most once an hour.
+Every asset app.ondo.finance lists is charted the same way as ticker + `PHP`
+with no dash (`MCDPHP`, `USDYPHP`); `ondopeso` reads its dollar figure.
 """
 
 from __future__ import annotations
@@ -25,15 +23,13 @@ import datetime
 import json
 import re
 import time
-import urllib.request
 from pathlib import Path
 
 import coinsph
 import crypto
-import diskcache
 import faults
+import ondopeso
 import onset
-import sourcestats
 import trend
 import wise
 
@@ -43,11 +39,6 @@ DAY = 86400
 # A past day with no source at all takes the last rate this close behind it.
 CARRY_DAYS = 5
 COINS_INFO = "https://api.pro.coins.ph/openapi/v1/exchangeInfo"
-ONDO_USDY = "https://app.ondo.finance/api/v2/assets/usdy/history"
-ONDO_KEY = "ondo:usdy:history"
-ONDO_TTL = 3600
-# Ondo publishes one price a day; older than this is not a current chart.
-ONDO_STALE_DAYS = 2
 
 _bsp: dict[int, float] | None = None
 
@@ -57,11 +48,11 @@ class RateError(RuntimeError):
 
 
 def base_of(symbol: str) -> str | None:
-    """`BTC-PHP` -> `BTC`, else None. `USDYPHP` needs no dash."""
-    text = (symbol or "").strip().upper()
-    if text == "USDYPHP":
-        return "USDY"
-    m = SYMBOL_RE.fullmatch(text)
+    """`BTC-PHP` -> `BTC`, `MCDPHP` -> `MCD` (Ondo), else None."""
+    ondo = ondopeso.ticker_of(symbol)
+    if ondo:
+        return ondo
+    m = SYMBOL_RE.fullmatch((symbol or "").strip().upper())
     return m.group(1) if m else None
 
 
@@ -171,47 +162,6 @@ def _coins_trades(base: str, interval: str) -> tuple[dict, list]:
     return card, bars
 
 
-def _ondo_history() -> list[list]:
-    """[[stamp, dollars], ...] for USDY from app.ondo.finance, oldest first."""
-    stored = diskcache.load(ONDO_KEY)
-    if stored and time.time() - stored[0] <= ONDO_TTL:
-        return stored[1]
-    request = urllib.request.Request(ONDO_USDY, headers={
-        "User-Agent": "asset-price-display/1.0", "Accept": "application/json"})
-    try:
-        with sourcestats.timed(ONDO_USDY):
-            with urllib.request.urlopen(request, timeout=20) as answer:
-                listed = json.load(answer)["primaryMarketPrice"]
-        rows = sorted([int(p["timestamp"]) // 1000, float(p["value"])]
-                      for p in listed if float(p["value"]) > 0)
-    except (OSError, ValueError, KeyError, TypeError) as exc:
-        raise RateError("app.ondo.finance did not answer for USDY.") from exc
-    if not rows:
-        raise RateError("app.ondo.finance listed no USDY price.")
-    diskcache.store(ONDO_KEY, rows)
-    return rows
-
-
-def _ondo_bars(span: str, interval: str, now: float) -> tuple[dict, list]:
-    rows = _ondo_history()
-    if int(now) // DAY * DAY - rows[-1][0] > ONDO_STALE_DAYS * DAY:
-        raise RateError("app.ondo.finance has no current USDY price.")
-    bars = [{"t": t, "c": c, "v": 0} for t, c in rows]
-    if interval == "1wk":
-        weeks = {}                  # stamped on the Monday, priced by the last day
-        for bar in bars:
-            monday = bar["t"] - (bar["t"] // DAY + 3) % 7 * DAY
-            weeks[monday] = dict(bar, t=monday)
-        bars = list(weeks.values())
-    else:
-        # The drawn window plus the bars the steadiness reading looks back over.
-        cover = crypto.RANGE_DAYS.get(span, crypto.RANGE_DAYS["3mo"])
-        bars = bars[-(cover + 100):]
-    card = {"name": "Ondo US Dollar Yield USD", "source": "Ondo",
-            "type": "CRYPTOCURRENCY", "liveLastBar": False}
-    return card, bars
-
-
 def _usd_bars(base: str, span: str, interval: str) -> tuple[dict, list] | None:
     """The coin's payload and all its bars (history first, then drawn).
 
@@ -267,9 +217,12 @@ def chart(symbol: str, span: str, interval: str, now: float | None = None) -> di
     if base is None:
         return None
     now = time.time() if now is None else now
+    ondo = ondopeso.ticker_of(symbol)
     try:
-        found = (_ondo_bars(span, interval, now) if base == "USDY"
+        found = (ondopeso.bars(ondo, span, interval, now) if ondo
                  else _usd_bars(base, span, interval))
+    except ondopeso.Unavailable as exc:
+        raise RateError(str(exc)) from exc
     except crypto.CryptoNotTrading as exc:
         faults.note("php coin bars", exc)
         return None
@@ -313,7 +266,7 @@ def chart(symbol: str, span: str, interval: str, now: float | None = None) -> di
     name = card["name"].removesuffix(" USD")
     out = dict(card)
     out.update({
-        "symbol": "USDYPHP" if base == "USDY" else f"{base}-PHP",
+        "symbol": f"{base}PHP" if ondo else f"{base}-PHP",
         "name": f"{name} PHP",
         "currency": "PHP",
         "exchange": ("Coins.ph trades" if traded
@@ -330,6 +283,6 @@ def chart(symbol: str, span: str, interval: str, now: float | None = None) -> di
         "fx": None if traded else {"rate": shown[-1]["rate"],
                                    "source": shown[-1]["src"], "days": counts},
     })
-    if base == "USDY":
+    if ondo:
         del out["volumes"]                      # a published price trades nothing
     return out
