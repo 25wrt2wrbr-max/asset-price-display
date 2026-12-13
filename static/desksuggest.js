@@ -518,9 +518,23 @@ function exportWatchCsv() {
     if (typeof setStatus === "function") setStatus("Watchlist is empty — nothing to export.");
     return;
   }
-  const rows = [["symbol", "name", "price", "currency", "label", "score", "dayPct", "turnover5dPhp", "boardLot", "breakEven", "sellNet"]];
-  for (const item of state.watch) {
-    const q = state.watchQuotes[item.symbol];
+  const rows = [["symbol", "name", "price", "currency", "label", "score", "dayPct", "turnover5dPhp", "boardLot", "breakEven", "sellNet"],
+    ...watchCsvRows(state.watch, state.watchQuotes)];
+  const body = rows.map((r) => r.map((c) => {
+    const s = String(c == null ? "" : c);
+    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  }).join(",")).join("\n") + "\n";
+  if (typeof downloadBlob === "function") {
+    downloadBlob("watchlist.csv", body, "text/csv;charset=utf-8");
+  }
+  if (typeof setStatus === "function") setStatus(`Exported ${state.watch.length} rows as CSV.`);
+}
+
+/* One row of values per watched asset, shared with the "Save all" export. */
+function watchCsvRows(watch, quotes) {
+  const rows = [];
+  for (const item of watch) {
+    const q = quotes[item.symbol];
     const d = q && q.data;
     const t = d && d.trend;
     const price = d && d.points && d.points.length ? d.points[d.points.length - 1].c : "";
@@ -540,14 +554,7 @@ function exportWatchCsv() {
       Number.isFinite(lot) ? lot : "", be, net,
     ]);
   }
-  const body = rows.map((r) => r.map((c) => {
-    const s = String(c == null ? "" : c);
-    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  }).join(",")).join("\n") + "\n";
-  if (typeof downloadBlob === "function") {
-    downloadBlob("watchlist.csv", body, "text/csv;charset=utf-8");
-  }
-  if (typeof setStatus === "function") setStatus(`Exported ${state.watch.length} rows as CSV.`);
+  return rows;
 }
 
 /* Chart range chips — default stays 3mo; changing RANGE reloads the open chart

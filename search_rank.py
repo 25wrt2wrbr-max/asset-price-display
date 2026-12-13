@@ -142,6 +142,9 @@ def peso_coin_rows(needle: str) -> list[dict]:
     needle = needle.strip().lower()
     m = _PESO_QUERY_RE.fullmatch(needle)
     base = (m.group(1) if m else needle).upper()
+    if base == "USDY":
+        return [{"symbol": "USDYPHP", "name": "Ondo US Dollar Yield in pesos",
+                 "exchange": "Ondo · PHP", "type": "CRYPTOCURRENCY"}]
     if not re.fullmatch(r"[A-Z0-9]{2,10}", base):
         return []
     # A currency code is left alone unless Coins.ph trades a coin by it (RON).

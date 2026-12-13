@@ -311,6 +311,24 @@ select.theme-pick { appearance: auto; padding-right: 8px; }
 .watch.is-filled { min-height: min(56vh, 720px); }
 .watch-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
 .watch-head h2 { margin: 0; font-size: 14.5px; font-weight: 600; }
+
+/* "Save all (CSV)": golden, with a light sweeping across it. */
+.gold-btn {
+  flex: none; padding: 8px 14px;
+  font: inherit; font-size: 13.5px; font-weight: 700; color: #3a2600; cursor: pointer;
+  border: 1px solid #b8860b; border-radius: 8px;
+  background: linear-gradient(110deg, #e6b422 0%, #ffd75e 35%, #fff6c8 50%, #ffd75e 65%, #e6b422 100%);
+  background-size: 250% 100%;
+  box-shadow: 0 0 10px rgba(255, 196, 0, .65);
+  animation: gold-shine 2.4s linear infinite;
+}
+.gold-btn:hover, .gold-btn:focus-visible { box-shadow: 0 0 18px rgba(255, 196, 0, .95); }
+.gold-btn:disabled { opacity: .7; cursor: progress; }
+.masthead #exportAllStatus { color: #ffe098; }
+#exportAllStatus:empty { display: none; }
+@keyframes gold-shine { from { background-position: 100% 0; } to { background-position: -150% 0; } }
+@media (prefers-reduced-motion: reduce) { .gold-btn { animation: none; } }
+@media print { .gold-btn, #exportAllStatus { display: none; } }
 .watch-head-tools { max-width: 100%; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 .watch-io { max-width: 100%; flex-wrap: wrap; display: inline-flex; align-items: center; gap: 6px; }
 .watch-io-btn { font: inherit; font-size: 11.5px; padding: 2px 7px; border: 1px solid var(--border); border-radius: 6px; background: none; color: var(--text-secondary); cursor: pointer; }
