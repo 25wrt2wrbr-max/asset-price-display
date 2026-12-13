@@ -774,7 +774,7 @@ class Handler(SimpleHTTPRequestHandler):
             # showing it where Yahoo showed nothing. De-duplicated against
             # `seen`, so a cross Yahoo did list is never described twice.
             needle = text.lower()
-            for row in S.fx_search_extra(needle):
+            for row in S.fx_search_extra(needle) + S.peso_coin_rows(needle):
                 key = row["symbol"].upper()
                 if key not in seen:
                     results.append(row)

@@ -24,6 +24,7 @@ import ondo
 import ondo_quote
 import onset as onset_module
 import phfunds
+import phpcoins
 import preipo
 import probability
 import pse
@@ -205,6 +206,15 @@ def chart_data(symbol: str, span: str, interval: str) -> dict:
             # A cross with no dollar leg is drawn from TradingView (below), so
             # that read starts now instead of waiting for Yahoo's.
             upper = symbol.upper()
+            # A coin priced in pesos is calculated here (`phpcoins`), not read
+            # from Yahoo. None: not a coin, and Yahoo answers as before.
+            if phpcoins.base_of(upper):
+                try:
+                    in_pesos = phpcoins.chart(upper, span, interval)
+                except phpcoins.RateError as exc:
+                    raise S.UpstreamError(str(exc)) from exc
+                if in_pesos is not None:
+                    return in_pesos
             if (S.FX_CROSS_RE.fullmatch(upper)
                     and "USD" not in (upper[:3], upper[3:6])):
                 S.tv_fx_prefetch(upper, span, interval)

@@ -761,6 +761,7 @@ from search_rank import (  # noqa: E402,F401
     TICKER_RE,
     _chart_meta_row,
     fx_search_extra,
+    peso_coin_rows,
     probe_ticker,
     relevance,
 )

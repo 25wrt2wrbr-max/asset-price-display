@@ -19,6 +19,7 @@ import markets
 import notify
 import ondo
 import phfunds
+import phpcoins
 import pse
 import recent
 import tv
@@ -625,7 +626,10 @@ def _warm_rows_forever() -> None:
                        if not tv.is_bond_symbol(symbol)
                        and not phfunds.is_fund_symbol(symbol)
                        and not ondo.is_ondo_symbol(symbol)
-                       and not pse.is_pse_symbol(symbol)]
+                       and not pse.is_pse_symbol(symbol)
+                       # Calculated by `phpcoins`; Yahoo's peso coin is
+                       # another series and shares the chart's cache key.
+                       and not phpcoins.base_of(symbol)]
         backoff = False
         for pairs, batch, size in (
                 (pse_queue, _warm_batch_pse, S.WARM_PSE_CHUNK),

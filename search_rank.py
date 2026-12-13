@@ -12,6 +12,8 @@ import re
 import urllib.parse
 import markets
 import phfunds
+import phpcoins
+import crypto
 
 import server as S
 
@@ -125,6 +127,35 @@ def fx_search_extra(needle: str) -> list[dict]:
             "type": "CURRENCY",
         })
     return rows
+
+
+# "btcphp", "btc php", "btc-php", "btc/php".
+_PESO_QUERY_RE = re.compile(r"^([a-z0-9]{2,10}?)[/ \-]?php$")
+
+
+def peso_coin_rows(needle: str) -> list[dict]:
+    """Search rows for coins priced in pesos (`phpcoins`).
+
+    `btcphp` names one outright; a coin's exact ticker (`btc`) is offered its
+    peso row too. Currency codes are left to `fx_search_extra`.
+    """
+    needle = needle.strip().lower()
+    m = _PESO_QUERY_RE.fullmatch(needle)
+    base = (m.group(1) if m else needle).upper()
+    if not re.fullmatch(r"[A-Z0-9]{2,10}", base):
+        return []
+    # A currency code is left alone unless Coins.ph trades a coin by it (RON).
+    if base in ISO_CURRENCIES and base not in phpcoins.coins_bases():
+        return []
+    name = next((row["name"] for row in crypto.search_coins(base, limit=1)
+                 if row["symbol"] == base + "-USD"), None)
+    # Coins.ph also trades some Binance does not list (USDT, BGB, RON, FORM).
+    if name is None and base in phpcoins.coins_bases():
+        name = base
+    if name is None:
+        return []
+    return [{"symbol": base + "-PHP", "name": name + " in pesos",
+             "exchange": "crypto · PHP", "type": "CRYPTOCURRENCY"}]
 
 
 # A word that could be a ticker: `VTV`, `BRK.B`, `BTC-USD`, `GC=F`, `^GSPC`,

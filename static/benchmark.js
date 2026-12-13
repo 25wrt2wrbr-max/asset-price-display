@@ -22,6 +22,7 @@ function benchmarkFor(d) {
   const type = String(d.type || "").toUpperCase();
   let pick = null;
   if (sym.startsWith("PSE:") && type !== "INDEX") pick = BENCHMARKS.pse;
+  else if (/-PHP$/.test(sym)) pick = { symbol: "BTC-PHP", name: "Bitcoin" };
   else if (type === "CRYPTOCURRENCY" || /-USD$/.test(sym)) pick = BENCHMARKS.crypto;
   else if ((type === "EQUITY" || type === "ETF") && d.currency === "USD" && !sym.includes(":")) pick = BENCHMARKS.us;
   // UITF equity / balanced / index funds: PSEi as a peer market strip (never a row label).
