@@ -47,6 +47,9 @@ absorbed the two tables that used to sit beside it, "Most traded crypto — 24
 hours" and "Bullish Philippine stocks" (2026-11-07), because both were narrow
 views of the same scan.
 
+**Interesting**, just below it, shows recent higher highs and higher lows
+across trend labels. Click **Pattern date** to sort by when a pattern qualified.
+
 ![stack](https://img.shields.io/badge/deps-none-brightgreen) Python 3 stdlib on
 the server, vanilla JS in the page — no `pip install`, no `npm install`, no
 build step.
@@ -114,7 +117,7 @@ Check with the health route:
 
 ```sh
 curl http://127.0.0.1:8000/api/health
-# {"ok": true, "moli": "/Users/.../moli", "moliFound": true,
+# {"ok": true, "moli": "~/.local/bin/moli", "moliFound": true,
 #  "online": true, "reconnections": 0, "watchlist": ["AAPL", "BTC-USD"]}
 ```
 

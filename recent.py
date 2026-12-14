@@ -119,6 +119,7 @@ import crypto
 import cryptobull
 import diskcache
 import faults
+import interesting
 import markets
 import nasdaq_bars
 import ondo
@@ -405,10 +406,12 @@ def _series(points: list, volumes: list | None = None) -> tuple[list[int], list[
     vols: list[float] = []
     for i, point in enumerate(points or []):
         try:
-            stamps.append(int(point["t"]))
-            closes.append(float(point["c"]))
+            stamp = int(point["t"])
+            close = float(point["c"])
         except (KeyError, TypeError, ValueError):
             continue
+        stamps.append(stamp)
+        closes.append(close)
         volume = None
         if volumes is not None and i < len(volumes):
             try:
@@ -708,7 +711,8 @@ def scan(ph_sweep_rows: list[dict] | None = None,
          fetch_us_bars=None, ph_sweep_leaning: list[dict] | None = None,
          ondo_shelf: dict | None = None,
          ph_sweep_stats: dict | None = None,
-         ph_sweep_bearish: list[dict] | None = None) -> dict:
+         ph_sweep_bearish: list[dict] | None = None,
+         ph_sweep_interesting: list[dict] | None = None) -> dict:
     """The whole table: every bullish instrument, the falling bond yields, the
     United States Treasury futures, and the funds.
 
@@ -737,6 +741,9 @@ def scan(ph_sweep_rows: list[dict] | None = None,
     one market's outage.
     """
     rows: list[dict] = []
+    patterns = list(ph_sweep_interesting or [])
+    pattern_markets = {"US", "Crypto", "Philippines", "Ondo portfolio", "Philippine fund"}
+    pattern_scanned = {"Philippines"} if ph_sweep_interesting is not None else set()
     errors: dict[str, str] = {}
     stats: dict[str, dict] = {}
 
@@ -823,11 +830,15 @@ def scan(ph_sweep_rows: list[dict] | None = None,
         if state == "ok":
             found, leg_stats = value
             rows.extend(found)
+            leg_stats = dict(leg_stats)
+            patterns.extend(leg_stats.pop("interesting", []))
+            if name in pattern_markets and any((leg_stats.get("verdicts") or {}).values()):
+                pattern_scanned.add(name)
             stats[name] = leg_stats
         else:
             errors[name] = str(value)
 
-    if not rows:
+    if not rows and not pattern_scanned:
         raise RecentError("no rows could be assembled: %s" % (
             "; ".join("%s: %s" % item for item in errors.items()) or "nothing"))
 
@@ -925,6 +936,11 @@ def scan(ph_sweep_rows: list[dict] | None = None,
         # bearish list. The other markets were judged in this same call.
         "phBearish": ph_bearish_known,
         "leaning": leaning,
+        **({"interesting": sorted(patterns, key=lambda row: row["patternSince"],
+                                  reverse=True),
+            "interestingVersion": interesting.SCAN_VERSION,
+            "interestingUnavailable": sorted(pattern_markets - pattern_scanned)}
+           if pattern_scanned else {}),
         "ondoShelf": None if ondo_shelf is None else {
             "count": ondo_shelf.get("count"),
             "fetchedAt": int(ondo_shelf.get("fetchedAt") or 0),

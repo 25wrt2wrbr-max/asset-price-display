@@ -896,6 +896,8 @@ main.card { border-radius: var(--radius-lg); }
    price read it. */
 .recent .move { font-variant-numeric: tabular-nums; }
 .recent .recent-spark { display: inline-block; vertical-align: middle; margin-right: 6px; }
+.interesting table { table-layout: auto; }
+.interesting td:nth-child(n+3), .interesting th:nth-child(n+3) { width: auto; }
 /* The leaning table carries its line in the price cell (no move column), so
    that column is the wide one there and the volume column gives way. */
 .leaning td:nth-child(6), .leaning th:nth-child(6) { width: 16%; }

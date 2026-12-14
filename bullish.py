@@ -78,6 +78,7 @@ import onset as onset_module
 import turnover as turnover_module
 import pse_edge
 import faults
+import interesting
 import pse
 
 # The window the chart trims to, in calendar days: `pse.chart` uses
@@ -307,6 +308,8 @@ def scan(count: int = pse.BATCH_BARS) -> dict:
     rows = []
     bearish = []
     leaning = []
+    patterns = []
+    cutoff = turnover_module.pse_cutoff(time.time())
     for symbol, series in bars.items():
         record = by_symbol.get(symbol)
         if record is None:
@@ -316,6 +319,12 @@ def scan(count: int = pse.BATCH_BARS) -> dict:
         # fiction (the index is not purchasable in board lots), so it is not
         # asked for. Everything else reads the exchange's own board lot.
         is_index = record.get("kind") == "INDEX"
+        match = interesting.price_row(
+            *_series(series), "Philippines", symbol, record["ticker"],
+            record["name"], CURRENCY, cutoff=cutoff, zone="Asia/Manila",
+            source="TradingView")
+        if match:
+            patterns.append(match)
         call = onset(series)
         if call is None:
             # Same bars, the other run. Asked only when the name is not
@@ -370,7 +379,7 @@ def scan(count: int = pse.BATCH_BARS) -> dict:
     except Exception as exc:
         faults.note("bullish.halts", exc)
         halt_map = {}
-    for row in rows + bearish + leaning:
+    for row in rows + bearish + leaning + patterns:
         if row["symbol"] in edge:
             row["chartSymbol"] = pse_edge.PREFIX + row["ticker"]
             row["source"] = pse_edge.SOURCE
@@ -388,6 +397,7 @@ def scan(count: int = pse.BATCH_BARS) -> dict:
         "edge": sorted(edge),
         "rows": rows,
         "bearish": bearish,
+        "interesting": [row for row in patterns if not row.get("halt")],
         # Closest to the entry bar first.
         "leaning": sorted(leaning, key=lambda row: (-row["progress"],
                                                     row["ticker"])),

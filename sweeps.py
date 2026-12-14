@@ -14,6 +14,7 @@ import time
 import faults
 import bullish
 import diskcache
+import interesting
 import market_days
 import nasdaq_bars
 import ondolist
@@ -87,7 +88,7 @@ def seed_bullish() -> None:
     # `rows` made this refuse the copy, and the recent table's first scan then
     # saw no Philippine names at all).
     if not isinstance(payload, dict) or not (
-            payload.get("rows") or payload.get("leaning")):
+            payload.get("rows") or payload.get("leaning") or "interesting" in payload):
         return
     with S._bullish_lock:
         if S._bullish_state["payload"] is not None:
@@ -384,8 +385,18 @@ def _fetch_us_pass(plan: dict[str, bool], now: float, out: dict[str, tuple],
                 out[ticker] = us_bars.series(record)
                 continue
             meta = S.yahoo_meta(payload)
-            raw_meta = (((payload.get("chart") or {}).get("result") or [None])[0]
-                        or {}).get("meta") or {}
+            result = ((payload.get("chart") or {}).get("result") or [None])[0] or {}
+            raw_meta = result.get("meta") or {}
+            raw_stamps = result.get("timestamp") or []
+            quote = ((result.get("indicators") or {}).get("quote") or [{}])[0]
+            raw_closes = quote.get("close") or []
+            daily_ranges = interesting.daily_ranges(raw_stamps, quote)
+            meta["dailyRanges"] = daily_ranges
+            if raw_stamps and raw_stamps[-1] == bars[0][-1]:
+                index = len(raw_stamps) - 1
+                close = raw_closes[index] if index < len(raw_closes) else None
+                # The plotted series can replace this bar with an extended-hours print.
+                meta["regularClose"] = [bars[0][-1], close]
             zone = _us_zone(payload)
             if plan[ticker]:
                 us_bars.put(ticker, bars, meta, zone, now, full=True)
@@ -400,6 +411,11 @@ def _fetch_us_pass(plan: dict[str, bool], now: float, out: dict[str, tuple],
             if joined is None:
                 refetch.append(ticker)
                 continue
+            if daily_ranges:
+                older = (record.get("meta") or {}).get("dailyRanges") or []
+                meta["dailyRanges"] = (
+                    [row for row in older if row[0] < bars[0][0]] + daily_ranges
+                )[-interesting.LOOKBACK_BARS:]
             us_bars.put(ticker, joined, meta, zone or record.get("tz") or "",
                         now, full=False)
             out[ticker] = tuple(S.bars_as_scored(joined, raw_meta, now)) + (meta,)
@@ -438,7 +454,8 @@ def fetch_us_bars(tickers: list[str], now: float | None = None) -> dict[str, tup
     plan: dict[str, bool] = {}
     for ticker in tickers:
         record = us_bars.get(ticker)
-        if record is not None and us_bars.settled(record, ticker, now):
+        if (record is not None and "dailyRanges" in (record.get("meta") or {})
+                and us_bars.settled(record, ticker, now)):
             out[ticker] = us_bars.series(record)
             continue
         plan[ticker] = (record is None
@@ -496,13 +513,17 @@ def seed_recent() -> None:
     if saved is None:
         return
     fetched_at, payload = saved
-    if not isinstance(payload, dict) or not payload.get("rows"):
+    if not isinstance(payload, dict) or not (
+            payload.get("rows") or isinstance(payload.get("interesting"), list)):
         return
     with S._recent_lock:
         if S._recent_state["payload"] is not None:
             return
         seeded = dict(payload)
-        seeded["rows"] = [dict(row) for row in payload["rows"]]
+        seeded["rows"] = [dict(row) for row in payload.get("rows") or []]
+        if seeded.get("interestingVersion") != interesting.SCAN_VERSION:
+            seeded.pop("interesting", None)
+            seeded.pop("interestingUnavailable", None)
         if yield_side:
             # v2 stored yield directions and scores; v3 onwards display the
             # implied bond-price direction.
@@ -554,6 +575,9 @@ def seed_recent() -> None:
             if isinstance(seeded.get("bearish"), list):
                 seeded["bearish"] = [
                     row for row in seeded["bearish"] if _on_shelf(row)]
+            if isinstance(seeded.get("interesting"), list):
+                seeded["interesting"] = [
+                    row for row in seeded["interesting"] if _on_shelf(row)]
         if legacy or yield_side:
             # The stored copy's United States rows came from a turnover
             # ranking, not the shelf. The note is rebuilt from the stats, so
@@ -671,20 +695,24 @@ def recent_loop() -> None:
             # table would hold "Philippines: 0" for a full RECENT_TTL.
             waited = 0
             while (ph_state.get("pending")
-                   and not (ph_state.get("rows") or ph_state.get("leaning"))
+                   and not (ph_state.get("rows") or ph_state.get("leaning")
+                            or "interesting" in ph_state)
                    and waited < S.RECENT_PH_WAIT):
                 time.sleep(5)
                 waited += 5
                 ph_state = S.bullish_state()
             ph_unlanded = bool(
                 ph_state.get("pending")
-                and not (ph_state.get("rows") or ph_state.get("leaning")))
+                and not (ph_state.get("rows") or ph_state.get("leaning")
+                         or "interesting" in ph_state))
             # Built under its own name and published only once every step
             # below succeeded, so a failure never ships a half-built table.
             built = recent.scan(
                 ph_sweep_rows=ph_state.get("rows") or [],
                 fetch_us_bars=S.fetch_us_bars,
                 ph_sweep_leaning=ph_state.get("leaning") or [],
+                ph_sweep_interesting=(ph_state.get("interesting") if not (
+                    ph_state.get("cached") or ph_state.get("staleError")) else None),
                 # Missing key: a sweep stored before bearish rows were kept.
                 # None, not [], so the note does not claim the exchange was
                 # judged bearish when that pass never asked.

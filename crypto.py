@@ -471,7 +471,7 @@ def _kraken_rows(base: str, interval: str, limit: int) -> list:
             volume = float(row[6])
         except (IndexError, TypeError, ValueError):
             continue        # tolerate a malformed row rather than lose the series
-        out.append([open_ms, None, None, None, close, volume, open_ms + span_ms])
+        out.append([open_ms, None, row[2], row[3], close, volume, open_ms + span_ms])
     return out
 
 
@@ -584,6 +584,7 @@ def chart(symbol: str, span: str, interval: str) -> dict:
 
     points: list[dict] = []
     volumes: list[float] = []
+    daily_ranges = []
     now_ms = time.time() * 1000
     live = False
     for index, row in enumerate(rows):
@@ -608,6 +609,11 @@ def chart(symbol: str, span: str, interval: str) -> dict:
         # $0.000003 / $0.000004 / $0.000005 -- a chart of three steps.
         points.append({"t": open_ms // 1000, "c": round(close, 8)})
         volumes.append(volume)
+        if source_interval == "1d" and close_ms <= now_ms:
+            try:
+                daily_ranges.append([open_ms // 1000, float(row[2]), float(row[3])])
+            except (IndexError, TypeError, ValueError):
+                continue
 
     if not points:
         raise CryptoError(f"No price data for {resolved['symbol']}.")
@@ -659,6 +665,7 @@ def chart(symbol: str, span: str, interval: str) -> dict:
         # redraws a window has to score that window on the same bars the
         # badge scored, volume included.
         "volumes": volumes,
+        "dailyRanges": daily_ranges[-40:],
         # The newest bar is the day still trading (its close is the last
         # trade). `server.last_bar_basis` words it "live" while the copy is
         # fresh, never from a disk fallback.

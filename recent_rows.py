@@ -11,6 +11,7 @@ import concurrent.futures
 import time
 import crypto
 import cryptobull
+import interesting
 import nasdaq_bars
 import ondo
 import ondolist
@@ -104,6 +105,7 @@ def us_rows(fetch_us_bars, shelf: dict | None = None) -> tuple[list[dict], dict]
     stale: list[dict] = []
     flags: dict[str, list] = {}
     fallback: set[str] = set()
+    patterns = []
     for symbol in symbols:
         record = by_symbol[symbol]
         ticker = record.get("ticker") or symbol
@@ -134,6 +136,14 @@ def us_rows(fetch_us_bars, shelf: dict | None = None) -> tuple[list[dict], dict]
         name = meta.get("name") or record.get("name") or ticker
         kind = meta.get("kind") or record.get("kind") or "Common stock"
         currency = meta.get("currency") or record.get("currency") or "USD"
+        match = interesting.price_row(
+            stamps, closes, volumes, "US", symbol, ticker, name, currency,
+            cutoff=us_cutoff, months=onset_module.WINDOW_MONTHS,
+            regular_close=meta.get("regularClose"),
+            ranges=meta.get("dailyRanges"),
+            source=nasdaq_bars.SOURCE if meta.get("fallback") else "Yahoo Finance")
+        if match:
+            patterns.append(match)
         if call is None:
             lean = onset_module.steady_lean(
                 stamps, closes, volumes, months=onset_module.WINDOW_MONTHS)
@@ -157,7 +167,8 @@ def us_rows(fetch_us_bars, shelf: dict | None = None) -> tuple[list[dict], dict]
             row["source"] = nasdaq_bars.SOURCE
     return rows, {"universe": len(records), "missing": sorted(missing),
                   "verdicts": verdicts, "stale": stale, "shelf": from_shelf,
-                  "fallback": sorted(fallback)}
+                  "fallback": sorted(fallback),
+                  **({"interesting": patterns} if patterns else {})}
 
 
 def ondo_portfolio_rows(shelf: dict | None = None) -> tuple[list[dict], dict]:
@@ -193,6 +204,8 @@ def ondo_portfolio_rows(shelf: dict | None = None) -> tuple[list[dict], dict]:
     missing: list[str] = []
     judged = 0
     verdicts = new_tally()
+    patterns = []
+    cutoff = turnover_module.crypto_cutoff(time.time())
     for token in tokens:
         ticker = token["ticker"]
         if listed is not None and ticker not in listed:
@@ -210,6 +223,11 @@ def ondo_portfolio_rows(shelf: dict | None = None) -> tuple[list[dict], dict]:
         verdicts[side or "neutral"] += 1
         symbol = ondo.symbol_for(ticker)
         hint = ondo.price_hint(bars)
+        match = interesting.price_row(
+            stamps, closes, volumes, "Ondo portfolio", symbol, ticker,
+            token["name"], "USD", cutoff=cutoff, priceHint=hint, source=ondo.SOURCE)
+        if match:
+            patterns.append(match)
         if call is None:
             lean = onset_module.steady_lean(stamps, closes, volumes)
             if lean is not None:
@@ -225,7 +243,8 @@ def ondo_portfolio_rows(shelf: dict | None = None) -> tuple[list[dict], dict]:
         row.update({"turnover": None, "turnoverPhp": None, "priceHint": hint})
         rows.append(row)
     return rows, {"universe": judged + len(missing), "missing": sorted(missing),
-                  "verdicts": verdicts}
+                   "verdicts": verdicts,
+                   **({"interesting": patterns} if patterns else {})}
 
 
 def rate_rows(fetch_us_bars) -> tuple[list[dict], dict]:
@@ -355,6 +374,7 @@ def crypto_rows() -> tuple[list[dict], dict]:
     verdicts = new_tally()
     flags: dict[str, list] = {}
     scanned = 0
+    patterns = []
 
     def probe(candidate):
         try:
@@ -380,6 +400,14 @@ def crypto_rows() -> tuple[list[dict], dict]:
         stamps, closes, volumes = R._series(chart.get("points"),
                                           chart.get("volumes"))
         flags[chart["symbol"]] = quality.check(stamps, closes, volumes, source=chart.get("source"))
+        ranges = chart.get("dailyRanges")
+        match = interesting.price_row(
+            stamps, closes, volumes, "Crypto", chart["symbol"], candidate["ticker"],
+            candidate["name"], "USD", cutoff=coin_cutoff, ranges=ranges,
+            months=R.CRYPTO_WINDOW_MONTHS, priceHint=chart.get("priceHint"),
+            source=chart.get("source")) if ranges else None
+        if match:
+            patterns.append(match)
         side, call = labeled_onset(stamps, closes, volumes,
                                    months=R.CRYPTO_WINDOW_MONTHS)
         verdicts[side or "neutral"] += 1
@@ -419,7 +447,8 @@ def crypto_rows() -> tuple[list[dict], dict]:
                 stamps, closes, volumes, coin_cutoff)
     quality.attach(rows, flags)
     return rows, {"universe": len(ranked), "scanned": scanned,
-                  "missing": sorted(missing), "verdicts": verdicts}
+                  "missing": sorted(missing), "verdicts": verdicts,
+                  **({"interesting": patterns} if patterns else {})}
 
 
 def bond_rows() -> tuple[list[dict], dict]:
@@ -631,6 +660,7 @@ def fund_rows() -> tuple[list[dict], dict]:
     missing: list[str] = []
     verdicts = new_tally()
     flags: dict[str, list] = {}
+    patterns = []
     for code in codes:
         answer = answers.get(code)
         if not isinstance(answer, dict) or not answer.get("bars"):
@@ -646,6 +676,14 @@ def fund_rows() -> tuple[list[dict], dict]:
         volumes = [0.0] * len(closes)
         publisher = phfunds.record(code)["source"]
         source = "UITF register (TOAP)" if publisher == "uitf" else phfunds.SOURCE_NAMES.get(publisher)
+        if not answer.get("stale"):
+            fund = phfunds.record(code)
+            match = interesting.price_row(
+                stamps, closes, volumes, "Philippine fund", phfunds.symbol_for(code),
+                code, fund["name"], fund["currency"], priceHint=phfunds.price_hint(bars),
+                source=source)
+            if match:
+                patterns.append(match)
         flags[phfunds.symbol_for(code)] = quality.check(
             stamps, closes, volumes, volume=False, source=None if answer.get("stale") else source)
         side, call = labeled_onset(stamps, closes, volumes)
@@ -722,7 +760,8 @@ def fund_rows() -> tuple[list[dict], dict]:
         })
     quality.attach(rows, flags)
     return rows, {"universe": len(codes), "scanned": len(codes),
-                  "missing": sorted(missing), "verdicts": verdicts}
+                  "missing": sorted(missing), "verdicts": verdicts,
+                  **({"interesting": patterns} if patterns else {})}
 
 
 def ph_rows(sweep_rows: list[dict], direction: str = "bullish") -> list[dict]:
