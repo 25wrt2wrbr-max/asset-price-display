@@ -265,11 +265,13 @@ class PayloadRouteTests(unittest.TestCase):
         self.assertEqual(before["tradedShares"], 250.0)
         self.assertAlmostEqual(before["tradedTurnover"],
                                payload["points"][-2]["c"] * 250.0)
+        self.assertAlmostEqual(before["turnover5dPhp"], 26_450.0)
         # Same stored payload, read after the bell: today's bar is now final.
         self.assertEqual(after["tradedDay"], payload["points"][-1]["t"])
         self.assertEqual(after["tradedShares"], 750.0)
         self.assertAlmostEqual(after["tradedTurnover"],
                                payload["points"][-1]["c"] * 750.0)
+        self.assertAlmostEqual(after["turnover5dPhp"], 37_229.0)
 
     def test_the_decision_is_made_at_read_time_not_fetch_time(self):
         # A payload stored while today's bar existed keeps today's bar in it;
@@ -286,6 +288,15 @@ class PayloadRouteTests(unittest.TestCase):
         payload = self.payload(today_bar=False)
         out = self.chart_at(payload, self.after_bell, span="3mo", interval="1wk")
         self.assertNotIn("tradedTurnover", out)
+        self.assertNotIn("turnover5dPhp", out)
+
+    def test_five_day_volume_needs_five_finished_sessions_with_volume(self):
+        payload = self.payload()
+        payload["volumes"] = [None] * 57 + [250.0] * 4 + [750.0]
+        before = self.chart_at(payload, self.mid_session)
+        after = self.chart_at(payload, self.after_bell)
+        self.assertIsNone(before["turnover5dPhp"])
+        self.assertAlmostEqual(after["turnover5dPhp"], 37_229.0)
 
     def test_a_non_pse_payload_is_untouched(self):
         payload = {"symbol": "AAPL", "currency": "USD", "source": "Yahoo",
@@ -293,6 +304,7 @@ class PayloadRouteTests(unittest.TestCase):
                    "trend": {"label": "neutral", "score": 0.0}}
         out = self.chart_at(payload, self.after_bell, symbol="AAPL")
         self.assertNotIn("tradedTurnover", out)
+        self.assertNotIn("turnover5dPhp", out)
         self.assertNotIn("tradedShares", out)
         self.assertNotIn("tradedDay", out)
 

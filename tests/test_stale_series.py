@@ -274,6 +274,27 @@ class SeedTests(unittest.TestCase):
             "direction": "bullish", "since": 1792373400, "run": 30,
             "turnover": None, "chartable": True}
 
+    def test_old_pattern_scan_is_dropped_without_losing_other_rows(self):
+        payload = {"rows": [dict(self.FUND)], "interestingVersion": 1,
+                   "interesting": [self.row("ABC", NOW)],
+                   "interestingUnavailable": ["Crypto"]}
+        out = self.seed(payload, NOW)
+        self.assertEqual(out["rows"], [self.FUND])
+        self.assertNotIn("interesting", out)
+        self.assertNotIn("interestingUnavailable", out)
+
+    def test_old_philippine_pattern_scan_is_dropped(self):
+        saved = server._bullish_state.copy()
+        self.addCleanup(server._bullish_state.update, saved)
+        payload = {"rows": [dict(self.FUND)], "interestingVersion": 1,
+                   "interesting": [self.row("ABC", NOW)]}
+        with mock.patch.object(server.diskcache, "load", return_value=(NOW, payload)):
+            server._bullish_state["payload"] = None
+            server.seed_bullish()
+        out = server.bullish_state()
+        self.assertEqual(out["rows"], [self.FUND])
+        self.assertNotIn("interesting", out)
+
     def test_a_stale_row_is_dropped_from_the_seeded_leaning_list(self):
         swept = NOW - 6 * DAY
         payload = {"rows": [dict(self.FUND)],

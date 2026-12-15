@@ -105,6 +105,11 @@ _lock = threading.Lock()
 _alarms: list[dict] | None = None
 _watch_state: dict[str, dict] | None = None
 
+# Replaced by `alarm_clock`: True for a symbol only it may judge.
+judged_elsewhere = lambda _symbol: False
+# Also replaced by it: True for a symbol the recent sweep must leave alone.
+swept_elsewhere = lambda _symbol: False
+
 
 def enabled() -> bool:
     """Whether native macOS notifications should fire."""
@@ -593,6 +598,8 @@ def observe_recent(payload: dict, watched: list[str] | None = None) -> None:
             sym = _norm_symbol(row.get("chartSymbol") or row.get("symbol"))
             price = row.get("price")
             if not sym or sym in seen or not isinstance(price, (int, float)):
+                continue
+            if judged_elsewhere(sym) or swept_elsewhere(sym):
                 continue
             seen.add(sym)
             check_alarms(sym, float(price), "%" if row.get("currency") == "%" else None,

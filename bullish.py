@@ -319,10 +319,20 @@ def scan(count: int = pse.BATCH_BARS) -> dict:
         # fiction (the index is not purchasable in board lots), so it is not
         # asked for. Everything else reads the exchange's own board lot.
         is_index = record.get("kind") == "INDEX"
+        stamps, closes, volumes = _series(series)
+        ranges_by_stamp = {}
+        for bar in series:
+            try:
+                stamp, high, low = int(bar[0]), float(bar[2]), float(bar[3])
+            except (IndexError, TypeError, ValueError):
+                continue
+            ranges_by_stamp.setdefault(stamp, [stamp, high, low])
+        ranges = [ranges_by_stamp[stamp] for stamp in stamps[-interesting.LOOKBACK_BARS:]
+                  if stamp in ranges_by_stamp]
         match = interesting.price_row(
-            *_series(series), "Philippines", symbol, record["ticker"],
+            stamps, closes, volumes, "Philippines", symbol, record["ticker"],
             record["name"], CURRENCY, cutoff=cutoff, zone="Asia/Manila",
-            source="TradingView")
+            ranges=ranges, source="TradingView")
         if match:
             patterns.append(match)
         call = onset(series)
@@ -398,6 +408,7 @@ def scan(count: int = pse.BATCH_BARS) -> dict:
         "rows": rows,
         "bearish": bearish,
         "interesting": [row for row in patterns if not row.get("halt")],
+        "interestingVersion": interesting.SCAN_VERSION,
         # Closest to the entry bar first.
         "leaning": sorted(leaning, key=lambda row: (-row["progress"],
                                                     row["ticker"])),

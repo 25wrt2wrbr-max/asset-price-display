@@ -812,6 +812,7 @@ from warm import (  # noqa: E402,F401
     start_row_warming,
     warm_rows_loop,
 )
+from alarm_clock import start_alarm_clock  # noqa: E402,F401
 from http_handler import (  # noqa: E402,F401
     Handler,
     kill_running_moli,

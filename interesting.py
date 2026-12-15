@@ -3,6 +3,7 @@
 import math
 import time
 from datetime import datetime
+from statistics import median
 from zoneinfo import ZoneInfo
 
 import onset
@@ -11,7 +12,7 @@ import trend
 SWING_RADIUS = 2
 RECENT_BARS = 15
 LOOKBACK_BARS = 40
-SCAN_VERSION = 2
+SCAN_VERSION = 3
 
 
 def daily_ranges(stamps, quote):
@@ -22,17 +23,41 @@ def daily_ranges(stamps, quote):
 
 
 def rising_swings(stamps, closes, *, cutoff=None, zone=None):
-    """Compare the latest two confirmed highs and the latest two lows.
-
-    A swing must be strictly above or below both closes on either side.
-    The date is when the second of the two newer swings became confirmed.
-    """
+    """Find rising swings when only daily closes are available."""
     return _rising_ranges(zip(stamps, closes, closes), cutoff=cutoff, zone=zone)
 
 
-def _rising_ranges(ranges, *, cutoff=None, zone=None, breakout=False):
+def _advancing_close(closes, index, noise):
+    early, previous, latest = closes[index - 2:index + 1]
+    return all(close is not None and math.isfinite(close) and close > 0
+               for close in (early, previous, latest)) and (
+        latest > max(early, previous) and latest - early >= noise)
+
+
+def _rising_ranges(ranges, *, cutoff=None, zone=None, breakout=False, closes_by_stamp=None):
+    """Require advancing swing pairs and follow-through in completed closes."""
     completed = [(stamp, high, low) for stamp, high, low in ranges
                  if cutoff is None or stamp < cutoff][-LOOKBACK_BARS:]
+    if len(completed) < 3:
+        return None
+    if closes_by_stamp is None:
+        closes = [high if high == low else None for _, high, low in completed]
+    else:
+        session_stamps = [stamp for stamp in closes_by_stamp if stamp >= completed[0][0]
+                          and (cutoff is None or stamp < cutoff)]
+        if session_stamps != [stamp for stamp, _, _ in completed]:
+            return None
+        closes = [closes_by_stamp[stamp] for stamp in session_stamps]
+    # The typical true range includes gaps and gives every market its own noise
+    # scale. On close-only data it is the median absolute daily close change.
+    moves = [max(high, previous) - min(low, previous)
+             for (_, high, low), previous in zip(completed[1:], closes)
+             if previous is not None and math.isfinite(previous) and previous > 0
+             and math.isfinite(high) and math.isfinite(low) and 0 < low <= high]
+    noise = median(moves) if moves else 0
+    if not noise or not _advancing_close(closes, len(closes) - 1, noise):
+        return None
+
     highs, lows = [], []
     for i in range(SWING_RADIUS, len(completed) - SWING_RADIUS):
         window = completed[i - SWING_RADIUS:i + SWING_RADIUS + 1]
@@ -48,8 +73,8 @@ def _rising_ranges(ranges, *, cutoff=None, zone=None, breakout=False):
         return None
     first_recent = len(completed) - RECENT_BARS
     low_idx, latest_low = lows[-1]
-    previous_low = lows[-2][1]
-    if low_idx < first_recent or latest_low <= previous_low:
+    previous_low_idx, previous_low = lows[-2]
+    if low_idx < first_recent or latest_low - previous_low < noise / 2:
         return None
     if any(low < latest_low for _, _, low in completed[low_idx + 1:]):
         return None
@@ -57,14 +82,14 @@ def _rising_ranges(ranges, *, cutoff=None, zone=None, breakout=False):
     high_pair = highs[-2:]
     stage = "Confirmed"
     if len(high_pair) == 2 and high_pair[-1][0] >= first_recent \
-            and high_pair[-1][1] > high_pair[0][1]:
+            and high_pair[-1][1] - high_pair[0][1] >= noise / 2:
         confirmation = max(high_pair[-1][0], low_idx) + SWING_RADIUS
     elif breakout:
         prior = next(((i, high) for i, high in reversed(highs) if i < low_idx), None)
-        if prior is None:
+        if prior is None or closes[-1] <= prior[1]:
             return None
-        breaks = [(i, high) for i, (_, high, _) in enumerate(completed)
-                  if i > low_idx and high > prior[1]]
+        breaks = [(i, high) for i, (_, high, _) in enumerate(completed) if i > low_idx
+                  and closes[i] is not None and closes[i] > prior[1]]
         if not breaks:
             return None
         high_pair = [prior, max(breaks, key=lambda item: item[1])]
@@ -72,7 +97,22 @@ def _rising_ranges(ranges, *, cutoff=None, zone=None, breakout=False):
         stage = "Breakout"
     else:
         return None
-    stamp = completed[confirmation][0]
+    (old_high_idx, old_high), (new_high_idx, new_high) = high_pair
+    if max(old_high_idx, previous_low_idx) >= min(new_high_idx, low_idx) \
+            or new_high_idx == low_idx or new_high - old_high < noise / 2:
+        return None
+    # The recovery should reach at least halfway from the higher low back
+    # toward prior resistance. Distant intraday highs alone do not qualify.
+    floor = latest_low + (old_high - latest_low) / 2
+    if closes[-1] < floor:
+        return None
+    first_match = next(
+        (i for i in range(confirmation, len(closes) - 1)
+         if _advancing_close(closes, i, noise) and closes[i] >= floor
+         and (stage != "Breakout" or closes[i] > old_high)),
+        len(closes) - 1,
+    )
+    stamp = completed[first_match][0]
     return {
         "patternSince": (datetime.fromtimestamp(stamp, ZoneInfo(zone)).date().isoformat()
                          if zone else time.strftime("%Y-%m-%d", time.gmtime(stamp))),
@@ -94,11 +134,12 @@ def price_row(stamps, closes, volumes, market, symbol, ticker, name, currency,
         swing_stamps, swing_closes = stamps[:end], closes[:end]
         if swing_stamps and swing_stamps[-1] == stamp:
             if close is None:
-                swing_stamps, swing_closes = swing_stamps[:-1], swing_closes[:-1]
+                cutoff = stamp if cutoff is None else min(cutoff, stamp)
             else:
                 swing_closes = [*swing_closes[:-1], close]
     if ranges:
-        pattern = _rising_ranges(ranges, cutoff=cutoff, zone=zone, breakout=True)
+        pattern = _rising_ranges(ranges, cutoff=cutoff, zone=zone, breakout=True,
+                                 closes_by_stamp=dict(zip(swing_stamps, swing_closes)))
     else:
         pattern = rising_swings(swing_stamps, swing_closes, cutoff=cutoff, zone=zone)
     if pattern is None:

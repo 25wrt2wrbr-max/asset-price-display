@@ -37,7 +37,7 @@ NY_SETTLE = dt.timedelta(minutes=15)
 
 
 def average(stamps, closes, volumes, cutoff: float | None = None,
-            sessions: int = SESSIONS) -> float | None:
+            sessions: int = SESSIONS, *, require_full: bool = False) -> float | None:
     """Mean close x volume over the last `sessions` finished bars."""
     picked: list[float] = []
     for i in range(min(len(stamps), len(closes)) - 1, -1, -1):
@@ -50,7 +50,7 @@ def average(stamps, closes, volumes, cutoff: float | None = None,
         picked.append(float(close) * float(volume))
         if len(picked) == sessions:
             break
-    if not picked or not any(picked):
+    if not picked or (require_full and len(picked) < sessions) or not any(picked):
         return None
     return sum(picked) / len(picked)
 

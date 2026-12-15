@@ -204,8 +204,11 @@ def _store_chart(key: str, payload: dict) -> None:
     """
     diskcache.store(key, payload)
     try:
-        watched = {s.strip().upper() for s in S.union_watchlist()}
-        notify.observe_chart(str((payload or {}).get("symbol") or ""), payload, watched)
+        symbol = str((payload or {}).get("symbol") or "")
+        if not notify.judged_elsewhere(symbol):
+            watched = {s.strip().upper() for s in S.union_watchlist()}
+            # With the pre/post-market print, as the page draws it.
+            notify.observe_chart(symbol, S.live_point(payload), watched)
     except Exception as exc:
         faults.note("notify.observe_chart", exc)
 

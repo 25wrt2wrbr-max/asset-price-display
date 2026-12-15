@@ -1007,6 +1007,7 @@ def main() -> int:
     # browser before it starts spending round trips (see `warm_rows_loop`), so
     # launching it here costs a reader nothing.
     S.start_row_warming()
+    S.start_alarm_clock()  # rings alarms with no tab open
     # The eye that decides when all of the above should stop working to a
     # schedule: watches for the internet coming back and, on that edge,
     # expires the memos, wakes the sleepers, and re-warms the first paint --

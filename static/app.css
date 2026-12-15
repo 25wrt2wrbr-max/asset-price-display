@@ -1469,7 +1469,6 @@ main.card {
 .heat-dot.pullback { box-shadow: 0 0 0 2px color-mix(in srgb, var(--warn-fg, #b08900) 70%, transparent); }
 .watch-list.is-compact .watch-name,
 .watch-list.is-compact .watch-note-mark,
-.watch-list.is-compact .watch-liq,
 .watch-list.is-compact .watch-peer,
 .watch-list.is-compact .fresh-chip { display: none; }
 .watch-list.is-compact .watch-item { padding-block: 4px; }

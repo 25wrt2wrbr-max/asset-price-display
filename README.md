@@ -1,8 +1,7 @@
 # Asset price display
 
-A local web page that charts the last three months of an asset's price and
-labels the trend — bullish, bearish, or neutral — from a weighted-signal
-ensemble of four price-based signals, using the same weights at every window length.
+A local web page for three-month price charts. It uses four price-based
+signals to label each trend bullish, bearish, or neutral.
 
 Search any symbol Yahoo Finance knows: equities (`AAPL`), ETFs (`SPY`), crypto
 (`BTC-USD`), currencies (`EURUSD=X`), indices (`^GSPC`), futures (`GC=F`, and
@@ -47,8 +46,11 @@ absorbed the two tables that used to sit beside it, "Most traded crypto — 24
 hours" and "Bullish Philippine stocks" (2026-11-07), because both were narrow
 views of the same scan.
 
-**Interesting**, just below it, shows recent higher highs and higher lows
-across trend labels. Click **Pattern date** to sort by when a pattern qualified.
+**Interesting**, just below it, shows assets with rising swing highs and lows
+and a strong move in the latest daily closes. Click **Pattern date** to sort
+by when a pattern qualified.
+
+Leave the server running to check price alarms even when the page is closed.
 
 ![stack](https://img.shields.io/badge/deps-none-brightgreen) Python 3 stdlib on
 the server, vanilla JS in the page — no `pip install`, no `npm install`, no
@@ -79,7 +81,8 @@ MOLI_BIN=/path/to/moli python3 server.py   # point at a different Moli binary
 
 Stop with `Ctrl-C`.
 
-Run every test, and the check that `export/trend.js` agrees with `trend.py`:
+Run the tests. Install [Node.js](https://nodejs.org/) for the check comparing
+`export/trend.js` with `trend.py`:
 
 ```sh
 python3 run_tests.py                    # everything
@@ -91,8 +94,8 @@ python3 check_publish.py [--history]   # before publishing: scan for the account
 
 | | |
 |---|---|
-| **Python** | 3.8 or newer. Nothing to install. |
-| **Moli** | Required for Yahoo price data, the PSE histories and the bond yields. Not needed for crypto (Binance, Kraken), currency fixes (ECB) or the Philippine funds — their registries answer plain HTTPS. Already at `~/.local/bin/moli` (v1.1.10) on this machine. |
+| **Python** | 3.9 or newer. No Python packages to install. |
+| **Moli** | Required for Yahoo price data, PSE histories, and bond yields. Set `MOLI_BIN` if your Moli executable is outside the server's default search paths. |
 
 Moli is the only real dependency, and it is not optional for Yahoo-sourced or
 PSE symbols — see below. (The CoinGecko/Binance/Kraken crypto path does *not* use
@@ -122,8 +125,6 @@ curl http://127.0.0.1:8000/api/health
 ```
 
 `"moliFound": false` means the path is wrong — set `MOLI_BIN`.
-
-To install Moli, see `~/.claude/skills/moli-webfetch/SKILL.md`.
 
 ## Files
 

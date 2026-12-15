@@ -87,13 +87,17 @@ def seed_bullish() -> None:
     # (2026-11-16: PAL, PHR, FCG leaned while no name was bullish; the empty
     # `rows` made this refuse the copy, and the recent table's first scan then
     # saw no Philippine names at all).
-    if not isinstance(payload, dict) or not (
-            payload.get("rows") or payload.get("leaning") or "interesting" in payload):
+    if not isinstance(payload, dict):
+        return
+    seeded = dict(payload)
+    if seeded.get("interestingVersion") != interesting.SCAN_VERSION:
+        seeded.pop("interesting", None)
+        seeded.pop("interestingVersion", None)
+    if not (seeded.get("rows") or seeded.get("leaning") or "interesting" in seeded):
         return
     with S._bullish_lock:
         if S._bullish_state["payload"] is not None:
             return  # a sweep got here first; it knows better than the disk
-        seeded = dict(payload)
         seeded["cached"] = True
         seeded["fetchedAt"] = int(fetched_at)
         S._bullish_state["payload"] = seeded
@@ -523,6 +527,7 @@ def seed_recent() -> None:
         seeded["rows"] = [dict(row) for row in payload.get("rows") or []]
         if seeded.get("interestingVersion") != interesting.SCAN_VERSION:
             seeded.pop("interesting", None)
+            seeded.pop("interestingVersion", None)
             seeded.pop("interestingUnavailable", None)
         if yield_side:
             # v2 stored yield directions and scores; v3 onwards display the
@@ -711,8 +716,11 @@ def recent_loop() -> None:
                 ph_sweep_rows=ph_state.get("rows") or [],
                 fetch_us_bars=S.fetch_us_bars,
                 ph_sweep_leaning=ph_state.get("leaning") or [],
-                ph_sweep_interesting=(ph_state.get("interesting") if not (
-                    ph_state.get("cached") or ph_state.get("staleError")) else None),
+                ph_sweep_interesting=(
+                    ph_state.get("interesting")
+                    if ph_state.get("interestingVersion") == interesting.SCAN_VERSION
+                    and not (ph_state.get("cached") or ph_state.get("staleError"))
+                    else None),
                 # Missing key: a sweep stored before bearish rows were kept.
                 # None, not [], so the note does not claim the exchange was
                 # judged bearish when that pass never asked.

@@ -29,6 +29,10 @@ class InterestingTests(unittest.TestCase):
         stamps = [*self.stamps, *(self.stamps[-1] + i * 86400 for i in range(1, 16))]
         self.assertIsNone(interesting.rising_swings(stamps, self.closes + [12] * 15))
 
+    def test_higher_low_must_rise_more_than_daily_noise(self):
+        closes = [*self.closes[:-3], 8.25, 11, 12]
+        self.assertIsNone(interesting.rising_swings(self.stamps, closes))
+
     def test_extended_hours_print_cannot_hide_a_confirmed_pattern(self):
         row = interesting.price_row(
             self.stamps, [*self.closes[:-1], 7], [0] * len(self.closes),
@@ -37,20 +41,30 @@ class InterestingTests(unittest.TestCase):
         self.assertEqual(row["swingLow"], [8, 9])
 
     def test_spcx_breakout_can_match_before_the_next_swing_high(self):
-        # Yahoo daily high/low, Nov 23 through Dec 14.
-        pairs = [(141.87, 133.10), (132.50, 123.52), (128.45, 112.93),
-                 (134.44, 129.10), (138.50, 130.06), (140.41, 137.20),
-                 (140.28, 135.25), (140.76, 137.71), (137.68, 130.69),
-                 (132.72, 126.88), (135.65, 127.98), (139.34, 130.78),
-                 (143.29, 137.38), (146.90, 136.60), (148.83, 143.79)]
-        stamps = list(range(0, len(pairs) * 86400, 86400))
-        ranges = [[stamp, high, low] for stamp, (high, low) in zip(stamps, pairs)]
-        match = interesting._rising_ranges(ranges, breakout=True)
+        # Yahoo daily high, low and close, Nov 23 through Dec 14.
+        candles = [
+            (141.87, 133.10, 133.35), (132.50, 123.52, 125.81), (128.45, 112.93, 127.44),
+            (134.44, 129.10, 133.59), (138.50, 130.06, 137.92), (140.41, 137.20, 137.50),
+            (140.28, 135.25, 139.87), (140.76, 137.71, 138.74), (137.68, 130.69, 132.01),
+            (132.72, 126.88, 128.20), (135.65, 127.98, 135.13), (139.34, 130.78, 137.98),
+            (143.29, 137.38, 139.22), (146.90, 136.60, 144.76), (148.83, 143.79, 146.95),
+        ]
+        stamps = list(range(0, len(candles) * 86400, 86400))
+        ranges = [[stamp, high, low] for stamp, (high, low, _) in zip(stamps, candles)]
+        closes = [close for _, _, close in candles]
+
+        def scan(candle_ranges, *, cutoff=None):
+            return interesting.price_row(
+                stamps, closes, [0] * len(stamps), "US", "SPCX", "SPCX", "SPCX",
+                "USD", ranges=candle_ranges, cutoff=cutoff)
+
+        match = scan(ranges)
         self.assertEqual(match["swingLow"], [112.93, 126.88])
         self.assertEqual(match["swingHigh"], [140.76, 148.83])
         self.assertEqual(match["patternStage"], "Breakout")
-        self.assertIsNone(interesting._rising_ranges(ranges, breakout=True,
-                                                     cutoff=stamps[12]))
+        self.assertEqual(match["patternSince"], recent.utc_day(stamps[-1]))
+        self.assertIsNone(scan(ranges, cutoff=stamps[13]))
+        self.assertIsNone(scan(ranges[:-2] + ranges[-1:]))
 
     def test_aster_consolidation_is_excluded_by_traded_highs_and_lows(self):
         # Binance daily high, low and close from Nov 27 through Dec 14.
@@ -67,7 +81,7 @@ class InterestingTests(unittest.TestCase):
         bars = [[stamp * 1000, close, high, low, close, 1, (stamp + 86400) * 1000 - 1]
                 for stamp, (high, low, close) in zip(stamps, candles)]
         coin = {"symbol": "ASTER", "ticker": "ASTERUSDT", "name": "Aster", "rank": 64}
-        self.assertIsNotNone(interesting.rising_swings(
+        self.assertIsNone(interesting.rising_swings(
             stamps, [close for _, _, close in candles], cutoff=last_day))
         with mock.patch.object(crypto, "coin", return_value=coin), \
              mock.patch.object(crypto, "_bars", return_value=(bars, "Binance")), \

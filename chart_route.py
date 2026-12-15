@@ -33,6 +33,7 @@ import rates
 import recent
 import research_judgment
 import trend
+import turnover
 import tv
 import wise
 
@@ -604,22 +605,22 @@ def chart_data(symbol: str, span: str, interval: str) -> dict:
     out["flip"] = flip_levels if call is not None else None
     out["range"] = span
     out["interval"] = interval
-    # The last *finished* PSE session, in pesos: the newest drawn bar that is
-    # not dated today in Manila, times its volume. Decided here, not in
-    # `pse.chart`, for the same reason `lastBarBasis` is decided here -- a
-    # payload fetched mid-session and served hours later (or tomorrow, from a
-    # disk copy) must not keep reporting the day it was fetched on. Daily only:
-    # a weekly bar's volume is a week's, so its product is not a trading day's
-    # value. Every source but TradingView's PSE leg carries no `volumes`, and
-    # `completed_trade` answers None for them, so the readout simply hides.
+    # Finished PSE session volumes in pesos: close times shares traded.
+    # Use the current session clock on every read. Compute before adding the
+    # exchange's live price so the daily closes and volumes stay aligned.
     if interval == "1d" and (pse.is_pse_symbol(symbol) or pse_edge.is_edge_symbol(symbol)):
+        now = time.time()
+        volumes = out.get("volumes") or []
         traded_day, traded_shares, traded_value = pse.completed_trade(
-            out.get("points") or [],
-            out.get("volumes") or [],
-            now=time.time())
+            points, volumes, now=now)
         out["tradedDay"] = traded_day
         out["tradedShares"] = traded_shares
         out["tradedTurnover"] = traded_value
+        if (volumes and out.get("currency") == "PHP" and out.get("type") != "index"
+                and not out.get("cached") and out.get("staleDays") is None):
+            out["turnover5dPhp"] = turnover.average(
+                [p["t"] for p in points], [p["c"] for p in points], volumes,
+                turnover.pse_cutoff(now) or now, require_full=True)
         try:
             halt = pse_edge.halt_for(symbol)
             if halt:

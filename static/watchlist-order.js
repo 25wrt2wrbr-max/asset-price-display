@@ -468,22 +468,19 @@ function drawWatchList() {
     const spark = quote && quote.data ? watchSparkline(quote.data.points, quote.up) : null;
     if (spark) right.append(spark);
     right.append(chg);
-    // PSE liquidity: 5-day peso turnover from this chart's own bars.
-    if (quote && quote.data && typeof watchTurnover === "function") {
-      const turn = watchTurnover(quote.data, 5);
-      if (Number.isFinite(turn)) {
-        const liq = document.createElement("span");
-        liq.className = "watch-liq";
-        liq.textContent = typeof compact === "function" ? compact(turn, "PHP") : String(Math.round(turn));
-        liq.title = "Average close × volume over the last five bars with volume on this chart (pesos). Liquidity context only.";
-        const warn = typeof thinBookWarn === "function" ? thinBookWarn(turn) : null;
-        if (warn) {
-          liq.classList.add("thin-book-warn");
-          liq.textContent += " · thin";
-          liq.title = warn.title;
-        }
-        context.append(liq);
+    const turn = quote?.data?.turnover5dPhp;
+    if (Number.isFinite(turn)) {
+      const liq = document.createElement("span");
+      liq.className = "watch-liq";
+      liq.textContent = `5D avg. volume: ${compact(turn, "PHP")}`;
+      liq.title = "Average of daily close × shares traded over the last five completed trading sessions (in pesos).";
+      const warn = typeof thinBookWarn === "function" ? thinBookWarn(turn) : null;
+      if (warn) {
+        liq.classList.add("thin-book-warn");
+        liq.textContent += " · thin";
+        liq.title += ` ${warn.title}`;
       }
+      context.append(liq);
     }
     // Against-market chip when a benchmark reading is already memoised.
     if (quote && quote.data && typeof againstMarketLine === "function"
