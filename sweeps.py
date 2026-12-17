@@ -56,7 +56,7 @@ _bullish_thread: threading.Thread | None = None
 # The sweep's disk-cache key. Not through `cached()` -- the sweeper owns its own
 # schedule -- so it is filed by hand under this one synthetic key, and
 # `seed_bullish` is its reader.
-BULLISH_KEY = "bullish:scan:v2:t2"  # :t2 -- see CRYPTO_KEY
+BULLISH_KEY = "bullish:scan:v3:t5"  # See CRYPTO_KEY.
 
 
 def seed_bullish() -> None:
@@ -274,16 +274,13 @@ def start_bullish_refresh() -> None:
 # v4 keeps only the falling-yield rows, so a copy stored before that rule
 # change cannot put a bearish tenor back on the table. v3 stored the displayed
 # bond-price direction, v2 the yield's own.
-# `:t2` -- scored by version 2 of the classifier (see CRYPTO_KEY). Every
-# layout version gets the suffix, so the conversions below only ever see a
-# table version 2 scored; the plain v2/v3/v4 copies on disk are version-1
-# verdicts and are never read again.
+# `:t5` -- scored by version 5 of the classifier (see CRYPTO_KEY). Older
+# verdicts are not seeded as current rows.
 # v5 scans the Ondo shelf instead of a turnover ranking -- every stock and ETF
-# the shop lists plus its intelligent portfolios -- so a v4 copy holds rows for
-# names the reader cannot buy and none for the portfolios. It is still read (and
-# filtered onto the shelf, see `seed_recent`) so an offline start has a table,
-# but a sweep under the old rule can never pass for one under this rule.
-RECENT_KEY = "recent:scan:v5:t2"
+# the shop lists plus its intelligent portfolios. The old v4 key is retained
+# for compatibility, but `seed_recent` never adopts pre-v3 classifier rows.
+RECENT_KEY = "recent:scan:v6:t5"
+# Previous key names remain importable, but are never used as cache sources.
 LEGACY_RECENT_KEY = "recent:scan:v4:t2"
 OLDER_RECENT_KEY = "recent:scan:v3:t2"
 RECENT_TTL = 900  # seconds
@@ -507,13 +504,9 @@ def seed_recent() -> None:
     any live sweep would, dated with the second it was actually swept, and the
     first sweep of this run replaces it wholesale.
     """
+    # Old rows carry decisions from another classifier; without source bars
+    # they cannot be safely rescored, so only the current version is eligible.
     saved = diskcache.load(S.RECENT_KEY)
-    legacy = saved is None
-    if legacy:
-        saved = diskcache.load(S.LEGACY_RECENT_KEY)
-    yield_side = saved is None
-    if yield_side:
-        saved = diskcache.load(S.OLDER_RECENT_KEY)
     if saved is None:
         return
     fetched_at, payload = saved
@@ -529,20 +522,7 @@ def seed_recent() -> None:
             seeded.pop("interesting", None)
             seeded.pop("interestingVersion", None)
             seeded.pop("interestingUnavailable", None)
-        if yield_side:
-            # v2 stored yield directions and scores; v3 onwards display the
-            # implied bond-price direction.
-            for row in seeded["rows"]:
-                if row.get("market") != "Philippine bond":
-                    continue
-                row["direction"] = {"bullish": "bearish", "bearish": "bullish"}.get(
-                    row.get("direction"), row.get("direction"))
-                if isinstance(row.get("score"), (int, float)):
-                    row["score"] = -row["score"]
-        # A copy stored under v2 or v3 still holds the tenors a row was once
-        # shown for whatever its verdict. A rising or flat yield is not a row
-        # on this table any more, so a stored copy must not resurrect one --
-        # and it must not read as a table swept under the old rule either.
+        # A stored copy must not resurrect a tenor excluded by the current rule.
         seeded["rows"] = [row for row in seeded["rows"]
                           if row.get("market") != "Philippine bond"
                           or row.get("direction") == "bullish"]
@@ -583,14 +563,6 @@ def seed_recent() -> None:
             if isinstance(seeded.get("interesting"), list):
                 seeded["interesting"] = [
                     row for row in seeded["interesting"] if _on_shelf(row)]
-        if legacy or yield_side:
-            # The stored copy's United States rows came from a turnover
-            # ranking, not the shelf. The note is rebuilt from the stats, so
-            # the leg has to stop implying a universe it never had.
-            us_stats = stats.get("US")
-            if isinstance(us_stats, dict):
-                stats["US"] = dict(us_stats, shelf=False)
-                seeded["stats"] = stats
         # A series that had already stopped when this copy was swept must not
         # come back from disk either: a seed is on screen until the first sweep
         # lands, which is exactly long enough for the reader who objected to

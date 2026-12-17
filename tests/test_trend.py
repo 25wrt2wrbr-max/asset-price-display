@@ -19,6 +19,13 @@ def labelled(closes):
     return trend.classify(closes)["label"] != "neutral"
 
 
+def from_log_returns(returns):
+    closes = [100.0]
+    for value in returns:
+        closes.append(closes[-1] * math.exp(value))
+    return closes
+
+
 class TrendConsistencyTests(unittest.TestCase):
     def test_volume_does_not_change_any_window(self):
         for n in (20, 49, 50, 62, 63, 64, 92):
@@ -41,13 +48,57 @@ class TrendConsistencyTests(unittest.TestCase):
         self.assertNotEqual(server.BULLISH_KEY, "bullish:scan")
         self.assertNotEqual(server.RECENT_KEY, "recent:scan")
         self.assertNotEqual(server.CRYPTO_KEY, "crypto:bullish")
-        # Version 2 of the classifier: version-1 sweeps must not be served.
+        # Earlier sweeps must not be served.
         for key in (server.BULLISH_KEY, server.RECENT_KEY, server.CRYPTO_KEY):
-            self.assertTrue(key.endswith(":t2"), key)
+            self.assertTrue(key.endswith(":t5"), key)
+
+
+class DriftWeightTests(unittest.TestCase):
+    CLEAN = [0.01] * 64
+    CHOP = [0.01, -0.01] * 32
+
+    def test_clean_moves_decay_faster_and_chop_slower_than_v4(self):
+        # Equal magnitudes advanced the v4 clock by one tick per return.
+        n = len(self.CLEAN)
+        ramp = trend._ramp(n)
+        clean = trend._drift_weights(self.CLEAN)
+        chop = trend._drift_weights(self.CHOP)
+        for age in (16, 32, 48):
+            i = n - 1 - age
+            v4 = ramp[i] * 2 ** (-age / n)
+            with self.subTest(age=age):
+                self.assertLess(clean[i], v4 - 1e-12)
+                self.assertGreater(chop[i], v4 + 1e-12)
+
+    def test_decay_is_symmetric_under_sign_reversal(self):
+        for moves in (self.CLEAN, self.CHOP):
+            with self.subTest(first_pair=moves[:2]):
+                self.assertEqual(trend._drift_weights(moves),
+                                 trend._drift_weights([-r for r in moves]))
 
 
 class EvidenceTests(unittest.TestCase):
     """Fix 1: noise is not a trend."""
+
+    def test_same_drift_is_scaled_by_each_series_volatility(self):
+        n = 80
+        low_vol = [100 * math.exp(0.003 * i + 0.001 * math.sin(i * 1.7))
+                   for i in range(n)]
+        high_vol = [100 * math.exp(0.003 * i + 0.025 * math.sin(i * 1.7))
+                    for i in range(n)]
+        low = trend.classify(low_vol)
+        high = trend.classify(high_vol)
+        self.assertEqual(low["label"], "bullish")
+        self.assertEqual(high["label"], "neutral")
+        self.assertGreater(low["significance"], high["significance"])
+
+    def test_diagnostic_features_do_not_vote_in_the_final_score(self):
+        with mock.patch.object(trend, "_stats", return_value=(0.0, 2.0)), \
+             mock.patch.object(trend, "_regr2", return_value=(1.0, 1.0)), \
+             mock.patch.object(trend, "_effr", return_value=1.0), \
+             mock.patch.object(trend, "_rng", return_value=1.0):
+            score, _, _, _ = trend._evaluate([100.0] * 20)
+        self.assertAlmostEqual(score, math.tanh(2.0 / math.sqrt(19)))
 
     def test_random_walks_are_rarely_labelled(self):
         for n in (8, 20, 63, 92):
@@ -57,6 +108,39 @@ class EvidenceTests(unittest.TestCase):
     def test_a_real_trend_is_labelled(self):
         self.assertEqual(trend.classify(walk(63, drift=0.006))["label"], "bullish")
         self.assertEqual(trend.classify(walk(63, drift=-0.006))["label"], "bearish")
+
+    def test_rhythm_after_a_zero_correlation_lag_reduces_evidence(self):
+        rhythm = [1, 0, 1, 0, 1, 0, 1, 0, -1, 0, -1, 0, -1, 0, -1, 0] * 6
+        closes = from_log_returns(0.0018 + 0.01 * value for value in rhythm)
+        with mock.patch.object(trend.math, "isqrt", return_value=0):
+            independent = trend.classify(closes)
+        call = trend.classify(closes)
+        self.assertEqual(independent["label"], "bullish")
+        self.assertEqual(call["label"], "neutral")
+        self.assertLess(call["significance"], independent["significance"])
+
+    def test_activity_weighting_picks_up_stronger_reversals_earlier(self):
+        rng = random.Random(42)
+        noise = [0.01 * (2 * rng.random() - 1) for _ in range(176)]
+
+        def reversal_delay(strength):
+            closes = from_log_returns(
+                0.008 + move if i < 96 else strength * (-0.008 + move)
+                for i, move in enumerate(noise)
+            )
+            labels = [trend.classify(closes[i:i + 97])["label"] for i in range(81)]
+            self.assertEqual(labels[0], "bullish")
+            return labels.index("bearish")
+
+        active = reversal_delay(2.0)
+        quiet = reversal_delay(0.5)
+        with mock.patch.object(trend, "_drift_weights",
+                               side_effect=lambda returns: trend._ramp(len(returns))):
+            active_fixed = reversal_delay(2.0)
+            quiet_fixed = reversal_delay(0.5)
+        self.assertLess(active, active_fixed)
+        self.assertLess(active, quiet)
+        self.assertGreater(active_fixed - active, quiet_fixed - quiet)
 
     def test_score_alone_is_not_enough(self):
         # A V that ends at its high has a big range/score but a drift t
@@ -147,7 +231,8 @@ class WindowTests(unittest.TestCase):
                 closes.append(price)
         # Equal weights isolate the correction: t without it is the textbook
         # sum / (sigma sqrt m), read against the same small-sample penalty.
-        with mock.patch.object(trend, "_ramp", side_effect=lambda m: [1.0] * m):
+        with mock.patch.object(trend, "_drift_weights",
+                               side_effect=lambda returns: [1.0] * len(returns)):
             _, t = trend._stats(closes)
         lr = [math.log(closes[i] / closes[i - 1]) for i in range(1, len(closes))]
         m = len(lr)

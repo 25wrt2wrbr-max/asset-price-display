@@ -818,15 +818,20 @@ then `python3 pse_backtest.py evaluate` (Moli and an internet connection are
 needed to collect). The displayed historical percentages are a fixed snapshot
 of this study, not automatically updated by re-running it.
 
-**Version 2 (2026-10-31).** One score in `[-1, +1]` over **every bar the chart
-draws** — 93 for a coin, 65 for a US stock, 38 for a thin PSE name:
+**Version 5 (2026-12-17).** The decision uses one score in `[-1, +1]` over
+**every bar the chart draws**. It adapts from the price series itself:
 
-| Weight | Signal | What it measures |
-|---|---|---|
-| 0.40 | momentum | The window's drift as a t-statistic: weighted mean log return over its standard error |
-| 0.25 | trend | Weighted log-price regression slope × R2, normalized to a 30% window move |
-| 0.20 | efficiency | Weighted net move over weighted path length — how directly price traveled |
-| 0.15 | range | Where the last close sits in the window's low-to-high range |
+- The weighted drift is divided by a Bartlett standard error. The correction
+  uses signed return correlations through the square root of the return count,
+  including later lags after weak or negative ones. Its floor is the variance
+  for independent returns, so alternating moves cannot inflate the evidence.
+- The score is `tanh(t / sqrt(return_count))`, so drift is measured against the
+  asset's own volatility rather than a fixed percentage move.
+- Regression, efficiency and range remain visible diagnostics. They no longer
+  vote with fixed weights. The regression diagnostic also uses own-volatility
+  scaling.
+- No ticker-specific settings or training data are used. The score is not a
+  probability; the label describes the bars on screen.
 
 A label needs **evidence**, and once given it **holds**:
 
@@ -836,33 +841,36 @@ A label needs **evidence**, and once given it **holds**:
 | hold | score ≥ 0.15 and drift t ≥ 1.0 | keeps a label that entered within the last 10 bars, through an unbroken run (`held: true`, confidence "holding") |
 | — | anything else | Neutral |
 
-- **Returns are ramp-weighted**: the oldest quarter of the window phases in,
-  so the bar leaving the window barely moves the call.
+- **Price activity adjusts response speed**: the oldest quarter still phases
+  in. Each return also loses weight as later moves accumulate, measured
+  against the window's mean absolute return. For each move, look back over
+  `max(2, floor(sqrt(return count)))` returns ending with it, or all available
+  so far. Divide absolute net log movement by total absolute log movement.
+  Multiply activity by `0.5 + ratio` before capping at three typical moves.
+  A clean rise or fall ages older prices faster; backtracking slows decay.
+  Flat stretches add no activity. The full-window efficiency display stays
+  separate from this local speed control.
 - **Short windows need more evidence, not a damping curve**: the t is read
   against the Student-t critical value for the bars there are, so a 9-bar
   window needs a stronger drift than a 63-bar one to clear 1.96. Fewer than 3
   closes read Neutral; a perfectly straight run gets a label from 4 closes, and
   noisy series need more.
-- **Stale prints don't pass for a trend**: positive day-to-day correlation
-  (a thin name repeating its price) widens the standard error.
+- **Evidence remains descriptive**: the drift statistic is a score for the
+  badge. The adaptive weights and short dependent samples do not provide a
+  calibrated significance test.
 
-Measured on the saved history (74 instruments, ~37,000 three-month windows),
-version 1 → version 2:
+Earlier versions' measurements elsewhere in this page are historical results.
+Version 5 has not had a fresh holdout audit. The payload carries
+`significance` (the drift t) and `held`
+beside the label, and the page prints both.
 
-| | v1 | v2 |
-|---|---|---|
-| Driftless random walks labelled | 49% | ~8% |
-| Label changes per 100 bars | 8.1 | 0.8 |
-| Changes reversed within 5 bars | 59% | 24% |
-| A one-sigma move in the newest close changes the label | 9.3% | 0.4% |
-| Dropping the oldest bar changes the label | 3.4% | 0.6% |
-
-The cost of strictness: a real but modest trend is labelled less often — a
-+0.25%/day drift in 1.5%/day noise is caught in ~30% of 63-bar windows — and
-on real data ~5% of windows carry a label (v1: ~47%). **Neutral means "no
-trend random movement would rarely produce", not "flat".** The payload carries
-`significance` (the drift t) and `held` beside the label, and the page prints
-both.
+Historical v4 results: In 100 simulated sharp reversals with 63-close windows, the median first
+bearish label arrived 26 bars after the turn, down from 31 in v3. In 1,000
+simulated zero-drift windows with dependence at lag two, directional labels
+fell from 397 to 297. These are controlled checks. In a replay of the last 365
+windows per asset from the October 30 Yahoo history, Bitcoin, Ethereum and
+Dogecoin stayed neutral in both versions. The entry and hold thresholds have
+the same values in both versions.
 
 **The badge describes the observed price trend, not a forecast, probability,
 or buy recommendation.** Version 1 lives on, frozen, as `trend_v1.py`, only

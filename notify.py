@@ -29,6 +29,8 @@ from zoneinfo import ZoneInfo
 import diskcache
 import faults
 import market_days
+import trend
+import tv
 
 _MANILA = ZoneInfo("Asia/Manila")
 _PSE_OPEN = dt.time(9, 30)
@@ -86,7 +88,7 @@ def pse_session_status(now: float | None = None) -> dict:
 
 ALARMS_KEY = "alarms:v1"
 HISTORY_KEY = "alarms:history:v1"
-WATCH_STATE_KEY = "notify:watch_state:v1"
+WATCH_STATE_KEY = "notify:watch_state:v1:t5"
 
 _APPLESCRIPT = (
     "on run argv\n"
@@ -618,7 +620,13 @@ def build_digest(server_mod, netwatch_mod) -> dict:
         saved = diskcache.load(key)
         chart = saved[1] if saved and isinstance(saved[1], dict) else None
         pts = (chart.get("points") or []) if chart else []
-        trend_call = chart.get("trend") if chart else None
+        try:
+            trend_call = trend.classify([point["c"] for point in pts]) if pts else None
+        except (KeyError, TypeError, ValueError) as exc:
+            faults.note("digest trend", exc)
+            trend_call = None
+        if trend_call and chart.get("yieldSeries"):
+            trend_call = tv.bond_price_call(trend_call)
         first_c = pts[0]["c"] if len(pts) > 1 and isinstance(pts[0], dict) else None
         last_c = pts[-1]["c"] if pts and isinstance(pts[-1], dict) else None
         pct = round((last_c / first_c - 1) * 100, 2) if first_c and last_c else None

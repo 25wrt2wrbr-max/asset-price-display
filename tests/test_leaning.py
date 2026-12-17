@@ -97,7 +97,8 @@ class SteadyLeanTests(unittest.TestCase):
 
     def test_a_steady_lean_is_returned_with_its_record(self):
         stamps, closes, volumes = self.find(
-            lambda s, c, v: onset.steady_lean(s, c, v) is not None)
+            lambda s, c, v: onset.steady_lean(
+                s, c, v, need=onset.LEAN_HOLD_BARS) is not None)
         lean = onset.steady_lean(stamps, closes, volumes)
         self.assertEqual(lean["held"], onset.LEAN_HOLD_BARS)
         self.assertEqual(lean["holdBars"], onset.LEAN_HOLD_BARS)

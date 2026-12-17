@@ -10,6 +10,7 @@ volume-less -- runs both implementations on them, and reports any mismatch.
 from __future__ import annotations
 
 import json
+import math
 import os
 import random
 import subprocess
@@ -76,6 +77,19 @@ def main() -> int:
     cases.append({"closes": [10.0 * 0.99 ** i for i in range(50)]
                   + [10.0 * 0.99 ** 49 * 1.006 ** i for i in range(1, 13)],
                   "volumes": None})
+
+    # A delayed correlation and reversals at two activity levels.
+    rhythm = [1, 0, 1, 0, 1, 0, 1, 0, -1, 0, -1, 0, -1, 0, -1, 0] * 6
+    noise = [rng.uniform(-0.01, 0.01) for _ in range(96)]
+    return_series = [[0.0018 + 0.01 * value for value in rhythm]]
+    for strength in (0.5, 2.0):
+        return_series.append([0.008 + move if i < 60 else strength * (-0.008 + move)
+                              for i, move in enumerate(noise)])
+    for returns in return_series:
+        closes = [100.0]
+        for value in returns:
+            closes.append(closes[-1] * math.exp(value))
+        cases.append({"closes": closes, "volumes": None})
 
     cases_path = os.path.join(HERE, ".cases.json")
     js_out_path = os.path.join(HERE, ".js_out.json")

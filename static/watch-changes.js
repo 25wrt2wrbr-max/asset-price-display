@@ -4,7 +4,7 @@
 // memory while successful reads update the copy the next visit will open.
 const watchVisit = new Map();
 let watchReadSeq = 0;
-const visitKey = symbol => 'apd-last-trend:' + symbol.trim().toUpperCase();
+const visitKey = symbol => 'apd-last-trend:t5:' + symbol.trim().toUpperCase();
 
 function visitReading(data) {
   const t = data && data.trend;

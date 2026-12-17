@@ -176,9 +176,8 @@ LEADERS_KEY = "markets:top"
 # The disk-cache key behind `/api/cryptobull`, same reasoning: the prewarm
 # pass, the row warmer and the route must all spell the crypto table's answer
 # this one way.
-# `:t2` -- scored by version 2 of the classifier (`trend.py`); a version-1
-# table on disk must not be served as a current verdict.
-CRYPTO_KEY = "crypto:bullish:v2:t2"
+# The suffix keeps sweeps scored by earlier classifiers out of current results.
+CRYPTO_KEY = "crypto:bullish:v3:t5"
 
 # The declared-record key (`diskcache.store_plain`) behind the browser's
 # watchlist, same naming reasoning: the warmer, the route, and the startup

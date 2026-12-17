@@ -1,7 +1,8 @@
 # Asset price display
 
-A local web page for three-month price charts. It uses four price-based
-signals to label each trend bullish, bearish, or neutral.
+A local web page that charts the last three months of an asset's price and
+labels its trend — bullish, bearish, or neutral — with a volatility-scaled drift
+signal and an autocorrelation correction derived from the asset's own price series.
 
 Search any symbol Yahoo Finance knows: equities (`AAPL`), ETFs (`SPY`), crypto
 (`BTC-USD`), currencies (`EURUSD=X`), indices (`^GSPC`), futures (`GC=F`, and

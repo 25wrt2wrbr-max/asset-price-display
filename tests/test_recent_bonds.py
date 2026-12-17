@@ -87,50 +87,19 @@ class SeededBondTests(unittest.TestCase):
             server.seed_recent()
         return state
 
-    def test_legacy_cache_is_converted_without_mutating_original(self):
-        legacy = {"rows": [
-            {"market": "Philippine bond", "direction": "bearish",
-             "score": 0.5, "note": "yield falling", "since": 123},
-            {"market": "US", "direction": "bullish", "score": 0.6},
-        ], "stats": {"Philippine bond": {"count": 1, "missing": []}}}
-        state = self._seed(server.OLDER_RECENT_KEY, legacy)
-        bond, stock = state["payload"]["rows"]
-        # A falling yield stored the yield's own way reads as a bond price.
-        self.assertEqual((bond["direction"], bond["score"], bond["since"]),
-                         ("bullish", -0.5, 123))
-        self.assertEqual(stock, legacy["rows"][1])
-        self.assertEqual(legacy["rows"][0]["direction"], "bearish")
+    def test_pre_adaptive_classifier_cache_is_not_seeded(self):
+        old = {"rows": [{"market": "US", "direction": "bullish"}]}
+        for key in (server.LEGACY_RECENT_KEY, server.OLDER_RECENT_KEY):
+            with self.subTest(key=key):
+                state = self._seed(key, old)
+                self.assertIsNone(state["payload"])
+
+    def test_current_classifier_cache_is_seeded(self):
+        current = {"rows": [{"market": "US", "ticker": "MSFT",
+                             "direction": "bullish"}], "stats": {}}
+        state = self._seed(server.RECENT_KEY, current)
+        self.assertEqual(state["payload"]["rows"][0]["ticker"], "MSFT")
         self.assertTrue(state["payload"]["cached"])
-
-    def test_current_cache_is_not_inverted_again(self):
-        current = {"rows": [
-            {"market": "Philippine bond", "direction": "bullish",
-             "score": 0.5, "note": "yield falling", "since": 7},
-            {"market": "US", "direction": "bullish", "score": 0.6},
-        ], "stats": {"Philippine bond": {"universe": 3, "count": 1,
-                                         "missing": []}}}
-        state = self._seed(server.LEGACY_RECENT_KEY, current)
-        bond = state["payload"]["rows"][0]
-        self.assertEqual((bond["direction"], bond["score"]), ("bullish", 0.5))
-
-    def test_a_stored_bearish_tenor_is_dropped(self):
-        stored = {"rows": [
-            {"market": "Philippine bond", "ticker": "PH02Y",
-             "direction": "bearish", "score": -0.47, "since": 9},
-            {"market": "US", "ticker": "MSFT", "direction": "bullish",
-             "since": 8},
-        ], "stats": {"Philippine bond": {"count": 1, "missing": []}}}
-        state = self._seed(server.LEGACY_RECENT_KEY, stored)
-        rows = state["payload"]["rows"]
-        self.assertEqual([row["ticker"] for row in rows], ["MSFT"])
-        # The note is rebuilt from what is actually drawn, not from the copy.
-        # A stored copy with no universe is filled from the tenor list
-        # scanned now, so the note follows that list instead of the kept row.
-        self.assertIn("Philippine bond: %d scanned" % len(recent.BONDS),
-                      state["payload"]["note"])
-        self.assertNotIn("Philippine bond: 1", state["payload"]["note"])
-        # The stored copy itself is untouched.
-        self.assertEqual(stored["rows"][0]["direction"], "bearish")
 
 
 if __name__ == "__main__":

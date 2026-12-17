@@ -4,94 +4,35 @@
 The badge on a chart is this module's verdict over exactly the bars the chart
 draws -- all of them, however many there are (a crypto chart's 92 daily bars,
 a thin PSE name's 38, a fund's 65). Volume is accepted for API compatibility
-but does not vote. The score is not a probability and the label is not a
-forecast: it says whether the drawn window holds a trend that noise is
-unlikely to have produced, and nothing about the next three months.
+but does not vote. The badge describes the drawn window's directional evidence.
+The score is not a probability or a forecast.
 
-Version 2 (2026-10-31). Four measured defects of version 1 are fixed here;
-version 1 is kept, frozen, as `trend_v1.py`, only because the research
-models in `research/` were fitted on its score scale.
+Version 5 (2026-12-17)
+----------------------
+The classifier derives its decision from one signal: drift measured in the
+series' own volatility units. A Bartlett HAC standard error adjusts for signed
+return correlations through a sample-size-based cap, including correlations
+after a weak lag. The estimate cannot give more evidence than independent
+returns would give.
 
-    weight  signal      what it measures
-    ------  ----------  -------------------------------------------------
-    0.40    momentum    the window's drift as a t-statistic: weighted mean
-                        log return over its standard error (`_stats`)
-    0.25    trend       weighted log-price regression slope x R^2,
-                        normalized to a 30% window move (`_regr2`)
-    0.20    efficiency  weighted net move / weighted path length (`_effr`)
-    0.15    range       where the last close sits in the window's range
-                        (`_rng`)
+The score is `tanh(t / sqrt(m))`; the other measurements are diagnostics only.
+The regression diagnostic is also normalized by realized volatility, replacing
+the old fixed percentage-move scale. No ticker-specific settings, external
+training, or asset-class assumptions are used. The score is not a probability
+and the label is not a forecast.
 
-Fix 1 -- a label needs evidence, not just a score
--------------------------------------------------
-Version 1 labelled 49% of driftless random walks Bullish or Bearish: its 0.25
-threshold sat at roughly a 0.75-sigma move, which chance produces constantly.
-A directional label now needs BOTH a score past `ENTER_SCORE` and a drift
-t-statistic past `ENTER_T` (1.96). Measured on 63-bar driftless walks: 7-10%
-labelled, against 49% before.
+Entry and hold bands still require both score and statistical evidence. A hold
+label is recovered from the same series' recent prefixes, so the call remains
+a pure function of the drawn bars. Short series use a Student-t small-sample
+correction; fewer than three returns cannot carry a drift test.
 
-Fix 4 -- a label holds, it does not flicker
--------------------------------------------
-Version 1 changed label ~8 times per 100 bars and 52-61% of changes reversed
-within five bars; nudging only the newest close by one ordinary day's move
-flipped it 9% of the time. There is now an entry band and a hold band:
+The full window counts. The oldest returns phase in through `_ramp`, and
+active, directional moves reduce older weights faster than back-and-forth moves.
+The newest price may be live or extended-hours data. `agreement` reports
+diagnostic signal direction; it does not filter the verdict.
 
-    enter   score >= ENTER_SCORE (0.25) and t >= ENTER_T (1.96)
-    hold    score >= HOLD_SCORE  (0.15) and t >= HOLD_T  (1.00)
-
-A bar in the hold band keeps a label only if an unbroken run of same-side
-bars leads back, within `HOLD_BARS` (10) bars, to one that entered. The
-history is read from the same drawn series -- its prefixes ending 0..10 bars
-ago -- so the call stays a pure function of the bars on screen. Measured over
-the saved history (74 instruments, ~37,000 windows): 1.0 label changes per
-100 bars (was 7.7), 19-27% reversing within five bars (was 58%), and a
-one-sigma nudge to the newest close changes the label 0.3-0.9% of the time
-(was 9.2%).
-
-Fix 5 -- the oldest bar no longer decides
------------------------------------------
-Version 1's momentum and efficiency compared against the window's first bar,
-so the bar leaving the window could flip the label with the price standing
-still (3.3% of windows). Every return is now weighted by `_ramp`: the oldest
-`FADE_IN` (25%) of the window phases in linearly, the rest counts in full,
-so a bar leaving the window carries almost no weight. Dropping the oldest
-bar now changes the label in 0.6% of windows.
-
-Fix 7 -- every drawn bar counts, and a short window demands more evidence
-------------------------------------------------------------------------
-Version 1 read only the trailing 63 bars (a crypto chart draws 92, so the
-badge ignored its first month) and damped short windows by an arbitrary
-sqrt(n/50) that was a no-op from 49 bars up. Now the whole series given is
-the window, and the small-sample penalty is the honest one: the drift's t
-is measured against the Student-t critical value for the bars there are
-(`_tcrit`), so 8 bars need t ~2.3 to count as 1.96 does at 63, and 4 bars
-need ~3.2. Positive serial correlation -- stale prints on a thinly traded
-name trending bar to bar -- inflates the standard error by (1 + 2 rho1), so
-autocorrelated chop cannot pass for a trend; negative correlation is never
-rewarded. Fewer than `MIN_RETURNS_T` (3) returns cannot carry a t at all and
-read neutral, which is a call ("no evidence"), not a withheld one.
-
-Real time
----------
-The newest bar can be a live or extended-hours print (`server.full_day_close`).
-That used to be dangerous: one thin print could flip the badge. With the hold
-band a single print cannot undo a label unless it pushes the window out of
-the hold band entirely, so the page can refresh the badge as often as the
-price without it flickering.
-
-What the four signals are
--------------------------
-They correlate strongly (momentum vs efficiency ~+0.99 on random walks);
-`agreement` reports how many point the score's way, beside the label, and
-never filters.
-
-Standard library only. The arrays are ~60-260 points and the hold band costs
-`HOLD_BARS + 1` evaluations; one call is well under a millisecond.
-
-References:
-  Moskowitz, Ooi, Pedersen (2012), J. Financial Economics 104(2) -- time-series momentum.
-  Newey, West (1987), Econometrica 55(3) -- autocorrelation-consistent variance.
-  Kaufman (2013), Trading Systems and Methods, 5th ed. -- efficiency ratio.
+Standard library only. Arrays are usually 60-260 points; the hold band costs
+`HOLD_BARS + 1` evaluations.
 """
 
 from __future__ import annotations
@@ -110,6 +51,7 @@ MIN_RETURNS = 10
 # The fewest log returns a drift t-statistic can be measured over.
 MIN_RETURNS_T = 3
 
+# Retained for API compatibility; diagnostics do not vote.
 WEIGHTS = {
     "momentum": 0.40,
     "trend": 0.25,
@@ -165,14 +107,34 @@ def _ramp(m: int) -> list[float]:
     return [min(1.0, (i + 1) / (k + 1)) for i in range(m)]
 
 
+def _drift_weights(returns):
+    """Fade older returns by subsequent activity and local path efficiency."""
+    m = len(returns)
+    typical_move = sum(abs(r) for r in returns) / m
+    weights = _ramp(m)
+    if not typical_move:
+        return weights
+    span = max(2, math.isqrt(m))
+    decay = math.log(2.0) / m
+    activity = 0.0
+    for i in range(m - 1, -1, -1):
+        weights[i] *= math.exp(-decay * activity)
+        # Use only moves through this bar. A single print has no rhythm.
+        recent = returns[max(0, i + 1 - span):i + 1]
+        path = sum(map(abs, recent))
+        efficiency = abs(sum(recent)) / path if path and i else 0.5
+        speed = 0.5 + efficiency
+        activity += min(3.0, speed * abs(returns[i]) / typical_move)
+    return weights
+
+
 # ---------------------------------------------------------------- components
 
 def _stats(closes):
     """Momentum component and drift t-statistic: (momentum, t).
 
-    t is the ramp-weighted sum of log returns over its standard error,
-    sigma * sqrt(sum w^2) * sqrt(1 + 2 max(rho1, 0)), then scaled by
-    z95 / t_{m-1} for the bars there are. momentum is t / 3, clamped.
+    The standard error uses a Bartlett taper across the observed signed
+    autocovariances. No individual lag decides whether later lags count.
 
     A series whose returns do not vary (sigma under 1e-9 -- dead flat, or a
     perfectly steady payer) has no standard error to divide by: momentum
@@ -183,9 +145,9 @@ def _stats(closes):
     if m < MIN_RETURNS_T:
         return None, None
     lr = [math.log(closes[i] / closes[i - 1]) for i in range(1, m + 1)]
-    w = _ramp(m)
     mu = sum(lr) / m
-    var = sum((r - mu) ** 2 for r in lr) / (m - 1)
+    residuals = [r - mu for r in lr]
+    var = sum(r * r for r in residuals) / (m - 1)
     sigma = math.sqrt(var)
     if sigma <= 1e-9:
         if all(r > 1e-12 for r in lr):
@@ -193,23 +155,24 @@ def _stats(closes):
         if all(r < -1e-12 for r in lr):
             return None, -math.inf
         return None, 0.0
-    num = sum((r - mu) * (s - mu) for r, s in zip(lr[1:], lr[:-1]))
-    rho = num / (var * (m - 1))
-    inflate = math.sqrt(1.0 + 2.0 * max(0.0, rho))
-    sw2 = math.sqrt(sum(x * x for x in w))
-    z = sum(wi * r for wi, r in zip(w, lr)) / (sigma * sw2 * inflate)
+    w = _drift_weights(lr)
+    max_lag = min(m - 1, math.isqrt(m))
+    base_variance = var * sum(x * x for x in w)
+    variance_sum = base_variance
+    for lag in range(1, max_lag + 1):
+        cov = sum(residuals[i] * residuals[i - lag]
+                  for i in range(lag, m)) / (m - 1)
+        bartlett = 1.0 - lag / (max_lag + 1.0)
+        weight_products = sum(w[i] * w[i - lag] for i in range(lag, m))
+        variance_sum += 2.0 * bartlett * cov * weight_products
+    variance_sum = max(variance_sum, base_variance)
+    z = sum(wi * r for wi, r in zip(w, lr)) / math.sqrt(variance_sum)
     t = z * _Z95 / _tcrit(m - 1, _Z95)
     return _clamp(t / 3.0), t
 
 
 def _regr2(closes):
-    """Weighted log-price regression: (slope move x R^2, R^2).
-
-    The implied window move exp(slope * (n-1)) - 1 is normalized to 30%,
-    scale-free across a PHP 8 stock and a PHP 3,000 index. Point weights are
-    the return ramp, the first point taking half the first return's weight,
-    so the oldest bars barely tilt the fit. (None, None) for a flat window.
-    """
+    """Weighted regression scaled by this series' own realized volatility."""
     n = len(closes)
     if n < 3:
         return None, None
@@ -229,8 +192,13 @@ def _regr2(closes):
         return None, None
     r2 = (sxy * sxy) / (sxx * syy)
     slope = sxy / sxx
-    move = math.exp(_clamp(slope * (n - 1), -5.0, 5.0)) - 1.0
-    return _clamp(move / 0.30) * r2, r2
+    returns = [math.log(closes[i] / closes[i - 1]) for i in range(1, n)]
+    mean = sum(returns) / len(returns)
+    vol = math.sqrt(sum((r - mean) ** 2 for r in returns)
+                    / max(1, len(returns) - 1))
+    scaled_move = (slope * (n - 1) / (vol * math.sqrt(n - 1))
+                   if vol > 1e-9 else math.copysign(math.inf, slope))
+    return math.tanh(scaled_move) * r2, r2
 
 
 def _effr(closes):
@@ -267,10 +235,11 @@ def _evaluate(closes):
     rng = _rng(closes)
     raw = {"momentum": momentum, "trend": trend,
            "efficiency": efficiency, "range": rng}
-    present = {k: v for k, v in raw.items() if v is not None}
-    total = sum(WEIGHTS[k] for k in present)
-    score = (sum(WEIGHTS[k] * v for k, v in present.items()) / total
-             if total else 0.0)
+    # One decision signal: drift measured in this series' own volatility units.
+    # The diagnostics remain visible, but fixed feature weights no longer vote.
+    m = max(1, len(closes) - 1)
+    score = (math.copysign(1.0, t) if t is not None and math.isinf(t)
+             else math.tanh(t / math.sqrt(m)) if t is not None else 0.0)
     return _clamp(score), t, raw, r2
 
 
@@ -333,9 +302,9 @@ def classify(closes, volumes=None):
     "agreement", "significance", "held", "components"}:
 
     * `label`        bullish / bearish / neutral (see the bands above).
-    * `score`        the four-signal blend over the latest bar, [-1, 1].
-    * `significance` the drift t-statistic after the small-sample and
-                     serial-correlation corrections (None under 3 returns).
+    * `score`        volatility-scaled drift strength over the window, [-1, 1].
+    * `significance` the drift t-statistic after sample-size and adaptive
+                     autocorrelation corrections (None under 3 returns).
     * `held`         True when the label stands on the hold band: it entered
                      within the last `HOLD_BARS` bars and has not left it.
     * `confidence`   strong / moderate / holding for a label; weak / flat
@@ -392,7 +361,7 @@ def classify(closes, volumes=None):
         confidence = "weak" if mag >= 0.10 else "flat"
 
     direction = 1 if score > 0 else -1 if score < 0 else 0
-    voting = [v for v in raw.values() if v is not None and v != 0.0]
+    voting = [v for v in raw.values() if v is not None and v]
     if direction and voting:
         agree = sum(1 for v in voting if (v > 0) == (direction > 0))
         agreement = f"{agree}/{len(voting)}"

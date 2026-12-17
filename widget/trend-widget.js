@@ -4,47 +4,42 @@
  * trend.js -- the price-trend classifier, ported to standalone JavaScript.
  *
  * This is a faithful port of the project's Python `trend.py` (the classifier)
- * and `onset.py` (the "since when" walk). Same formulas, same weights, same
- * thresholds, same edge cases. It has NO dependencies -- no npm, no build
+ * and `onset.py` (the "since when" walk). Same formulas, thresholds and edge
+ * cases. It has NO dependencies -- no npm, no build
  * step, no server -- so it can be dropped into any hosted site as a plain
  * <script> tag, or imported with `import { classify } from "./trend.js"`.
  *
  *   const { classify, onset } = Trend;
  *   const v = classify(closes, volumes);
- *   // { label: "bullish", score: 0.61, confidence: "strong", bars: 63,
+ *   // { label: "bullish", score: 0.4, confidence: "strong", bars: 63,
  *   //   agreement: "4/4", components: { momentum: 0.42, trend: 0.51, ... } }
  *
  * `closes` is oldest-first. `volumes` is optional and accepted for
  * compatibility; it never votes.
  *
- * Version 2 (2026-10-31). The whole series given is the window -- every bar
- * the chart draws counts. Four signals are blended:
+ * Version 5. The whole series given is the window -- every bar
+ * the chart draws counts. Volatility and return rhythm are estimated from the
+ * series itself. One volatility-scaled drift signal decides the label; the
+ * other measurements remain diagnostics rather than fixed-weight voters.
  *
- *     weight  signal      what it measures
- *     ------  ----------  -------------------------------------------------
- *     0.40    momentum    the window's drift as a t-statistic
- *     0.25    trend       weighted log-price regression slope x R^2
- *     0.20    efficiency  weighted net move / weighted path length
- *     0.15    range       where the last close sits in the window's range
+ *     signal              what it measures
+ *     ------------------  -----------------------------------------------
+ *     adaptive drift      HAC-corrected drift in this series' own volatility
+ *     diagnostics         regression, efficiency and range
  *
- * A directional label needs evidence: score >= 0.25 AND drift t >= 1.96 to
- * enter, and it holds while score >= 0.15 and t >= 1.0 as long as an
- * unbroken run of same-side bars leads back, within 10 bars, to one that
- * entered. Returns are ramp-weighted so the oldest 25% of the window phases
- * in and the bar leaving the window barely moves the call. The t is read
- * against the Student-t critical value for the bars there are, and widened
- * for positive serial correlation, so short and thinly traded series need
- * more evidence rather than being damped by an arbitrary curve.
- *
- * Measured on the project's saved history (74 instruments): 0.8 label
- * changes per 100 bars (v1: 8.1); a one-sigma move in the newest close
- * changes the label 0.4% of the time (v1: 9.3%); dropping the oldest bar
- * 0.6% (v1: 3.4%); driftless random walks labelled ~8% (v1: 49%).
+ * The score is tanh(t / sqrt(return count)): drift in this asset's own
+ * volatility units. Drift weights combine the oldest-bar ramp with a decay
+ * based on absolute returns, scaled by their mean and local efficiency, capped at
+ * three units per bar. A Bartlett HAC standard error includes all signed
+ * autocovariances through floor(sqrt(return count)), up to the last available
+ * lag. Total variance stays at or above the unadjusted weighted variance.
+ * Entry and hold bands retain separate evidence gates. The hold decision is
+ * recovered from this same series' recent prefixes.
  *
  * The score is not a probability and the label is not a forecast.
  *
- * See trend.py for the full reasoning; export/verify_parity.py checks that
- * this file and trend.py agree digit for digit.
+ * See trend.py for the full reasoning. export/verify_parity.py compares the
+ * two implementations digit for digit.
  */
 
 /* eslint-disable no-var */
@@ -84,7 +79,7 @@
   var PULLBACK_BARS = 10;
   var PULLBACK_AVG = 20;
 
-  // The share of the window, oldest first, that phases in.
+  // The share of the window phased in from the oldest bar.
   var FADE_IN = 0.25;
 
   var Z95 = 1.6448536269514722;
@@ -147,14 +142,12 @@
 
   // --------------------------------------------------------------- components
 
-  // Momentum and drift t: the ramp-weighted log return over its standard
-  // error, widened for positive lag-1 autocorrelation, read against the
-  // Student-t critical value for the bars there are.
+  // Momentum and drift t: ramp and activity-weighted returns over a
+  // Bartlett HAC standard error.
   function stats(closes) {
     var m = closes.length - 1;
     if (m < MIN_RETURNS_T) return { momentum: null, t: null };
     var lr = logReturns(closes);
-    var w = ramp(m);
     var mu = sum(lr) / m;
     var dev = [];
     for (var i = 0; i < m; i++) dev.push(Math.pow(lr[i] - mu, 2));
@@ -165,19 +158,41 @@
       if (lr.every(function (r) { return r < -1e-12; })) return { momentum: null, t: -Infinity };
       return { momentum: null, t: 0.0 };
     }
-    var prods = [];
-    for (var j = 1; j < m; j++) prods.push((lr[j] - mu) * (lr[j - 1] - mu));
-    var rho = sum(prods) / (variance * (m - 1));
-    var inflate = Math.sqrt(1.0 + 2.0 * Math.max(0.0, rho));
-    var sq = [], wr = [];
-    for (var k = 0; k < m; k++) { sq.push(w[k] * w[k]); wr.push(w[k] * lr[k]); }
-    var sw2 = Math.sqrt(sum(sq));
-    var z = sum(wr) / (sigma * sw2 * inflate);
+    var w = ramp(m);
+    var absReturns = lr.map(Math.abs);
+    var meanAbs = sum(absReturns) / m;
+    var decay = Math.LN2 / m;
+    var span = Math.max(2, Math.floor(Math.sqrt(m)));
+    var elapsed = 0.0;
+    for (var j = m - 1; j >= 0; j--) {
+      w[j] *= Math.exp(-decay * elapsed);
+      var start = Math.max(0, j + 1 - span);
+      var path = sum(absReturns.slice(start, j + 1));
+      var efficiency = path && j ? Math.abs(sum(lr.slice(start, j + 1))) / path : 0.5;
+      elapsed += Math.min(3, (0.5 + efficiency) * absReturns[j] / meanAbs);
+    }
+    var squares = [], wr = [];
+    for (var k = 0; k < m; k++) { squares.push(w[k] * w[k]); wr.push(w[k] * lr[k]); }
+    var baseVariance = variance * sum(squares);
+    var varianceSum = baseVariance;
+    var maxLag = Math.min(m - 1, Math.floor(Math.sqrt(m)));
+    for (var lag = 1; lag <= maxLag; lag++) {
+      var products = 0.0, weightProducts = 0.0;
+      for (var p = lag; p < m; p++) {
+        products += (lr[p] - mu) * (lr[p - lag] - mu);
+        weightProducts += w[p] * w[p - lag];
+      }
+      var cov = products / (m - 1);
+      var bartlett = 1.0 - lag / (maxLag + 1.0);
+      varianceSum += 2.0 * bartlett * cov * weightProducts;
+    }
+    varianceSum = Math.max(varianceSum, baseVariance);
+    var z = sum(wr) / Math.sqrt(varianceSum);
     var t = z * Z95 / tcrit(m - 1, Z95);
     return { momentum: _clamp(t / 3.0), t: t };
   }
 
-  // Weighted log-price regression: slope move x R^2, normalized to 30%.
+  // Weighted log-price regression, scaled by this series' own volatility.
   function regr2(closes) {
     var n = closes.length;
     if (n < 3) return { score: null, r2: null };
@@ -199,8 +214,14 @@
     if (sxx <= 0 || syy <= 1e-18) return { score: null, r2: null };
     var r2 = (sxy * sxy) / (sxx * syy);
     var slope = sxy / sxx;
-    var move = Math.exp(_clamp(slope * (n - 1), -5.0, 5.0)) - 1.0;
-    return { score: _clamp(move / 0.30) * r2, r2: r2 };
+    var returns = logReturns(closes);
+    var mean = sum(returns) / returns.length;
+    var deviations = [];
+    for (var q = 0; q < returns.length; q++) deviations.push(Math.pow(returns[q] - mean, 2));
+    var vol = Math.sqrt(sum(deviations) / Math.max(1, returns.length - 1));
+    var scaledMove = vol > 1e-9 ? slope * (n - 1) / (vol * Math.sqrt(n - 1))
+                                : (slope >= 0 ? Infinity : -Infinity);
+    return { score: Math.tanh(scaledMove) * r2, r2: r2 };
   }
 
   // Weighted efficiency ratio: weighted net log move / weighted path.
@@ -233,16 +254,10 @@
     var tr = regr2(closes);
     var raw = { momentum: s.momentum, trend: tr.score,
                 efficiency: effr(closes), range: rng(closes) };
-    var tot = [], acc = [];
-    for (var i = 0; i < ORDER.length; i++) {
-      var v = raw[ORDER[i]];
-      if (v !== null && v !== undefined) {
-        tot.push(WEIGHTS[ORDER[i]]);
-        acc.push(WEIGHTS[ORDER[i]] * v);
-      }
-    }
-    var total = sum(tot);
-    var score = total ? sum(acc) / total : 0.0;
+    var m = Math.max(1, closes.length - 1);
+    var score = s.t === null || s.t === undefined ? 0.0
+      : !isFinite(s.t) ? (s.t > 0 ? 1.0 : -1.0)
+      : Math.tanh(s.t / Math.sqrt(m));
     return { score: _clamp(score), t: s.t, raw: raw, r2: tr.r2 };
   }
 
@@ -373,8 +388,8 @@
   // This is Yahoo's own `range=` rule: `range=3mo` is three *calendar* months
   // back from today, not ninety days. Month arithmetic is not day arithmetic,
   // and the difference is a couple of trading sessions -- enough to cross the
-  // classifier's 63-bar regime boundary, so a chart and a table that cut
-  // their windows differently can answer differently about the same series.
+  // classifier's 63-bar regime boundary. Different chart and table windows
+  // can yield different answers about the same series.
   function monthsBack(ts, months) {
     var d = new Date(dayStart(ts) * 1000);
     var year = d.getUTCFullYear();
@@ -386,7 +401,7 @@
     return Date.UTC(year, month - 1, day) / 1000;
   }
 
-  // Bar indices of the window that ends at bar `end`, measured back from
+  // Bar indices for a window ending at bar `end`, measured back from
   // `anchor` (a unix timestamp in seconds). `months` asks for a
   // calendar-months window (Yahoo's own spans); without it the window is the
   // ninety-day one.
@@ -481,9 +496,19 @@
     // The walk's first step reads the latest bar through the anchored window.
     var anchored = labelOver(closes, volumes, windowAt(stamps, last, months)) === want;
 
+    // Port of onset.onset's _covered: a bar whose window cutoff is before the
+    // first fetched stamp has no full window, so the walk stops there and the
+    // date is a floor (same rule as the label strip).
+    function covered(end) {
+      var cutoff = months ? monthsBack(stamps[end], months)
+                          : stamps[end] - WINDOW_DAYS * DAY;
+      return stamps[0] <= cutoff;
+    }
     var start = last;
-    while (start - 1 >= 0 &&
-           labelOver(closes, volumes, windowAt(stamps, start - 1, months)) === want) {
+    var hitFloor = false;
+    while (start - 1 >= 0) {
+      if (!covered(start - 1)) { hitFloor = true; break; }
+      if (labelOver(closes, volumes, windowAt(stamps, start - 1, months)) !== want) break;
       start -= 1;
     }
 
@@ -509,16 +534,16 @@
 
     // Why the run began: read at its first bar, over the bars before it, never
     // over today's -- the question is what changed when the label flipped.
-    var why = turn(closes, start, want);
+    var why = hitFloor ? {manner: null, move: null} : turn(closes, start, want);
 
     // The data floor: below MIN_RETURNS + 1 bars the tested window cannot
     // carry the momentum signal, so a stop there is the walk running out of
-    // judgable history, not a bar that judged against the run. The date is
+    // judgable history, rather than finding a bar against the run. The date is
     // a floor; say so.
     return {
       since: stamps[start],
       run: last - start + 1,
-      censored: start <= MIN_RETURNS,
+      censored: start <= MIN_RETURNS || hitFloor,
       anchored: anchored,
       manner: why.manner,
       turnMove: why.move === null ? null : round4(why.move),
