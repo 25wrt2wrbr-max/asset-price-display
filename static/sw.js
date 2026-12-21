@@ -14,6 +14,21 @@ const OFFLINE_PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8"
 
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (ev) => ev.waitUntil(self.clients.claim()));
+self.addEventListener("notificationclick", (ev) => {
+  const symbol = ev.notification && ev.notification.data && ev.notification.data.symbol;
+  ev.notification.close();
+  ev.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    if (windows.length) {
+      await windows[0].focus();
+      if (symbol) windows[0].postMessage({ type: "open-chart-symbol", symbol });
+      return;
+    }
+    const url = new URL("/", self.registration.scope);
+    if (symbol) url.searchParams.set("symbol", symbol);
+    await self.clients.openWindow(url.href);
+  })());
+});
 self.addEventListener("fetch", (ev) => {
   const req = ev.request;
   if (req.mode !== "navigate" || new URL(req.url).origin !== self.location.origin) return;

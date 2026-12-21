@@ -474,8 +474,7 @@ function ringLabelFlip(symbol, prior, current) {
   const text = `${symbol}: ${prior} → ${current}`;
   try {
     if (typeof Notification !== "undefined" && Notification.permission === "granted") {
-      const n = new Notification("Trend change: " + symbol, { body: text, tag: "apd-flip-" + symbol });
-      n.onclick = () => { window.focus(); loadChart(symbol); n.close(); };
+      showAppNotification("Trend change: " + symbol, text, "apd-flip-" + symbol, symbol);
     }
   } catch {}
   const banner = document.getElementById("alarmBanner");

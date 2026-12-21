@@ -555,6 +555,36 @@ function alarmMessage(a) {
     `crossing your alarm at ${alarmFmt(a.target, a)}.`;
 }
 
+function openNotifiedChart(symbol) {
+  if (typeof symbol !== "string" || !symbol) return;
+  if (typeof el !== "undefined" && el.input) el.input.value = symbol;
+  if (typeof loadChart === "function") loadChart(symbol);
+}
+
+function showAppNotification(title, body, tag, symbol) {
+  if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
+  const options = { body, tag, requireInteraction: true, data: { symbol } };
+  const fallback = () => {
+    try {
+      const n = new Notification(title, options);
+      n.onclick = () => { window.focus(); openNotifiedChart(symbol); n.close(); };
+    } catch {}
+  };
+  try {
+    const sw = navigator.serviceWorker;
+    if (sw && typeof sw.getRegistration === "function") {
+      sw.getRegistration().then((reg) => {
+        if (reg && typeof reg.showNotification === "function") {
+          return Promise.resolve(reg.showNotification(title, options)).catch(fallback);
+        }
+        fallback();
+      }).catch(fallback);
+      return;
+    }
+  } catch {}
+  fallback();
+}
+
 /* ---- fired-alarm history ----
    The last 12 firings, kept after the alarm is armed again or removed. */
 const ALARM_HISTORY_KEY = "apd-alarm-history";
@@ -624,8 +654,7 @@ function ringAlarm(a) {
   // 1. a system notification, so it is seen with the tab in the background
   try {
     if (typeof Notification !== "undefined" && Notification.permission === "granted") {
-      const n = new Notification("Price alarm: " + a.symbol, { body: text, tag: "apd-alarm-" + a.id, requireInteraction: true });
-      n.onclick = () => { window.focus(); loadChart(a.symbol); n.close(); };
+      showAppNotification("Price alarm: " + a.symbol, text, "apd-alarm-" + a.id, a.symbol);
     }
   } catch {}
   // 2. a banner on the page that stays until dismissed
@@ -788,6 +817,11 @@ function drawAlarms() {
 function bindAlarmForm() {
   const form = document.getElementById("alarmBox");
   if (!form) return;
+  if (navigator.serviceWorker) {
+    navigator.serviceWorker.addEventListener("message", (ev) => {
+      if (ev.data && ev.data.type === "open-chart-symbol") openNotifiedChart(ev.data.symbol);
+    });
+  }
   const mode = document.getElementById("alarmOnClose");
   const countBox = document.getElementById("alarmCountBox");
   const countInput = document.getElementById("alarmCount");
