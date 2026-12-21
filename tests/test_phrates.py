@@ -59,19 +59,117 @@ class BuildTests(unittest.TestCase):
             phrates.build({})
 
 
+class PnaPolicyTests(unittest.TestCase):
+    def test_homepage_discovery_reads_rate_and_publication_date_from_article(self):
+        home = """
+        <a href="/article/not-relevant">BSP coverage</a>
+        <a href="/article/bsp-rates-update">BSP hikes interest rates anew</a>
+        """
+        article = """
+        <html><body><h1>BSP hikes interest rates anew</h1>
+        <time>Dec 17, 2026</time>
+        <p>The latest hike brings the target reverse repurchase (RRP) rate
+        to 5.75 percent.</p></body></html>
+        """
+        with mock.patch.object(phrates.S, "moli_fallback",
+                               side_effect=[(200, home), (200, article)]) as fetch:
+            out = phrates.pna_policy()
+        self.assertEqual(out["rate"], 5.75)
+        self.assertEqual(out["since"], "2026-12-17")
+        self.assertEqual(out["asOf"], "2026-12-17")
+        self.assertEqual(out["source"], "Philippine News Agency")
+        self.assertEqual(out["sourceUrl"],
+                         "https://www.pna.gov.ph/article/bsp-rates-update")
+        self.assertEqual(fetch.call_count, 2)
+
+    def test_homepage_requires_policy_wording_and_parseable_rate(self):
+        home = '<a href="/article/bsp-no-rate">BSP meeting</a>'
+        article = "<p>BSP policy remains unchanged.</p>"
+        with mock.patch.object(phrates.S, "moli_fallback",
+                               side_effect=[(200, home), (200, article)]):
+            with self.assertRaises(pse.PseError):
+                phrates.pna_policy()
+
+
 class SnapshotTests(unittest.TestCase):
     def setUp(self):
         server._cache.pop(phrates.KEY, None)
         server._flights.pop(phrates.KEY, None)
+        server._cache.pop(phrates.POLICY_KEY, None)
+        server._flights.pop(phrates.POLICY_KEY, None)
 
     tearDown = setUp
+
+    def test_policy_refresh_does_not_wait_for_or_refresh_hourly_bill_cache(self):
+        old = phrates.build({phrates.POLICY: POLICY_BARS,
+                             "TVC:PH03MY": bars([6.5, 6.52])})
+        changed_policy = {
+            "rate": 5.75, "since": "2026-12-17", "asOf": "2026-12-17",
+            "previous": None, "source": "Philippine News Agency",
+        }
+        cache_calls = []
+
+        def cached(key, produce, ttl, **kwargs):
+            cache_calls.append((key, ttl, kwargs))
+            if key == phrates.KEY:
+                return old
+            return produce()
+
+        with mock.patch.object(server, "cached", side_effect=cached), \
+                mock.patch.object(phrates, "pna_policy",
+                                  return_value=changed_policy), \
+                mock.patch.object(phrates, "saved",
+                                  return_value={"policy": {"rate": 5.5}}):
+            out = phrates.snapshot()
+
+        self.assertEqual(out["policy"]["rate"], 5.75)
+        self.assertEqual(out["policy"]["previous"], 5.5)
+        self.assertEqual(out["policy"]["source"], "Philippine News Agency")
+        self.assertEqual(out["bills"], old["bills"])
+        self.assertEqual(cache_calls, [(phrates.KEY, phrates.TTL, {}),
+                                       (phrates.POLICY_KEY, phrates.POLICY_TTL,
+                                         {"max_stale": 0})])
+
+    def test_pna_outage_falls_back_to_dated_tradingview_policy(self):
+        with mock.patch.object(phrates, "pna_policy",
+                               side_effect=pse.PseError("PNA down")), \
+                mock.patch.object(pse, "history_many",
+                                  return_value={phrates.POLICY: POLICY_BARS}):
+            out = phrates.produce_policy()["policy"]
+        self.assertEqual(out["rate"], 5.5)
+        self.assertEqual(out["source"], "TradingView fallback")
+        self.assertEqual(out["asOf"], "2026-10-22")
+
+    def test_pna_outage_keeps_a_newer_confirmed_decision(self):
+        confirmed = {
+            "rate": 5.75, "since": "2026-12-17", "asOf": "2026-12-17",
+            "source": "Philippine News Agency",
+        }
+        with mock.patch.object(phrates, "pna_policy",
+                               side_effect=pse.PseError("PNA down")), \
+                mock.patch.object(pse, "history_many",
+                                  return_value={phrates.POLICY: POLICY_BARS}), \
+                mock.patch.object(phrates, "saved_policy", return_value=confirmed):
+            out = phrates.produce_policy()["policy"]
+        self.assertEqual(out, confirmed)
+
+    def test_bill_only_refresh_preserves_the_last_known_policy(self):
+        previous = {"policy": {"rate": 5.5, "since": "2026-10-22"}}
+        with mock.patch.object(pse, "history_many",
+                               return_value={"TVC:PH03MY": bars([6.5, 6.52])}), \
+                mock.patch.object(phrates, "saved", return_value=previous):
+            out = phrates.produce()
+        self.assertEqual(out["policy"], previous["policy"])
+        self.assertEqual(out["bills"][0]["yield"], 6.52)
 
     def test_outage_serves_the_saved_copy(self):
         good = phrates.build({phrates.POLICY: POLICY_BARS})
         server.diskcache.store(phrates.KEY, good)
         # The memo answers from the saved copy at once and refreshes behind
         # it; the refresh is stubbed so no browser starts during the test.
-        with mock.patch.object(pse, "history_many", return_value={}), \
+        with mock.patch.object(phrates, "pna_policy",
+                               side_effect=pse.PseError("PNA down")), \
+                mock.patch.object(pse, "history_many", return_value={}), \
                 mock.patch.object(memo, "_revalidate_worker"):
             out = phrates.snapshot()
         self.assertEqual(out["policy"]["rate"], 5.5)
@@ -79,7 +177,9 @@ class SnapshotTests(unittest.TestCase):
 
     def test_outage_with_no_saved_copy_is_an_error_not_zeros(self):
         server.diskcache.store(phrates.KEY, None)
-        with mock.patch.object(pse, "history_many", return_value={}):
+        with mock.patch.object(phrates, "pna_policy",
+                               side_effect=pse.PseError("PNA down")), \
+                mock.patch.object(pse, "history_many", return_value={}):
             with self.assertRaises(pse.PseError):
                 phrates.snapshot()
 

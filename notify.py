@@ -89,6 +89,7 @@ def pse_session_status(now: float | None = None) -> dict:
 ALARMS_KEY = "alarms:v1"
 HISTORY_KEY = "alarms:history:v1"
 WATCH_STATE_KEY = "notify:watch_state:v1:t5"
+TREND_CHANGE_NOTIFY_INTERVAL = 24 * 60 * 60
 
 _APPLESCRIPT = (
     "on run argv\n"
@@ -571,18 +572,33 @@ def observe_chart(symbol: str, payload: dict, watched: set[str] | None = None) -
     with _lock:
         state = _load_watch_state_locked()
         prev = state.get(sym)
-        if prev and prev.get("phrase") and prev.get("phrase") != phrase:
-            notify_args = (
-                f"Trend change: {sym}",
-                f"{prev['phrase']} → {phrase}",
-                payload.get("name") or "",
-            )
+        label = payload["trend"]["label"]
+        now = int(time.time())
+        notified = prev.get("notifiedTransitions", {}) if isinstance(prev, dict) else {}
+        if not isinstance(notified, dict):
+            notified = {}
+        notified = {
+            key: at for key, at in notified.items()
+            if isinstance(key, str) and _finite(at) is not None
+            and now - at < TREND_CHANGE_NOTIFY_INTERVAL
+        }
+        if (prev and prev.get("phrase")
+                and prev.get("label") in ("bullish", "bearish", "neutral")
+                and prev["label"] != label):
+            transition = f"{prev['label']}->{label}"
+            last_notified = _finite(notified.get(transition))
+            if last_notified is None or now - last_notified >= TREND_CHANGE_NOTIFY_INTERVAL:
+                notify_args = (
+                    f"Trend change: {sym}",
+                    f"{prev['phrase']} → {phrase}",
+                    payload.get("name") or "",
+                )
+                notified[transition] = now
         # Written only when the badge changed (or is new): a repeat of the same
         # label is no news, so neither the memory copy nor the file is touched.
-        label = payload["trend"]["label"]
         if not prev or prev.get("phrase") != phrase or prev.get("label") != label:
             state[sym] = {"phrase": phrase, "label": label,
-                          "price": last, "at": int(time.time())}
+                          "price": last, "at": now, "notifiedTransitions": notified}
             diskcache.store_plain(WATCH_STATE_KEY, state)
     if notify_args:
         send(*notify_args)

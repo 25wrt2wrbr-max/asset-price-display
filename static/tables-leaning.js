@@ -344,146 +344,6 @@ function drawBearishNote(payload) {
     ph;
 }
 
-function swingPriceCell(pair, row) {
-  if (!Array.isArray(pair) || pair.length !== 2 || !pair.every(Number.isFinite)) {
-    return cell("—");
-  }
-  let prices = pair.map((price) => recentPrice(price, row.currency, row.priceHint));
-  if (prices[0] === prices[1] && pair[0] !== pair[1]) {
-    prices = pair.map((price) => recentPrice(price, row.currency, 8));
-  }
-  const td = cell(prices.join(" → "));
-  td.title = `Previous: ${pair[0]} · Latest: ${pair[1]}`;
-  return td;
-}
-
-let interestingNewestFirst = true;
-
-function drawInteresting(rows) {
-  const card = document.createElement("div");
-  card.className = "card";
-  const wrap = document.createElement("div");
-  wrap.className = "table-wrap";
-  const table = document.createElement("table");
-  const thead = document.createElement("thead");
-  const hrow = document.createElement("tr");
-  const tbody = document.createElement("tbody");
-  const dateSort = document.createElement("button");
-  dateSort.type = "button";
-  dateSort.className = "sort-btn";
-  dateSort.title = "Date the pattern first met the rules on completed daily bars. Click to reverse the order.";
-  function sortByPatternDate() {
-    const direction = interestingNewestFirst ? "descending" : "ascending";
-    dateSort.textContent = `Pattern date ${interestingNewestFirst ? "↓" : "↑"}`;
-    dateSort.parentElement.setAttribute("aria-sort", direction);
-    const sorted = Array.from(tbody.rows).sort((a, b) => {
-      const left = a.dataset.patternDate;
-      const right = b.dataset.patternDate;
-      if (!left || !right) return Number(!left) - Number(!right);
-      return interestingNewestFirst ? right.localeCompare(left) : left.localeCompare(right);
-    });
-    tbody.append(...sorted);
-  }
-  dateSort.addEventListener("click", () => {
-    interestingNewestFirst = !interestingNewestFirst;
-    sortByPatternDate();
-  });
-  for (const heading of ["Market", "Asset", "Trend (3 months)", "Pattern date", "Higher highs", "Higher lows"]) {
-    const th = document.createElement("th");
-    th.scope = "col";
-    th.textContent = heading;
-    if (heading === "Asset") th.className = "pin-name";
-    if (heading === "Pattern date") th.replaceChildren(dateSort);
-    if (heading.startsWith("Higher")) th.title = "Previous level → latest level";
-    hrow.append(th);
-  }
-  thead.append(hrow);
-  for (const row of rows) {
-    const tr = document.createElement("tr");
-    tr.dataset.patternDate = row.patternSince || "";
-    const asset = cell("", "pin-name");
-    const symbol = row.chartSymbol || row.symbol;
-    const chartable = Boolean(symbol && row.chartable !== false);
-    const ticker = document.createElement(chartable ? "button" : "span");
-    if (chartable) {
-      ticker.type = "button";
-      ticker.className = "tick-btn";
-      tr.dataset.chart = symbol;
-      tr.addEventListener("click", () => loadChart(symbol));
-    } else {
-      tr.classList.add("no-chart");
-    }
-    ticker.textContent = row.ticker || row.symbol || symbol || "—";
-    if (row.source) ticker.title = `Swing prices from ${row.source}`;
-    const name = document.createElement("span");
-    name.className = "tick-sub";
-    name.textContent = row.name || "";
-    const star = makeRowStar(row);
-    if (star) asset.append(star);
-    asset.append(ticker, name);
-
-    const phrase = rowDirectionPhrase(row);
-    const trend = cell(row.direction ? phrase.text.trim() : "—",
-      `dir ${row.direction || "neutral"}`);
-    const lean = row.direction === "neutral"
-      ? watchTagPhrase({ label: row.direction, lean: row.lean, progress: row.progress }) : null;
-    const detail = phrase.pull || (lean && lean.kind === "lean" ? lean.text : "");
-    if (detail) {
-      const tag = document.createElement("span");
-      tag.className = "pull";
-      tag.textContent = detail;
-      if (lean?.title) tag.title = lean.title;
-      trend.append(tag);
-    }
-
-    const date = cell(row.patternSince || "—", "since");
-    if (row.patternStage === "Breakout") {
-      const stage = document.createElement("span");
-      stage.className = "tick-sub";
-      stage.textContent = "Breakout";
-      date.append(stage);
-    }
-    date.title = row.patternBasis || "";
-    tr.append(cell(row.market || "—", "market"), asset, trend, date,
-      swingPriceCell(row.swingHigh, row), swingPriceCell(row.swingLow, row));
-    tbody.append(tr);
-  }
-  sortByPatternDate();
-  table.append(thead, tbody);
-  wrap.append(table);
-  card.append(wrap);
-  return card;
-}
-
-function updateInteresting(payload) {
-  const rows = Array.isArray(payload.interesting) ? payload.interesting : null;
-  const sig = JSON.stringify((rows || []).map((row) => [
-    row.market, row.symbol, row.chartSymbol, row.chartable, row.ticker, row.name,
-    row.direction, row.note, row.pullback, row.lean, row.progress, row.patternSince,
-    row.swingHigh, row.swingLow, row.currency, row.priceHint, row.source,
-    row.patternStage, row.patternBasis,
-  ]));
-  if (sig !== updateInteresting.sig) {
-    el.interestingGrid.replaceChildren(...(rows?.length ? [drawInteresting(rows)] : []));
-    updateInteresting.sig = sig;
-  }
-  let note;
-  if (!rows && (payload.pending || loadRecent.retry)) {
-    note = payload.error || payload.staleError ? "Scan failed. Waiting for fresh data…" : "Scanning…";
-  } else if (!rows) {
-    note = "Pattern results are unavailable in this scan.";
-  } else if (!rows.length) {
-    note = "No matching patterns in this scan.";
-  } else {
-    note = `${rows.length} ${rows.length === 1 ? "match" : "matches"}`;
-  }
-  if (rows && (payload.cached || payload.staleError)) note += " · Previous scan";
-  if (rows && payload.interestingUnavailable?.length) {
-    note += ` · No scan for ${payload.interestingUnavailable.join(", ")}`;
-  }
-  el.interestingNote.textContent = note;
-}
-
 /* ------------------------------------------------------------------ *
  * Philippine market by sector
  *
@@ -706,7 +566,6 @@ async function loadRecent() {
         el.recentGrid.append(drawRecent(payload, "rows", recentView));
       }
     }
-    updateInteresting(payload);
     drawRecentNote(payload);
     drawMarketStatus(payload);
     drawHealth(payload);
@@ -747,8 +606,6 @@ async function loadRecent() {
     // Same rule as the leaderboards: a failed refresh must not clear a table
     // already on screen.
     el.recentNote.textContent = "Recently bullish table unavailable — " + err.message;
-    el.interestingNote.textContent = el.interestingGrid.firstChild
-      ? "Previous scan · Last refresh failed" : "Pattern results unavailable — " + err.message;
     el.bearishNote.textContent = "Recently bearish table unavailable — " + err.message;
     el.leaningNote.textContent = "Leaning table unavailable — " + err.message;
   }

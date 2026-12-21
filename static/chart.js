@@ -18,6 +18,51 @@ function showPlainNote(text) {
   p.hidden = !text;
 }
 
+/* The verdict on the price graph itself (2026-12-22). Same words and colours
+   as the badge beside the buttons, so the call sits next to the line the
+   reader is looking at. A tag; it never changes the label. */
+function plotTrendPhrase(t) {
+  const d = state.data || {};
+  const extreme = windowExtreme((d.points || []).map((p) => p.c));
+  const extremeWords = extremePhrase(extreme, Boolean(d.yieldSeries));
+  const spike = volumeSpike(chartVolumes(d));
+  return badgePhrase(t) + (extremeWords ? " · " + extremeWords : "")
+    + (spike ? " · " + volumePhrase(spike) : "");
+}
+
+function drawPlotTrend() {
+  const plot = el.plot;
+  if (!plot) return;
+  let chip = plot.querySelector("#plotTrend");
+  const d = state.data || {};
+  const t = d.trend;
+  if (!t || !TREND_GLYPH[t.label] || Number.isFinite(d.staleDays)) {
+    if (chip) chip.remove();
+    return;
+  }
+  if (!chip) {
+    chip = document.createElement("span");
+    chip.id = "plotTrend";
+    const glyph = document.createElement("span");
+    glyph.className = "trend-glyph";
+    glyph.setAttribute("aria-hidden", "true");
+    const word = document.createElement("span");
+    word.className = "trend-label";
+    chip.append(glyph, word);
+  }
+  chip.className = "trend plot-trend " + t.label + (d.delayMinutes ? " is-late" : "");
+  chip.querySelector(".trend-glyph").textContent = TREND_GLYPH[t.label];
+  const phrase = plotTrendPhrase(t);
+  chip.querySelector(".trend-label").textContent = phrase;
+  const note = el.trendNote ? el.trendNote.textContent : "";
+  chip.title = note || phrase;
+  chip.setAttribute("role", "img");
+  const label = (typeof wikaOn === "function" && wikaOn() ? wika("Trend") : "Trend") +
+    ": " + phrase;
+  chip.setAttribute("aria-label", label);
+  plot.append(chip);
+}
+
 function drawTrend() {
   const t = state.data && state.data.trend;
   const badge = el.trendBadge;
@@ -47,6 +92,7 @@ function drawTrend() {
     el.trendNote.hidden = !stopped;
     showPlainNote("");
     document.getElementById("outlookNote").hidden = true;
+    drawPlotTrend();
     return;
   }
 
@@ -150,6 +196,7 @@ function drawTrend() {
     }
   }
   if (typeof drawChanceOnChart === "function") drawChanceOnChart();
+  drawPlotTrend();
 }
 
 /* ---- SVG scaffolding ---- */
@@ -788,6 +835,7 @@ function drawChart(opts = {}) {
 
   if (hadFocus) svg.focus({ preventScroll: true });
   if (keepIndex !== null && keepIndex < n) showAt(keepIndex);
+  drawPlotTrend();
 }
 
 /* ---- table view: the WCAG-clean twin of the chart ---- */

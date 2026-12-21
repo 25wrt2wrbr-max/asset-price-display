@@ -1,14 +1,20 @@
 // Peso cash rates strip words (static/rates.js): pure formatter checks.
 const assert = require("assert");
-const { ratesStripText, ratesDay } = require("../static/rates.js");
+const { ratesStripText, ratesDay, RATES_TTL } = require("../static/rates.js");
+const { ratesTiles } = require("../static/glance.js");
+global.ratesDay = ratesDay;
 
+assert.strictEqual(RATES_TTL, 300000);
 assert.strictEqual(ratesDay("2026-10-22"), "Oct 22");
 assert.strictEqual(ratesDay("bad"), "");
 assert.strictEqual(ratesStripText(null), null);
 assert.strictEqual(ratesStripText({ policy: null, bills: [] }), null);
 
 const t = ratesStripText({
-  policy: { rate: 5.5, since: "2026-10-22", previous: 5.0 },
+  policy: {
+    rate: 5.5, since: "2026-10-22", previous: 5.0,
+    source: "Philippine News Agency", asOf: "2026-10-22",
+  },
   bills: [
     { tenor: "3 months", yield: 6.525, asOf: "2026-11-26", changeWeek: 0.15, unchangedSince: null },
     { tenor: "1 year", yield: 6.92, asOf: "2026-11-26", changeWeek: 0, unchangedSince: "2026-11-23" },
@@ -23,6 +29,15 @@ assert.strictEqual(t.bills[0].move, "up 0.15 this week");
 assert.strictEqual(t.bills[1].move, "no change since Nov 23");
 assert.ok(t.note.includes("(Nov 26)"));
 assert.ok(t.note.includes("not Treasury auction results"));
+assert.ok(t.note.includes("Policy source: Philippine News Agency (Oct 22)"));
+assert.ok(t.note.includes("bill-yield source: TradingView"));
+const tiles = ratesTiles({
+  policy: { rate: 5.75, source: "Philippine News Agency", asOf: "2026-12-17" },
+  bills: [{ tenor: "3 months", yield: 6.5, asOf: "2026-12-17" }],
+  source: "TradingView",
+});
+assert.ok(tiles.note.includes("Policy rate: Philippine News Agency (Dec 17)"));
+assert.ok(tiles.note.includes("bill source: TradingView"));
 assert.ok(!/bullish|bearish/i.test(JSON.stringify(t)));
 
 const saved = ratesStripText({ policy: { rate: 5.5 }, bills: [], cached: true });

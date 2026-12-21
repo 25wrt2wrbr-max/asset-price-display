@@ -151,6 +151,50 @@ class WatchStateWriteTests(unittest.TestCase):
             send.assert_called_once()
         self.assertEqual(notify._watch_state["ZZWATCH"]["label"], "bullish")
 
+    def test_only_label_changes_send_trend_notifications(self):
+        def chart(label, c, pullback=False):
+            return {"symbol": "ZZWATCH", "points": [{"t": c, "c": c}],
+                    "trend": {"label": label, "pullback": pullback}}
+
+        with mock.patch.object(notify, "send") as send:
+            notify.observe_chart("ZZWATCH", chart("bullish", 1, False), {"ZZWATCH"})
+            notify.observe_chart("ZZWATCH", chart("bullish", 2, True), {"ZZWATCH"})
+            notify.observe_chart("ZZWATCH", chart("bullish", 3, False), {"ZZWATCH"})
+            send.assert_not_called()
+
+            notify.observe_chart("ZZWATCH", chart("bearish", 4), {"ZZWATCH"})
+            notify.observe_chart("ZZWATCH", chart("bearish", 5), {"ZZWATCH"})
+
+        send.assert_called_once_with(
+            "Trend change: ZZWATCH", "Bullish → Bearish", ""
+        )
+
+    def test_repeated_transition_is_suppressed_for_24_hours(self):
+        def chart(label, c):
+            return {"symbol": "ZZWATCH", "points": [{"t": c, "c": c}],
+                    "trend": {"label": label}}
+
+        clock = [0]
+        with mock.patch.object(notify, "send") as send, \
+                mock.patch.object(notify.time, "time", side_effect=lambda: clock[0]):
+            notify.observe_chart("ZZWATCH", chart("bullish", 1), {"ZZWATCH"})
+            clock[0] = 100
+            notify.observe_chart("ZZWATCH", chart("neutral", 2), {"ZZWATCH"})
+            clock[0] = 200
+            notify.observe_chart("ZZWATCH", chart("bullish", 3), {"ZZWATCH"})
+            self.assertEqual(notify._watch_state["ZZWATCH"]["label"], "bullish")
+            self.assertEqual(send.call_count, 2)
+            clock[0] = 300
+            notify.observe_chart("ZZWATCH", chart("neutral", 4), {"ZZWATCH"})
+            self.assertEqual(send.call_count, 2)
+            clock[0] = 86400
+            notify.observe_chart("ZZWATCH", chart("bullish", 5), {"ZZWATCH"})
+            clock[0] = 86500
+            notify.observe_chart("ZZWATCH", chart("neutral", 6), {"ZZWATCH"})
+
+        self.assertEqual(send.call_count, 3)
+        self.assertEqual(notify._watch_state["ZZWATCH"]["label"], "neutral")
+
 
 class WatchlistWriteTests(unittest.TestCase):
     def setUp(self):

@@ -4,9 +4,9 @@
    Levels only. Nothing here is a trend label, and nothing touches the badge.
    The bill numbers are market yields (what the bills trade at), not Treasury
    auction results; the note under the line says so in words, visibly, not
-   only on hover. Loaded after the page's first draw; re-read hourly. */
+   only on hover. Loaded after the page's first draw; re-read every five minutes. */
 
-const RATES_TTL = 60 * 60 * 1000;
+const RATES_TTL = 5 * 60 * 1000;
 
 /* "2026-10-22" -> "Oct 22". Read as UTC so no time zone moves the day. */
 function ratesDay(iso) {
@@ -53,7 +53,9 @@ function ratesStripText(payload) {
   let note = "Bill yields are what short government bills trade at";
   note += asOf ? " (" + ratesDay(asOf) + ")" : "";
   note += ", not Treasury auction results. They show what cash earns, not where prices go.";
-  note += " Source: " + (payload.source || "TradingView") + ".";
+  note += " Policy source: " + (policy && policy.source || payload.source || "TradingView");
+  if (policy && policy.asOf) note += " (" + ratesDay(policy.asOf) + ")";
+  note += "; bill-yield source: " + (payload.source || "TradingView") + ".";
   // A copy served while a refresh runs behind it (`revalidate`) is not an
   // outage; only a copy that stands in for a failed fetch says so.
   if (payload.cached && !payload.revalidate) note += " Saved copy — the source did not answer.";
@@ -258,5 +260,5 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
 }
 
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { ratesStripText, ratesDay, ratesPct, beatCash, beatCashText, manilaDay };
+  module.exports = { ratesStripText, ratesDay, ratesPct, beatCash, beatCashText, manilaDay, RATES_TTL };
 }

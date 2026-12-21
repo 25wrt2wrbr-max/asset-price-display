@@ -86,8 +86,6 @@ const el = {
   recentNote: document.getElementById("recentNote"),
   recentStatus: document.getElementById("recentStatus"),
   recentHealth: document.getElementById("recentHealth"),
-  interestingGrid: document.getElementById("interestingGrid"),
-  interestingNote: document.getElementById("interestingNote"),
   sectorGrid: document.getElementById("sectorGrid"),
   sectorNote: document.getElementById("sectorNote"),
   bearishGrid: document.getElementById("bearishGrid"),

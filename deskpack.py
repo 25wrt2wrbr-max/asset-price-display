@@ -159,12 +159,13 @@ def bsp_policy() -> dict:
     """
     import phrates  # lazy: phrates imports server, which imports this module
     snap = phrates.saved() or {}
-    policy = snap.get("policy") or {}
+    policy = phrates.saved_policy() or snap.get("policy") or {}
     rate = policy.get("rate")
     return {
         "rrp": ("%.2f%%" % rate) if rate is not None else None,
         "since": policy.get("since"),
-        "source": snap.get("source") or "TradingView",
+        "asOf": policy.get("asOf"),
+        "source": policy.get("source") or snap.get("source") or "TradingView",
         "cached": True,
     }
 

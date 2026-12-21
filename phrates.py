@@ -9,13 +9,11 @@ measured against: what cash earns. Two numbers answer that:
 * the **yields on short government bills** -- 1 month, 3 months, 6 months,
   1 year.
 
-The central bank's own site (bsp.gov.ph) answers scripts and the Moli browser
-with "Access Denied", and treasury.gov.ph sits behind a bot wall, so neither
-can be read (checked 2026-11-26). TradingView carries both, on the same chart
-socket the page already uses for the 2/5/10-year bond yields:
-`ECONOMICS:PHINTR` (one bar per policy change -- 5.50% from 2026-10-22, which
-matches the Monetary Board's announcement that day) and `TVC:PH01MY`,
-`TVC:PH03MY`, `TVC:PH06MY`, `TVC:PH01Y` (daily).
+The BSP's statistics pages are blocked for automated requests. The policy rate
+is discovered from the latest matching article linked on PNA's homepage and
+parsed from the article text and publication date. TradingView is a dated
+fallback for the policy rate and remains the source for `TVC:PH01MY`,
+`TVC:PH03MY`, `TVC:PH06MY`, and `TVC:PH01Y` bill yields.
 
 The bill numbers are **market yields**, what the bills trade at -- not the
 Treasury's auction results. The strip says so in words.
@@ -32,13 +30,20 @@ serves the last saved copy stamped as such.
 from __future__ import annotations
 
 import datetime as dt
+from html.parser import HTMLParser
+import html
+import re
+import urllib.parse
 from zoneinfo import ZoneInfo
 
+import faults
 import pse
 
 import server as S
 
 POLICY = "ECONOMICS:PHINTR"
+PNA_HOME = "https://www.pna.gov.ph/"
+PNA_SOURCE = "Philippine News Agency"
 BILLS = (
     ("TVC:PH01MY", "1 month"),
     ("TVC:PH03MY", "3 months"),
@@ -49,6 +54,8 @@ SYMBOLS = (POLICY,) + tuple(symbol for symbol, _tenor in BILLS)
 
 KEY = "phrates:v2"          # v2 added cashHistory
 TTL = 3600               # bills move once a day; the policy rate a few times a year
+POLICY_KEY = "phrates:policy:v2"
+POLICY_TTL = 240          # expire before the page's five-minute poll
 BARS = 130               # ~6 months of daily bills (the beat-cash line looks
                          # up the yield on a chart's first day); years of policy
 CASH = "TVC:PH03MY"      # the bill the "against cash" line compares with
@@ -131,15 +138,180 @@ def build(bars: dict) -> dict:
 
 
 def produce() -> dict:
-    return build(pse.history_many(list(SYMBOLS), count=BARS))
+    payload = build(pse.history_many(list(SYMBOLS), count=BARS))
+    if payload["policy"] is None:
+        previous = saved()
+        if previous and previous.get("policy"):
+            payload["policy"] = previous["policy"]
+    return payload
+
+
+def produce_policy() -> dict:
+    """Discover the latest BSP-rate story from PNA, with a dated TV fallback."""
+    try:
+        policy = pna_policy()
+    except Exception as exc:
+        faults.note("phrates PNA policy refresh", exc)
+    else:
+        previous = saved()
+        old = (previous or {}).get("policy") or {}
+        if old.get("rate") != policy["rate"]:
+            policy["previous"] = old.get("rate")
+        elif old.get("rate") == policy["rate"]:
+            policy["since"] = old.get("since") or policy["since"]
+            policy["previous"] = old.get("previous")
+        return {"policy": policy}
+
+    # TradingView remains a fallback only. Keep its last bar date beside the
+    # value so readers can see how old its underlying policy observation is.
+    rows = pse.history_many([POLICY], count=BARS).get(POLICY) or []
+    policy = policy_row(rows)
+    if policy is None:
+        raise pse.PseError("PNA and TradingView policy sources did not answer")
+    valid = [row for row in rows if len(row) >= 5 and row[4] is not None]
+    policy.update(source="TradingView fallback", asOf=_day(valid[-1][0]))
+    previous = saved_policy() or {}
+    previous_as_of = previous.get("asOf") or previous.get("since")
+    if previous_as_of and previous_as_of >= policy["asOf"]:
+        # A confirmed PNA decision remains the best-known rate after its story
+        # leaves the homepage. An older TradingView bar must not roll it back.
+        return {"policy": previous}
+    return {"policy": policy}
+
+
+class _PnaLinks(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.links = []
+        self._href = None
+        self._text = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "a":
+            self._href = dict(attrs).get("href")
+            self._text = []
+
+    def handle_data(self, data):
+        if self._href is not None:
+            self._text.append(data)
+
+    def handle_endtag(self, tag):
+        if tag == "a" and self._href is not None:
+            self.links.append((self._href, " ".join(" ".join(self._text).split())))
+            self._href = None
+            self._text = []
+
+
+class _PnaText(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.parts = []
+        self._skip = 0
+
+    def handle_starttag(self, tag, attrs):
+        if tag in {"script", "style", "noscript"}:
+            self._skip += 1
+
+    def handle_endtag(self, tag):
+        if tag in {"script", "style", "noscript"} and self._skip:
+            self._skip -= 1
+        elif not self._skip:
+            self.parts.append(" ")
+
+    def handle_data(self, data):
+        if not self._skip:
+            self.parts.append(data)
+
+
+def _pna_text(markup: str) -> str:
+    parser = _PnaText()
+    parser.feed(markup)
+    return " ".join(html.unescape(" ".join(parser.parts)).split())
+
+
+def _pna_get(url: str) -> str:
+    """Read a PNA page through the configured Moli browser."""
+    status, body = S.moli_fallback(url)
+    if status != 200:
+        raise pse.PseError(f"PNA returned HTTP {status}: {url}")
+    return body
+
+
+def pna_policy() -> dict:
+    """Find a BSP rate story on PNA's live home page and parse its article."""
+    home = _pna_get(PNA_HOME)
+    parser = _PnaLinks()
+    parser.feed(home)
+    candidates = []
+    for href, title in parser.links:
+        title = html.unescape(title)
+        lowered = title.lower()
+        if (href and href.startswith("/article/") and "bsp" in lowered
+                and any(word in lowered for word in ("rate", "interest", "monetary"))):
+            url = urllib.parse.urljoin(PNA_HOME, href)
+            if urllib.parse.urlsplit(url).hostname == "www.pna.gov.ph" and url not in candidates:
+                candidates.append(url)
+
+    for url in candidates[:8]:
+        text = _pna_text(_pna_get(url))
+        rate_match = re.search(
+            r"\btarget\s+(?:reverse\s+repurchase\s*(?:\(\s*rrp\s*\))?|rrp)"
+            r"\s+rate\b.{0,180}?\b(?:to|at)\s+(\d+(?:\.\d+)?)\s*(?:percent|%)",
+            text, re.IGNORECASE,
+        )
+        date_match = re.search(
+            r"\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)"
+            r"[a-z]*\s+\d{1,2},\s+\d{4}\b",
+            text, re.IGNORECASE,
+        )
+        if not rate_match or not date_match:
+            continue
+        published = None
+        for date_format in ("%b %d, %Y", "%B %d, %Y"):
+            try:
+                published = dt.datetime.strptime(
+                    date_match.group(0), date_format
+                ).date()
+                break
+            except ValueError:
+                continue
+        if published is None:
+            continue
+        today = dt.datetime.now(_MANILA).date()
+        if published > today:
+            continue
+        return {
+            "rate": _round(float(rate_match.group(1))),
+            "since": published.isoformat(),
+            "asOf": published.isoformat(),
+            "previous": None,
+            "source": PNA_SOURCE,
+            "sourceUrl": url,
+        }
+    raise pse.PseError("PNA home page had no parseable BSP policy-rate article")
 
 
 def snapshot() -> dict:
-    """The rates, at most hourly from the network, a saved copy in an outage."""
-    return S.cached(KEY, produce, TTL)
+    """Bills refresh hourly; the BSP policy rate is checked every five minutes."""
+    payload = dict(S.cached(KEY, produce, TTL))
+    try:
+        policy = S.cached(POLICY_KEY, produce_policy, POLICY_TTL, max_stale=0)
+    except Exception as exc:
+        faults.note("phrates policy refresh", exc)
+    else:
+        payload["policy"] = policy.get("policy")
+    return payload
 
 
 def saved() -> dict | None:
     """The last saved snapshot from disk, without any network call."""
     stored = S.diskcache.load(KEY)
     return stored[1] if stored and isinstance(stored[1], dict) else None
+
+
+def saved_policy() -> dict | None:
+    """The newest policy-only save, falling back to the combined snapshot."""
+    stored = S.diskcache.load(POLICY_KEY)
+    if stored and isinstance(stored[1], dict) and stored[1].get("policy"):
+        return stored[1]["policy"]
+    return (saved() or {}).get("policy")
