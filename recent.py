@@ -41,9 +41,10 @@ the payload so a reader can see them:
 * **Ondo intelligent portfolios** -- the seven baskets the same shop sells
   (`mag7xon`, `blkgrwon`, ...), judged on the token's own daily price from
    DeFiLlama, which is the series the chart a click opens draws (`ondo.py`).
-* **Ondo yield funds** -- USDY and OUSG, judged on their PHP chart bars
-  (`USDYPHP` and `OUSGPHP`) from Ondo's daily prices and the shared USD/PHP
-  rate. Their cached source series is refreshed at most hourly.
+* **Ondo peso assets** -- every listed Ondo stock, ETF, portfolio and yield
+  fund in pesos (`PGPHP`, `MAG7XPHP`, `USDYPHP`, `OUSGPHP`, ...), judged on
+  their PHP chart bars from Ondo's daily prices and the shared USD/PHP rate.
+  Their cached source series is refreshed at most hourly.
 * **Philippine stocks** -- the rows of the Philippine sweep (`bullish.py`),
   read from the sweep the server already keeps warm. This module does not
   re-sweep the exchange: the sweep takes about half a minute, and doing it
@@ -216,7 +217,7 @@ PH_KIND_WORDS = (
 # disk (`server.seed_recent`), where the universe that swept it may have been
 # a different, wider one -- and because "is it for sale" and "was it scanned"
 # are two questions that should not have to agree by luck.
-ONDO_CHECKED_MARKETS = ("US", "Ondo portfolio")
+ONDO_CHECKED_MARKETS = ("US", "Ondo portfolio", "Ondo peso")
 ONDO_ABSENT_MARKETS = ("Philippine fund",)
 
 # The Philippine government bond yields, and what they are called. Two-year,
@@ -812,7 +813,7 @@ def scan(ph_sweep_rows: list[dict] | None = None,
     # the two Yahoo legs they need nothing injected and fail alone.
     legs = [("US", us_leg), ("US Treasury", rate_leg),
             ("Ondo portfolio", lambda: ondo_portfolio_rows(ondo_shelf)),
-            ("Ondo yield fund", ondo_yield_rows),
+            ("Ondo yield fund", lambda: ondo_yield_rows(ondo_shelf)),
             ("Crypto", crypto_rows), ("Philippine bond", bond_rows),
             ("Philippine fund", fund_rows)]
     lanes = [["US", "US Treasury", "Philippine bond"],

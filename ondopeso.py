@@ -7,19 +7,25 @@ shares behind one token, so it sits above the share's own price.
 
 The site's robots.txt asks crawlers to stay out of `/api/`. This module reads
 the asset list (at most every six hours) and the price history for a chart.
-The recent-assets scan reads only the two yield funds, whose history cache is
-one hour; other asset histories are still read only when a chart is opened.
-The site allows 500 calls an hour.
+The recent-assets scan reads every listed asset's peso chart with a longer,
+ticker-spread history lease (`scan_ttl`), so an ordinary chart still refreshes
+on its own ten-minute TTL while the sweep stays well under the site's 500
+calls an hour. A 429 answer is remembered until its reset, and the scan keeps
+a reserve of calls for charts the reader opens.
 """
 
 from __future__ import annotations
 
+import contextlib
 import datetime
 import http.client
 import json
 import re
+import threading
 import time
+import urllib.error
 import urllib.request
+import zlib
 
 import crypto
 import diskcache
@@ -38,6 +44,39 @@ FUND_TTL, FUND_STALE_DAYS = 3600, 2
 # Stocks, ETFs and portfolios still move today; they are current from the last
 # NYSE trading day on (`_oldest_current`).
 TOKEN_TTL = 600
+# The recent-assets sweep reads every listed asset in pesos (~490 histories).
+# A one-hour lease for all of them is a 490-call burst that leaves no room for
+# anything else under the site's 500-call hourly limit, so each asset's lease
+# is lengthened by a ticker-fixed spread: expiries spread over two hours, the
+# average lease is two hours, and the scan makes ~250 calls an hour.
+SCAN_TTL = 3600
+SCAN_SPREAD = 2 * 3600
+# Calls kept back for charts the reader opens while a background scan runs.
+CHART_RESERVE = 25
+
+_local = threading.local()
+
+# The site's hourly limit, as last reported by its response headers.
+_limit_reset = 0.0
+_limit_remaining: int | None = None
+_blocked_until = 0.0
+
+
+@contextlib.contextmanager
+def scan_ttl(seconds: float = SCAN_TTL, spread: float = SCAN_SPREAD):
+    """A longer, ticker-spread history lease for the current thread."""
+    previous = getattr(_local, "lease", None)
+    _local.lease = (float(seconds), float(spread))
+    try:
+        yield
+    finally:
+        if previous is None:
+            try:
+                del _local.lease
+            except AttributeError:
+                pass
+        else:
+            _local.lease = previous
 LISTING_KEY = "ondo:listing:v1"
 LISTING_TTL = 6 * 3600
 KINDS = {"stock": "Tokenized stock", "etf": "Tokenized ETF"}
@@ -45,6 +84,60 @@ KINDS = {"stock": "Tokenized stock", "etf": "Tokenized ETF"}
 
 class Unavailable(RuntimeError):
     """Ondo did not give a current price."""
+
+
+class RateLimited(Unavailable):
+    """The site's hourly call limit is spent until its reset."""
+
+
+def _ttl_for(ticker: str, fund: bool) -> float:
+    lease = getattr(_local, "lease", None)
+    if lease is None:
+        return FUND_TTL if fund else TOKEN_TTL
+    base, spread = lease
+    if spread <= 0:
+        return base
+    return base + zlib.crc32(ticker.encode("utf-8")) % int(spread)
+
+
+def _read_limit(headers) -> None:
+    global _limit_reset, _limit_remaining
+    if not headers:
+        return
+    reset = headers.get("X-RateLimit-Reset")
+    if reset:
+        try:
+            _limit_reset = float(reset)
+        except (TypeError, ValueError):
+            pass
+    remaining = headers.get("X-RateLimit-Remaining")
+    if remaining is not None:
+        try:
+            _limit_remaining = int(remaining)
+        except (TypeError, ValueError):
+            pass
+
+
+def _wait_until(headers, now: float) -> float:
+    raw = headers.get("Retry-After") if headers else None
+    if raw:
+        try:
+            return now + float(raw)
+        except (TypeError, ValueError):
+            pass
+    reset = headers.get("X-RateLimit-Reset") if headers else None
+    if reset:
+        try:
+            return float(reset)
+        except (TypeError, ValueError):
+            pass
+    return now + 3600
+
+
+def _rate_message(now: float, until: float) -> str:
+    wait = max(0.0, until - now)
+    minutes = max(1, int((wait + 59) // 60))
+    return f"app.ondo.finance rate limit reached; retry in {minutes} min."
 
 
 def ticker_of(symbol: str) -> str | None:
@@ -69,12 +162,31 @@ def is_listed(ticker: str) -> bool:
 
 
 def _get(path: str) -> dict:
+    global _blocked_until
+    now = time.time()
+    if _blocked_until > now:
+        raise RateLimited(_rate_message(now, _blocked_until))
+    scanning = getattr(_local, "lease", None) is not None
+    if _limit_remaining is not None and _limit_reset > now:
+        reserve = CHART_RESERVE if scanning else 0
+        if _limit_remaining <= reserve:
+            if _limit_remaining <= 0:
+                _blocked_until = _limit_reset
+            raise RateLimited(_rate_message(now, _limit_reset))
     url = API + path
     request = urllib.request.Request(url, headers={
         "User-Agent": "asset-price-display/1.0", "Accept": "application/json"})
-    with sourcestats.timed(url):
-        with urllib.request.urlopen(request, timeout=40) as answer:
-            return json.load(answer)
+    try:
+        with sourcestats.timed(url):
+            with urllib.request.urlopen(request, timeout=40) as answer:
+                _read_limit(answer.headers)
+                return json.load(answer)
+    except urllib.error.HTTPError as exc:
+        if exc.code == 429:
+            _read_limit(exc.headers)
+            _blocked_until = max(_blocked_until, _wait_until(exc.headers, now))
+            raise RateLimited(_rate_message(time.time(), _blocked_until)) from exc
+        raise
 
 
 def saved_listing() -> dict:
@@ -101,6 +213,11 @@ def listing() -> dict:
         for item in _get("portfolios")["portfolios"]:
             out[item["ticker"].upper()] = [
                 "portfolios/" + item["slug"], item["name"], "Intelligent portfolio"]
+    except RateLimited as exc:
+        faults.note("Ondo asset list", exc)
+        if stored:
+            return stored[1]                    # names and addresses, not prices
+        raise
     except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError,
             AttributeError) as exc:
         faults.note("Ondo asset list", exc)
@@ -114,7 +231,8 @@ def listing() -> dict:
 def _history(ticker: str) -> list[list]:
     """[[day stamp, dollars], ...] oldest first, one row per UTC day."""
     fund = ticker in FUNDS
-    key, ttl = f"ondo:history:{ticker}", FUND_TTL if fund else TOKEN_TTL
+    key = f"ondo:history:{ticker}"
+    ttl = _ttl_for(ticker, fund)
     stored = diskcache.load(key)
     if stored and time.time() - stored[0] <= ttl:
         return stored[1]
@@ -132,6 +250,8 @@ def _history(ticker: str) -> list[list]:
             stamp, value = int(point["timestamp"]) // 1000, float(point["value"])
             if value > 0:
                 days[stamp - stamp % DAY] = value
+    except RateLimited:
+        raise
     except (OSError, http.client.HTTPException, ValueError, KeyError,
             TypeError) as exc:
         raise Unavailable(f"app.ondo.finance did not answer for {ticker}.") from exc

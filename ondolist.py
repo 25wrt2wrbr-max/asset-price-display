@@ -31,8 +31,9 @@ The scan's shelf, and the three shapes of slug
   `BLKGRW`.
 * `ousg`, `usdy` -- the two yield funds, listed bare. They are neither a stock
   nor an ETF nor a portfolio, so `tickers()` and `portfolios()` leave them out.
-  The recent-assets scan handles them separately as `OUSGPHP` and `USDYPHP`,
-  using the same peso charts opened by their rows.
+  The recent-assets scan adds them separately as `OUSGPHP` and `USDYPHP`, and
+  scans every shelf ticker and portfolio on its own peso chart too (`PGPHP`,
+  `MAG7XPHP`, ...), the same charts opened by their rows.
 
 Two rules
 ---------

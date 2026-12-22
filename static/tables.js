@@ -444,6 +444,10 @@ function drawRecent(payload, listKey, view) {
       // price bars carry no exchange volume, so there is nothing to convert.
       vol.textContent = "—";
       vol.title = "A portfolio token is bought and redeemed, not traded on an exchange, so it carries no traded volume";
+    } else if (row.market === "Ondo peso") {
+      // An Ondo peso token is a published price in pesos, not an exchange print.
+      vol.textContent = "—";
+      vol.title = "An Ondo peso token is bought and redeemed at its published price, with no exchange volume to convert";
     } else {
       vol.textContent = "—";
     }

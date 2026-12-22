@@ -1,9 +1,12 @@
-"""The recent-assets scan includes both Ondo yield funds on their PHP charts."""
+"""The recent-assets scan includes every Ondo asset on its PHP chart."""
 
+import io
 import time
 import unittest
 from unittest import mock
 
+import faults
+import ondolist
 import ondopeso
 import recent
 import recent_rows
@@ -15,34 +18,52 @@ def _rising_points(days=100):
             for i in range(days)]
 
 
-class OndoYieldRowsTests(unittest.TestCase):
-    def test_every_yield_fund_is_scanned_and_rows_open_the_php_chart(self):
+def _shelf(*tickers, portfolios=()):
+    return ondolist._record({(t.lower() + "on") for t in tickers},
+                            1_800_000_000.0, False,
+                            portfolios={(p.lower() + "on") for p in portfolios})
+
+
+class OndoPesoRowsTests(unittest.TestCase):
+    def test_every_ondo_asset_is_scanned_and_rows_open_the_php_chart(self):
         asked = []
 
         def chart(symbol, span, interval):
             asked.append((symbol, span, interval))
+            ticker = symbol[:-3]
             return {
                 "symbol": symbol,
-                "name": ondopeso.FUNDS[symbol[:-3]] + " PHP",
+                "name": (ondopeso.FUNDS.get(ticker, ticker) + " PHP"),
+                "type": ("Tokenized yield fund" if ticker in ondopeso.FUNDS
+                         else "Tokenized stock"),
                 "historyTail": [],
                 "points": _rising_points(),
                 "priceHint": 2,
             }
 
-        with mock.patch("recent_rows.phpcoins.chart", side_effect=chart):
+        shelf = _shelf("PG", portfolios=("MAG7X",))
+        with mock.patch("recent_rows.phpcoins.chart", side_effect=chart), \
+             mock.patch.object(ondolist, "saved", return_value=shelf):
             rows, stats = recent.ondo_yield_rows()
 
         expected = {ticker + "PHP" for ticker in ondopeso.FUNDS}
+        expected |= {"PGPHP", "MAG7XPHP"}
         self.assertEqual({call[0] for call in asked}, expected)
         self.assertTrue(all(call[1:] == ("1y", "1d") for call in asked))
         self.assertEqual({row["symbol"] for row in rows}, expected)
         self.assertEqual({row["chartSymbol"] for row in rows}, expected)
-        self.assertEqual({row["market"] for row in rows}, {"Ondo yield fund"})
+        self.assertIn("PGPHP", {row["ticker"] for row in rows})
+        self.assertEqual({row["market"] for row in rows
+                          if row["symbol"] in ("USDYPHP", "OUSGPHP")},
+                         {"Ondo yield fund"})
+        self.assertEqual({row["market"] for row in rows
+                          if row["symbol"] in ("PGPHP", "MAG7XPHP")},
+                         {"Ondo peso"})
         self.assertEqual(stats["universe"], len(expected))
         self.assertEqual(stats["missing"], [])
         self.assertEqual(stats["verdicts"]["bullish"], len(expected))
 
-    def test_one_failed_yield_fund_does_not_hide_the_other(self):
+    def test_one_failed_fund_does_not_hide_the_other(self):
         def chart(symbol, span, interval):
             if symbol == "USDYPHP":
                 raise RuntimeError("source unavailable")
@@ -50,6 +71,7 @@ class OndoYieldRowsTests(unittest.TestCase):
                     "points": _rising_points()}
 
         with mock.patch("recent_rows.phpcoins.chart", side_effect=chart), \
+             mock.patch.object(ondolist, "saved", return_value=None), \
              mock.patch.object(recent.faults, "note"):
             rows, stats = recent.ondo_yield_rows()
 
@@ -57,6 +79,24 @@ class OndoYieldRowsTests(unittest.TestCase):
         self.assertEqual(stats["missing"], ["USDY"])
         self.assertEqual(stats["universe"], len(ondopeso.FUNDS))
         self.assertEqual(stats["verdicts"]["bullish"], 1)
+
+    def test_a_shelf_outage_prints_one_quiet_failure_not_one_per_ticker(self):
+        faults.reset()
+        self.addCleanup(faults.reset)
+        out = io.StringIO()
+
+        def chart(symbol, span, interval):
+            raise RuntimeError("source unavailable")
+
+        shelf = _shelf("PG", "MSFT")
+        with mock.patch("recent_rows.phpcoins.chart", side_effect=chart), \
+             mock.patch.object(ondolist, "saved", return_value=shelf), \
+             mock.patch.object(faults.sys, "stderr", out):
+            rows, stats = recent.ondo_yield_rows()
+        lines = out.getvalue().splitlines()
+        self.assertEqual(rows, [])
+        self.assertEqual(len(lines), 1)
+        self.assertIn("quiet failure: recent Ondo peso:", lines[0])
 
 
 if __name__ == "__main__":

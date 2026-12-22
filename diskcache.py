@@ -52,10 +52,11 @@ MAX_AGE = 30 * 24 * 3600
 
 # Most files kept, whatever their age: every symbol a reader charts is a file,
 # and a personal tool should not turn into a ten-thousand-file junk drawer.
-# ~2000 payloads of ~30 KB is a fraction of a gigabyte; past that the oldest
+# The recent sweep's peso histories add about 500 small files, so ~3000
+# payloads of ~30 KB is still a fraction of a gigabyte; past that the oldest
 # (by mtime, which is when they were written, which is when they were
 # retrieved) are the least likely to be asked for again.
-MAX_FILES = 2000
+MAX_FILES = 3000
 
 # And a ceiling on the bytes they take, whatever their number: a few very large
 # payloads (a five-year chart, a whole-universe sweep) could stay under the file

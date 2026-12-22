@@ -252,53 +252,91 @@ def ondo_portfolio_rows(shelf: dict | None = None) -> tuple[list[dict], dict]:
                    **({"interesting": patterns} if patterns else {})}
 
 
-def ondo_yield_rows() -> tuple[list[dict], dict]:
-    """Scan every Ondo yield fund on the peso chart series it opens.
+def ondo_yield_rows(shelf: dict | None = None) -> tuple[list[dict], dict]:
+    """Scan every Ondo asset on its peso chart series, including the funds.
 
-    USDY and OUSG are bare shelf entries, not stock/ETF tickers or portfolios.
-    Their PHP charts use Ondo's published daily price and the same USD/PHP
-    conversion as a chart click. The source cache keeps each yield-fund history
-    for an hour, so the recurring scan does not repeatedly fetch the API.
+    Every listed asset can be charted as `<ticker>PHP` (PGPHP, MAG7XPHP,
+    USDYPHP, ...), so the recently-bullish table judges each one on the exact
+    series its click opens. USDY and OUSG are bare fund entries; the stocks,
+    ETFs and portfolios come from the shelf. A wrapped scan history lease keeps
+    the full-shelf read within Ondo's hourly call allowance.
     """
-    rows: list[dict] = []
-    missing: list[str] = []
-    verdicts = new_tally()
+    if shelf is None:
+        shelf = ondolist.saved()
+    listing = ondopeso.saved_listing()
+    targets: list[tuple[str, str, bool]] = []
+    seen: set[str] = set()
     for ticker, name in ondopeso.FUNDS.items():
+        seen.add(ticker)
+        targets.append((ticker, name, True))
+    for ticker in ondolist.tickers(shelf or {}):
+        if ticker in seen:
+            continue
+        seen.add(ticker)
+        entry = listing.get(ticker) or ["", ticker, "Tokenized stock"]
+        targets.append((ticker, entry[1], False))
+    for ticker in ondolist.portfolios(shelf or {}):
+        if ticker in seen:
+            continue
+        seen.add(ticker)
+        entry = listing.get(ticker) or ["", ticker, "Intelligent portfolio"]
+        targets.append((ticker, entry[1], False))
+
+    def scan_one(target: tuple[str, str, bool]):
+        ticker, fallback_name, is_fund = target
         symbol = ticker + "PHP"
         try:
-            chart = phpcoins.chart(symbol, R.WALK_SPAN, R.WALK_INTERVAL)
+            with ondopeso.scan_ttl():
+                chart = phpcoins.chart(symbol, R.WALK_SPAN, R.WALK_INTERVAL)
             if not chart:
                 raise LookupError("the peso chart returned no price series")
-        except Exception as exc:  # noqa: BLE001 - one failed fund must not hide the other
-            R.faults.note("recent Ondo yield fund " + ticker, exc)
-            missing.append(ticker)
-            continue
+        except Exception as exc:  # noqa: BLE001 - one failed asset must not hide the rest
+            R.faults.note("recent Ondo peso", exc)
+            return ticker, None, None
 
         points = list(chart.get("historyTail") or []) + list(chart.get("points") or [])
         stamps, closes, volumes = R._series(points)
         if not closes:
-            missing.append(ticker)
-            continue
+            return ticker, None, None
         side, call = labeled_onset(stamps, closes, volumes,
                                    months=onset_module.WINDOW_MONTHS)
-        verdicts[side or "neutral"] += 1
+        market = "Ondo yield fund" if is_fund else "Ondo peso"
+        kind = ("Tokenized yield fund" if is_fund
+                else chart.get("type") or "Tokenized stock")
+        name = chart.get("name") or fallback_name
+        label = ticker if is_fund else symbol
         if call is None:
             lean = onset_module.steady_lean(
                 stamps, closes, volumes, months=onset_module.WINDOW_MONTHS)
             if lean is not None:
                 row = R._lean_row(
-                    "Ondo yield fund", symbol, symbol, ticker,
-                    chart.get("name") or name, "Tokenized yield fund", "PHP", lean)
+                    market, symbol, symbol, label, name, kind, "PHP", lean)
                 row.update({"turnover": None, "turnoverPhp": None,
                             "priceHint": chart.get("priceHint")})
-                rows.append(row)
+                return ticker, side or "neutral", row
+            return ticker, side or "neutral", None
+        row = R._price_row(
+            market, symbol, symbol, label, name, kind, "PHP",
+            call, direction=side)
+        row["priceHint"] = chart.get("priceHint")
+        return ticker, side or "neutral", row
+
+    rows: list[dict] = []
+    missing: list[str] = []
+    verdicts = new_tally()
+    if not targets:
+        return rows, {"universe": 0, "missing": missing, "verdicts": verdicts}
+    workers = min(R.CRYPTO_WORKERS, len(targets))
+    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+        results = list(pool.map(scan_one, targets))
+    for ticker, side, row in results:
+        if side is None:
+            missing.append(ticker)
             continue
-        rows.append(R._price_row(
-            "Ondo yield fund", symbol, symbol, ticker,
-            chart.get("name") or name, "Tokenized yield fund", "PHP",
-            call, direction=side))
-        rows[-1]["priceHint"] = chart.get("priceHint")
-    return rows, {"universe": len(ondopeso.FUNDS), "missing": missing,
+        verdicts[side] += 1
+        if row is not None:
+            rows.append(row)
+    return rows, {"universe": len(targets), "missing": missing,
                   "verdicts": verdicts}
 
 

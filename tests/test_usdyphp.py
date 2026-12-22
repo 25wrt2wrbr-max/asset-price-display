@@ -1,5 +1,8 @@
 """Ondo assets priced in pesos (`USDYPHP`, `MCDPHP`). Offline: every source is a mock."""
+import email.message
+import time
 import unittest
+import urllib.error
 from unittest import mock
 
 import diskcache
@@ -8,6 +11,7 @@ import ondolist
 import ondopeso
 import phpcoins
 import server
+import warm
 from tests.test_phpcoins import Base, day
 
 DATES = ["2026-12-07", "2026-12-08", "2026-12-09"]
@@ -29,7 +33,11 @@ class OndoPeso(Base):
         self.patch(ondolist, "saved", side_effect=lambda: shelf)
         self.points = list(zip(DATES, (1.10, 1.11, 1.12)))
         self.asked = []
+        self.real_get = ondopeso._get
         self.patch(ondopeso, "_get", side_effect=self.answer)
+        self.patch(ondopeso, "_blocked_until", new=0.0)
+        self.patch(ondopeso, "_limit_reset", new=0.0)
+        self.patch(ondopeso, "_limit_remaining", new=None)
         self.market = {day(d): 60.0 for d in DATES}
 
     def answer(self, path):
@@ -97,6 +105,75 @@ class OndoPeso(Base):
         self.now += 2 * 86400                             # Wednesday
         with self.assertRaises(phpcoins.RateError):
             self.chart("MCDPHP")
+
+    def test_scan_lease_is_longer_and_spread_by_ticker(self):
+        with ondopeso.scan_ttl():
+            tickers = ("MCD", "V", "NEAR", "BRK.B", "YEAR")
+            leases = {t: ondopeso._ttl_for(t, False) for t in tickers}
+        self.assertTrue(all(v >= ondopeso.SCAN_TTL for v in leases.values()))
+        self.assertTrue(all(v < ondopeso.SCAN_TTL + ondopeso.SCAN_SPREAD
+                            for v in leases.values()))
+        self.assertGreater(len(set(leases.values())), 1)
+        self.assertEqual(ondopeso._ttl_for("MCD", False), ondopeso.TOKEN_TTL)
+
+    def test_a_history_inside_its_spread_lease_is_not_refetched(self):
+        now = time.time()
+        with ondopeso.scan_ttl():
+            ticker = next(t for t in ("MCD", "V", "NEAR", "BRK.B", "YEAR")
+                          if ondopeso._ttl_for(t, False)
+                          > ondopeso.SCAN_TTL + 60)
+        rows = [[day("2026-12-07"), 1.1]]
+        self.disk[f"ondo:history:{ticker}"] = (now - ondopeso.SCAN_TTL - 60, rows)
+        self.asked.clear()
+        with mock.patch.object(ondopeso.time, "time", return_value=now):
+            with ondopeso.scan_ttl():
+                got = ondopeso._history(ticker)
+        self.assertEqual(self.asked, [])
+        self.assertEqual(got, rows)
+
+    def test_a_429_stops_calls_until_the_reset(self):
+        headers = email.message.Message()
+        headers["Retry-After"] = "120"
+        headers["X-RateLimit-Reset"] = str(int(time.time()) + 120)
+        headers["X-RateLimit-Remaining"] = "0"
+        err = urllib.error.HTTPError("https://x", 429, "Too Many Requests",
+                                     headers, None)
+        with mock.patch.object(ondopeso.urllib.request, "urlopen",
+                               side_effect=err) as open_:
+            with self.assertRaises(ondopeso.RateLimited):
+                self.real_get("assets")
+            with self.assertRaises(ondopeso.RateLimited):
+                self.real_get("assets")
+        self.assertEqual(open_.call_count, 1)
+
+    def test_a_scan_keeps_a_reserve_for_charts(self):
+        self.patch(ondopeso, "_limit_reset", new=time.time() + 600)
+        self.patch(ondopeso, "_limit_remaining", new=10)
+        answer = mock.MagicMock()
+        answer.__enter__.return_value = answer
+        answer.read.return_value = b'{"ok": 1}'
+        answer.headers = {}
+        with mock.patch.object(ondopeso.urllib.request, "urlopen",
+                               return_value=answer) as open_:
+            with self.assertRaises(ondopeso.RateLimited):
+                with ondopeso.scan_ttl():
+                    self.real_get("assets")
+            open_.assert_not_called()
+            self.assertEqual(self.real_get("assets"), {"ok": 1})
+            open_.assert_called_once()
+
+    def test_warm_peso_batch_uses_the_scan_lease(self):
+        seen = []
+
+        def chart(symbol, span, interval):
+            seen.append(ondopeso._ttl_for("MCD", False))
+            return None
+
+        with mock.patch.object(warm.phpcoins, "chart", side_effect=chart):
+            out = warm._warm_batch_peso([("MCDPHP:1y:1d", "MCDPHP")])
+        self.assertEqual(out, {"MCDPHP": warm.WARM_OUTAGE})
+        self.assertEqual(len(seen), 1)
+        self.assertGreater(seen[0], ondopeso.TOKEN_TTL)
 
     def test_listed_without_a_price_is_not_found(self):
         with self.assertRaises(LookupError):

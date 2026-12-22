@@ -2146,15 +2146,31 @@ body::before {
    primary action. Kept inside @media screen so print stays plain. */
 @media screen {
   .masthead {
+    position: relative;
+    isolation: isolate;
     padding: clamp(22px, 2.6vw, 34px) clamp(20px, 2.6vw, 34px);
     border-radius: 24px;
     border: 1px solid rgba(255, 255, 255, 0.09);
-    background:
-      url("market-weave.svg") right center / auto 100% no-repeat,
+    /* Solid dark fallback first: if a browser skips the gradient layers on
+       first paint, the white masthead text stays readable instead of sitting
+       on a transparent (white) panel. The weave is its own layer below so
+       it cannot knock out the gradients in Safari. */
+    background-color: #071527;
+    background-image:
       radial-gradient(520px 250px at 88% -20%, rgba(100, 233, 198, 0.22), transparent 70%),
       radial-gradient(460px 280px at 4% 130%, rgba(86, 132, 255, 0.30), transparent 70%),
       linear-gradient(118deg, #071527 0%, #0b2139 44%, #11395a 100%);
     box-shadow: 0 20px 48px -20px rgba(5, 22, 44, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.10);
+    color: #ffffff;
+  }
+  .masthead::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    pointer-events: none;
+    background: url("market-weave.svg") right center / auto 100% no-repeat;
   }
   .masthead header { align-items: center; margin-bottom: 22px; }
   .masthead h1 {
@@ -2165,10 +2181,10 @@ body::before {
   .masthead .sub { color: #b9d0e8; font-size: 13.5px; max-width: 76ch; }
   .masthead .header-tools { gap: 9px; }
   .masthead .ghost-btn {
-    background: rgba(255, 255, 255, 0.06);
-    border-color: rgba(255, 255, 255, 0.16);
+    background: rgba(255, 255, 255, 0.08);
+    border-color: rgba(255, 255, 255, 0.18);
     color: #e8f3ff; font-weight: 600; border-radius: 10px;
-    padding: 8px 13px; backdrop-filter: blur(6px);
+    padding: 8px 13px;
   }
   .masthead .ghost-btn:hover {
     background: rgba(255, 255, 255, 0.13);
@@ -2205,9 +2221,9 @@ body::before {
   }
   @media (max-width: 960px) {
     .masthead {
-      background:
+      background-color: #071527;
+      background-image:
         linear-gradient(98deg, #08172a 10%, rgba(8, 23, 42, 0.88) 60%, rgba(17, 57, 90, 0.86)),
-        url("market-weave.svg") right center / auto 100% no-repeat,
         linear-gradient(118deg, #071527, #11395a);
     }
   }

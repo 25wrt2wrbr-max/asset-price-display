@@ -18,6 +18,7 @@ import diskcache
 import markets
 import notify
 import ondo
+import ondopeso
 import trend
 import phfunds
 import phpcoins
@@ -426,17 +427,20 @@ def _warm_batch_peso(pairs: list[tuple[str, str]]) -> dict[str, str]:
     a warmed peso chart and a clicked one are one disk entry.
     """
     out: dict[str, str] = {}
-    for key, symbol in pairs:
-        try:
-            result = phpcoins.chart(symbol, S.WARM_SPAN, S.WARM_INTERVAL)
-        except Exception as exc:
-            faults.note("warm: peso batch", exc)
-            result = None
-        if isinstance(result, dict):
-            _store_chart(key, result)
-            out[symbol] = WARM_LANDED
-        else:
-            out[symbol] = WARM_OUTAGE
+    # Ondo histories use the scan's spread lease here too: a warm pass every
+    # 15 minutes must not re-read every Ondo history under the hourly limit.
+    with ondopeso.scan_ttl():
+        for key, symbol in pairs:
+            try:
+                result = phpcoins.chart(symbol, S.WARM_SPAN, S.WARM_INTERVAL)
+            except Exception as exc:
+                faults.note("warm: peso batch", exc)
+                result = None
+            if isinstance(result, dict):
+                _store_chart(key, result)
+                out[symbol] = WARM_LANDED
+            else:
+                out[symbol] = WARM_OUTAGE
     return out
 
 
