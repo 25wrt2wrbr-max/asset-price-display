@@ -114,7 +114,7 @@ Check with the health route:
 
 ```sh
 curl http://127.0.0.1:8000/api/health
-# {"ok": true, "moli": "/Users/.../moli", "moliFound": true,
+# {"ok": true, "moli": "~/.../moli", "moliFound": true,
 #  "online": true, "reconnections": 0, "watchlist": ["AAPL", "BTC-USD"]}
 ```
 

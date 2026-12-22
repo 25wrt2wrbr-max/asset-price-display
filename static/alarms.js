@@ -143,15 +143,22 @@ function adoptNewerServerAlarm(local, srv) {
   return true;
 }
 
+function sameMove(local, srv) {
+  return local.trail ? srv.trail === local.trail
+    : local.flipTrail ? srv.flipTrail === local.flipTrail
+    : srv.target === local.target;
+}
+
 function mergeCloseProgress(local, srv) {
   if (!srv || !local.onClose || !srv.onClose || pendingRearm.has(local.id) ||
       (srv.armedAt || 0) !== (local.armedAt || 0) || srv.afterT == null ||
       (local.afterT != null && local.afterT >= srv.afterT) ||
-      (local.trail ? local.trail !== srv.trail : local.target !== srv.target) ||
+      !sameMove(local, srv) ||
       local.closeCount !== srv.closeCount) return false;
   local.afterT = srv.afterT;
   if (local.closeCount) local.streak = srv.streak || 0;
   if (local.trail) { local.target = srv.target; local.high = srv.high; }
+  if (local.flipTrail) local.target = srv.target;
   return true;
 }
 
@@ -183,6 +190,7 @@ async function restoreAlarmsFromServer() {
         local.fired = srv.fired;
         local.last = srv.last;
         if (local.trail && srv.trail === local.trail) { local.target = srv.target; local.high = srv.high; }
+        if (local.flipTrail && srv.flipTrail === local.flipTrail) local.target = srv.target;
         changed = true;
         ringAlarm(local);
       }
@@ -216,9 +224,10 @@ async function pullServerFirings() {
     if (mergeCloseProgress(local, srv)) progressed = true;
     if (!srv || !srv.fired || local.fired || pendingRearm.has(local.id)) continue;
     // An answer from before the user changed or armed it again is not news.
-    const same = local.trail ? srv.trail === local.trail : srv.target === local.target;
+    const same = sameMove(local, srv);
     if (!same || srv.fired.at <= (local.armedAt || 0)) continue;
     if (local.trail) { local.target = srv.target; local.high = srv.high; }
+    if (local.flipTrail) local.target = srv.target;
     local.fired = srv.fired;
     local.last = srv.last;
     rang.push(local);
@@ -318,6 +327,56 @@ function snapAlarmTarget(data, target, mode) {
   return t;
 }
 
+/* ---- trailing neutral stop ----
+   A close alarm whose level follows the neutral flip price (flip.py) on the
+   side of the armed label: up for a bullish window, down for a bearish one.
+   It only ever moves one way, like a trailing stop. Twin of flip.stop_level
+   and the flipTrail branch in notify.py. */
+const NEUTRAL_REACH = 2;
+const NEUTRAL_STEPS = 48;
+
+function neutralStopLevel(closes, base) {
+  if (typeof Trend === "undefined" || !Trend.classify || !closes || closes.length < 4) return null;
+  if (base !== "bullish" && base !== "bearish") return null;
+  const head = closes.slice(0, -1), last = closes[closes.length - 1];
+  if (!(last > 0) || closes.some((c) => !(c > 0))) return null;
+  const labelAt = (x) => Trend.classify(head.concat([x])).label;
+  let near, far;
+  if (base === "bullish") {
+    near = last * NEUTRAL_REACH;
+    far = last / NEUTRAL_REACH;
+    if (labelAt(near) !== base) {
+      near = Math.max(Math.max(...head), last) * NEUTRAL_REACH;
+      if (labelAt(near) !== base) return null;
+    }
+    if (labelAt(far) === base) return null;
+  } else {
+    near = last / NEUTRAL_REACH;
+    far = last * NEUTRAL_REACH;
+    if (labelAt(near) !== base) {
+      near = Math.min(Math.min(...head), last) / NEUTRAL_REACH;
+      if (labelAt(near) !== base) return null;
+    }
+    if (labelAt(far) === base) return null;
+  }
+  for (let i = 0; i < NEUTRAL_STEPS; i++) {
+    const mid = Math.sqrt(near * far);
+    if (labelAt(mid) === base) near = mid;
+    else far = mid;
+    if (Math.abs(far - near) <= Math.abs(last) * 2e-5) break;
+  }
+  return far;
+}
+
+function neutralStopSpec(data) {
+  const label = data && data.trend && data.trend.label;
+  const f = data && data.flip;
+  if (!f || (label !== "bullish" && label !== "bearish")) return null;
+  const e = label === "bullish" ? f.down : f.up;
+  if (!e || e.to !== "neutral" || !Number.isFinite(e.price)) return null;
+  return { label, side: label === "bullish" ? "below" : "above", target: e.price };
+}
+
 /* ---- trailing close stop ----
    A close alarm whose level follows the highest settled close since it was
    set. `trail` is the gap as a fraction, fixed when armed; the level only
@@ -341,14 +400,15 @@ function trailStep(a, close, gateOk) {
   return false;
 }
 
-function addAlarm(data, target, needLabel, onClose, trailing, closeCount = 1) {
+function addAlarm(data, target, needLabel, onClose, trailing, closeCount = 1, flipTrail = null) {
   const price = alarmPrice(data);
-  const want = needLabel === "bullish" || needLabel === "bearish" ? needLabel : null;
+  const ft = flipTrail === "bullish" || flipTrail === "bearish" ? flipTrail : null;
+  const want = !ft && (needLabel === "bullish" || needLabel === "bearish") ? needLabel : null;
   const snapped = snapAlarmTarget(data, target);
   if (!Number.isFinite(snapped)) return null;
   const ref = trailRef(data, price);
-  const trail = trailing ? trailGap(ref, snapped) : null;
-  if (trailing && trail === null) return null;   // a stop must start below the price
+  const trail = trailing && !ft ? trailGap(ref, snapped) : null;
+  if (trailing && !ft && trail === null) return null;   // a stop must start below the price
   const a = {
     id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
     symbol: data.symbol,
@@ -362,14 +422,17 @@ function addAlarm(data, target, needLabel, onClose, trailing, closeCount = 1) {
     // Descriptive gate on today's badge — not a forecast that it will stay.
     needLabel: want,
     created: Date.now(),
-    onClose: !!onClose || !!trailing,
+    onClose: !!onClose || !!trailing || !!ft,
     fired: null,                 // {at, price, dir} once it has gone off
   };
-  if (a.onClose && !trailing && Number.isInteger(closeCount) && closeCount >= 2 && closeCount <= 30) {
+  if (ft) {
+    a.flipTrail = ft;
+    a.side = ft === "bullish" ? "below" : "above";
+  } else if (a.onClose && !trailing && Number.isInteger(closeCount) && closeCount >= 2 && closeCount <= 30) {
     a.closeCount = closeCount;
     a.streak = 0;
   }
-  if (trailing) { a.trail = trail; a.high = ref; }
+  if (trailing && !ft) { a.trail = trail; a.high = ref; }
   if (a.onClose) armCloseAlarm(a, data, price);
   alarms.push(a);
   saveAlarms();
@@ -384,7 +447,9 @@ function armCloseAlarm(a, data, price) {
   const ref = Number.isFinite(price) ? price
     : (pts.length && Number.isFinite(pts[pts.length - 1].c) ? pts[pts.length - 1].c : a.last);
   if (a.closeCount) a.streak = 0;
-  a.side = a.trail ? "below" : Number.isFinite(ref) && a.target < ref ? "below" : "above";
+  a.side = a.trail || a.flipTrail === "bullish" ? "below"
+    : a.flipTrail === "bearish" ? "above"
+    : Number.isFinite(ref) && a.target < ref ? "below" : "above";
   a.afterT = newestSettledT(data);   // null: the first live read sets it
 }
 
@@ -513,7 +578,20 @@ function checkCloseAlarm(a, data, labelNow) {
   // Label gate: the chart's label now, the same filter as a crossing alarm.
   const gateOk = !a.needLabel || labelNow === a.needLabel;
   for (const p of fresh) {
-    let met = a.trail ? trailStep(a, p.c, gateOk) : gateOk && closeMeets(a.side, p.c, a.target);
+    let met;
+    if (a.flipTrail) {
+      const closes = [];
+      for (const q of pts) { closes.push(q.c); if (q.t === p.t) break; }
+      const lvl = neutralStopLevel(closes, a.flipTrail);
+      if (lvl !== null) {
+        a.target = a.flipTrail === "bullish" ? Math.max(a.target, lvl) : Math.min(a.target, lvl);
+      }
+      const left = typeof Trend !== "undefined" && Trend.classify
+        ? Trend.classify(closes).label !== a.flipTrail : false;
+      met = gateOk && (left || closeMeets(a.side, p.c, a.target));
+    } else {
+      met = a.trail ? trailStep(a, p.c, gateOk) : gateOk && closeMeets(a.side, p.c, a.target);
+    }
     if (a.closeCount) {
       a.streak = met ? (a.streak || 0) + 1 : 0;
       met = a.streak >= a.closeCount;
@@ -543,6 +621,10 @@ function alarmFmt(value, a) {
 
 function alarmMessage(a) {
   const f = a.fired;
+  if (a.flipTrail) {
+    return `${a.symbol} closed the day at ${alarmFmt(f.price, a)}, ` +
+      `${a.side === "below" ? "at or below" : "at or above"} your neutral stop at ${alarmFmt(a.target, a)}.`;
+  }
   if (a.trail) {
     return `${a.symbol} closed the day at ${alarmFmt(f.price, a)}, ` +
       `below your trailing stop at ${alarmFmt(a.target, a)}.`;
@@ -610,7 +692,8 @@ function logFirings(list) {
     if (!f || !Number.isFinite(f.at) || !Number.isFinite(f.price) || f.at < floor) continue;
     if (history.some((h) => h.id === a.id && h.at === f.at)) continue;
     history.push({ id: a.id, at: f.at, symbol: a.symbol, price: f.price, target: a.target, dir: f.dir,
-      close: !!f.close, trail: !!a.trail, unit: a.unit, currency: a.currency, priceHint: a.priceHint });
+      close: !!f.close, trail: !!a.trail, flipTrail: a.flipTrail || null,
+      unit: a.unit, currency: a.currency, priceHint: a.priceHint });
   }
   if (history.length === before) return;
   history.sort((x, y) => y.at - x.at);
@@ -640,7 +723,7 @@ function drawAlarmHistory() {
     day.textContent = when;
     tile.append(name, price, day);
     tile.title = `${h.symbol} ${h.close ? "closed at" : "reached"} ${alarmFmt(h.price, h)} against your ` +
-      `${h.trail ? "trailing stop" : "alarm"} at ${alarmFmt(h.target, h)}, ${when}. Click to chart it.`;
+      `${h.flipTrail ? "neutral stop" : h.trail ? "trailing stop" : "alarm"} at ${alarmFmt(h.target, h)}, ${when}. Click to chart it.`;
     tile.setAttribute("aria-label", tile.title);
     tile.addEventListener("click", () => { el.input.value = h.symbol; loadChart(h.symbol); });
     box.append(tile);
@@ -708,6 +791,11 @@ function drawAlarmForm() {
   if (input.dataset.symbol !== d.symbol) {      // a new asset: start from its price
     input.value = price.toFixed(digitsFor(d));
     input.dataset.symbol = d.symbol;
+  }
+  const modeSel = document.getElementById("alarmOnClose");
+  if (modeSel && modeSel.value === "neutral") {
+    const spec = neutralStopSpec(d);
+    if (spec) input.value = formatPrice(spec.target, d);
   }
   const own = alarms.filter((a) => !a.fired && alarmSym(a.symbol) === alarmSym(d.symbol)).length;
   document.getElementById("alarmNote").textContent =
@@ -783,9 +871,12 @@ function drawAlarms() {
       const side = a.trail ? "close < " : a.onClose ? (a.side === "below" ? "close ≤ " : "close ≥ ")
         : Number.isFinite(a.last) ? (a.target >= a.last ? "▲ " : "▼ ") : "";
       const gate = a.needLabel ? ` · only while ${a.needLabel}` : "";
-      const trail = a.trail
-        ? `trail ${(a.trail * 100).toFixed(1)}% (high ${alarmFmt(a.high, a)}) · ` : "";
-      what.textContent = `${trail}${side}${alarmFmt(a.target, a)}` +
+      const lead = a.flipTrail
+        ? `neutral stop ${a.side === "below" ? "≤ " : "≥ "}`
+        : a.trail
+        ? `trail ${(a.trail * 100).toFixed(1)}% (high ${alarmFmt(a.high, a)}) · `
+        : `${side}`;
+      what.textContent = `${lead}${alarmFmt(a.target, a)}` +
         (Number.isFinite(a.last) ? ` · now ${alarmFmt(a.last, a)}` : " · waiting for a live price") +
         gate + (a.closeCount ? " · " + (a.streak || 0) + "/" + a.closeCount + " closes" : "");
     }
@@ -825,34 +916,59 @@ function bindAlarmForm() {
   const mode = document.getElementById("alarmOnClose");
   const countBox = document.getElementById("alarmCountBox");
   const countInput = document.getElementById("alarmCount");
-  if (mode && countBox && countInput) {
-    const syncCount = () => {
-      countBox.hidden = mode.value !== "consecutive";
+  const priceInput = document.getElementById("alarmPrice");
+  const syncMode = () => {
+    const neutral = !!mode && mode.value === "neutral";
+    if (priceInput) {
+      priceInput.disabled = neutral;
+      if (neutral && state.data) {
+        const spec = neutralStopSpec(state.data);
+        if (spec) priceInput.value = formatPrice(spec.target, state.data);
+      }
+    }
+    if (countBox && countInput) {
+      countBox.hidden = !mode || mode.value !== "consecutive";
       countInput.disabled = countBox.hidden;
-    };
-    mode.addEventListener("change", syncCount);
-    syncCount();
+    }
+  };
+  if (mode) {
+    mode.addEventListener("change", syncMode);
+    syncMode();
   }
   form.addEventListener("submit", (ev) => {
     ev.preventDefault();
     const d = state.data;
     const input = document.getElementById("alarmPrice");
-    const target = Number(String(input.value).replace(/,/g, ""));
     const note = document.getElementById("alarmNote");
-    if (!d || !Number.isFinite(target) || target <= 0 && d.unit !== "%") {
-      note.textContent = "Type a price to set the alarm at.";
-      return;
-    }
-    const now = alarmPrice(d);
     const closeSel = document.getElementById("alarmOnClose");
-    const trailing = !!(closeSel && closeSel.value === "trail");
-    const count = closeSel && closeSel.value === "consecutive" ? Number(document.getElementById("alarmCount").value) : 1;
-    if (closeSel && closeSel.value === "consecutive" && !(Number.isInteger(count) && count >= 2 && count <= 30)) {
+    const modeVal = closeSel ? closeSel.value : "";
+    const neutral = modeVal === "neutral";
+    const trailing = modeVal === "trail";
+    const count = modeVal === "consecutive" ? Number(document.getElementById("alarmCount").value) : 1;
+    let target;
+    let spec = null;
+    if (neutral) {
+      spec = d ? neutralStopSpec(d) : null;
+      if (!spec) {
+        note.textContent = "No neutral flip level on this chart to trail.";
+        return;
+      }
+      target = spec.target;
+    } else {
+      target = Number(String(input.value).replace(/,/g, ""));
+      if (!d || !Number.isFinite(target) || target <= 0 && d.unit !== "%") {
+        note.textContent = "Type a price to set the alarm at.";
+        return;
+      }
+    }
+    if (!d) return;
+    const now = alarmPrice(d);
+    if (modeVal === "consecutive" && !(Number.isInteger(count) && count >= 2 && count <= 30)) {
       note.textContent = "Type a whole number of closes from 2 to 30.";
       return;
     }
-    const onClose = count > 1 || trailing || !!(closeSel && closeSel.value === "close");
-    if (!onClose && now !== null && now === target) {
+    const onClose = neutral || count > 1 || trailing || modeVal === "close";
+    if (!neutral && !onClose && now !== null && now === target) {
       note.textContent = "That is the price now. Pick a level above or below it.";
       return;
     }
@@ -868,18 +984,22 @@ function bindAlarmForm() {
     unlockAlarmAudio();
     const needSel = document.getElementById("alarmNeedLabel");
     const needLabel = needSel ? needSel.value : "";
-    const a = addAlarm(d, target, needLabel, onClose, trailing, count);
+    const a = neutral
+      ? addAlarm(d, target, "", true, false, 1, spec.label)
+      : addAlarm(d, target, needLabel, onClose, trailing, count);
     drawAlarms();
     const denied = typeof Notification === "undefined" || Notification.permission === "denied";
     const shown = a ? a.target : target;
     if (a && a.target !== target && typeof pseRoundToTick === "function") {
       input.value = String(a.target);
     }
-    note.textContent = `Alarm set at ${formatPrice(shown, d)}` +
+    note.textContent = (a && a.flipTrail
+      ? `Neutral stop set at ${formatPrice(shown, d)}. It follows the neutral flip level, only moves ${a.flipTrail === "bullish" ? "up" : "down"}, and rings when a day closes at or past it.`
+      : `Alarm set at ${formatPrice(shown, d)}` +
       (a && a.target !== target ? " (snapped to a valid PSE tick)" : "") +
       (needLabel ? ` (only while currently labelled ${needLabel})` : "") +
       (a && a.trail ? `. It trails ${(a.trail * 100).toFixed(1)}% under the highest close and only moves up` : "") +
-      (a && a.closeCount ? `. Needs ${a.closeCount} consecutive closes at or past the level` : a && a.trail ? ". Rings on a close below the stop" : a && a.onClose ? `. It goes off only when a day closes ${a.side === "below" ? "at or below" : "at or above"} it` : "") + "." +
+      (a && a.closeCount ? `. Needs ${a.closeCount} consecutive closes at or past the level` : a && a.trail ? ". Rings on a close below the stop" : a && a.onClose ? `. It goes off only when a day closes ${a.side === "below" ? "at or below" : "at or above"} it` : "") + ".") +
       (denied ? " Browser notifications are off, so it will show on this page and beep." : "");
   });
   document.addEventListener("visibilitychange", () => {

@@ -69,6 +69,48 @@ def flips(closes):
     return {"label": base, "down": down, "up": up}
 
 
+def stop_level(closes, base):
+    """Where the newest close leaves a label `base` for neutral (or beyond).
+
+    The trailing neutral stop (notify.py / static/alarms.js) asks this even
+    when the newest close has already left `base`: the boundary is still the
+    stop level for that bar. Returns the first price past the edge within
+    REACH of the newest close, or None when no edge sits there.
+    """
+    try:
+        closes = [float(c) for c in closes]
+    except (TypeError, ValueError):
+        return None
+    if len(closes) < 4 or any(not c > 0 for c in closes) or base not in ("bullish", "bearish"):
+        return None
+    head, last = closes[:-1], closes[-1]
+    if base == "bullish":
+        near, far = last * REACH, last / REACH
+        if _label(head, near) != base:
+            near = max(max(head), last) * REACH
+            if _label(head, near) != base:
+                return None
+        if _label(head, far) == base:
+            return None
+    else:
+        near, far = last / REACH, last * REACH
+        if _label(head, near) != base:
+            near = min(min(head), last) / REACH
+            if _label(head, near) != base:
+                return None
+        if _label(head, far) == base:
+            return None
+    for _ in range(STEPS):
+        mid = (near * far) ** 0.5
+        if _label(head, mid) == base:
+            near = mid
+        else:
+            far = mid
+        if abs(far - near) <= abs(last) * 2e-5:
+            break
+    return far
+
+
 _SWAP = {"bullish": "bearish", "bearish": "bullish"}
 
 

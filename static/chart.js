@@ -33,7 +33,7 @@ function plotTrendPhrase(t) {
 function drawPlotTrend() {
   const plot = el.plot;
   if (!plot) return;
-  let chip = plot.querySelector("#plotTrend");
+  let chip = document.getElementById("plotTrend");
   const d = state.data || {};
   const t = d.trend;
   if (!t || !TREND_GLYPH[t.label] || Number.isFinite(d.staleDays)) {
@@ -60,7 +60,11 @@ function drawPlotTrend() {
   const label = (typeof wikaOn === "function" && wikaOn() ? wika("Trend") : "Trend") +
     ": " + phrase;
   chip.setAttribute("aria-label", label);
-  plot.append(chip);
+  // Sit just above the graph, in normal flow: an overlay on the plot hid the
+  // newest prices, which sit at the top right on most charts.
+  if (plot.parentNode && chip.nextSibling !== plot) {
+    plot.parentNode.insertBefore(chip, plot);
+  }
 }
 
 function drawTrend() {
@@ -389,11 +393,11 @@ function drawChart(opts = {}) {
   const marks = [
     ...userLines.map((l) => ({ alarm: false, price: l.price })),
     ...armedAlarms.filter((a) => Number.isFinite(a.target))
-      .map((a) => ({ alarm: true, price: a.target, trail: Boolean(a.trail) })),
+      .map((a) => ({ alarm: true, price: a.target, trail: Boolean(a.trail), neutralStop: Boolean(a.flipTrail) })),
   ].map((m) => ({
     alarm: m.alarm,
     level: d.peso ? m.price * d.peso.rate : m.price,
-    text: (m.trail ? "Trail " : "") + formatPrice(m.price, state.data),
+    text: (m.neutralStop ? "Neutral stop " : m.trail ? "Trail " : "") + formatPrice(m.price, state.data),
   }));
   if (typeof loadHoldings === "function" && typeof holdingCostMark === "function") {
     const cost = holdingCostMark(state.data, d, loadHoldings());

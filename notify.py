@@ -28,6 +28,7 @@ from zoneinfo import ZoneInfo
 
 import diskcache
 import faults
+import flip
 import market_days
 import trend
 import tv
@@ -198,7 +199,8 @@ def _clean_alarms(items) -> list[dict]:
             last = None
         fired = raw.get("fired") if isinstance(raw.get("fired"), dict) else None
         close_fields = {}
-        if raw.get("onClose") is True:
+        flip_trail = raw.get("flipTrail") if raw.get("flipTrail") in ("bullish", "bearish") else None
+        if raw.get("onClose") is True or flip_trail:
             after_t = raw.get("afterT")
             close_fields = {
                 "onClose": True,
@@ -206,13 +208,18 @@ def _clean_alarms(items) -> list[dict]:
                 "afterT": after_t if isinstance(after_t, (int, float))
                 and not isinstance(after_t, bool) and math.isfinite(after_t) else None,
             }
-            trail, high = _finite(raw.get("trail")), _finite(raw.get("high"))
-            if trail is not None and 0 < trail < 1 and high is not None:
-                close_fields.update(side="below", trail=trail, high=high)
-            count = raw.get("closeCount")
-            if not close_fields.get("trail") and type(count) is int and 2 <= count <= 30:
-                streak = raw.get("streak")
-                close_fields.update(closeCount=count, streak=min(count, max(0, streak)) if type(streak) is int else 0)
+            if flip_trail:
+                close_fields.update(
+                    side="below" if flip_trail == "bullish" else "above",
+                    flipTrail=flip_trail)
+            else:
+                trail, high = _finite(raw.get("trail")), _finite(raw.get("high"))
+                if trail is not None and 0 < trail < 1 and high is not None:
+                    close_fields.update(side="below", trail=trail, high=high)
+                count = raw.get("closeCount")
+                if not close_fields.get("trail") and type(count) is int and 2 <= count <= 30:
+                    streak = raw.get("streak")
+                    close_fields.update(closeCount=count, streak=min(count, max(0, streak)) if type(streak) is int else 0)
         out.append({
             "armedAt": _finite(raw.get("armedAt")) or 0,
             "id": aid,
@@ -301,6 +308,8 @@ def save_alarms(items) -> list[dict]:
             # A trailing level moves by itself, so for one only the gap
             # changing (or a rearm) counts as the user setting it again.
             same_trail = bool(old and a.get("trail") and old.get("trail") == a["trail"])
+            same_flip = bool(old and a.get("flipTrail") and old.get("flipTrail") == a["flipTrail"])
+            same_dynamic = same_trail or same_flip
             if same_trail and a["id"] not in rearm_ids:
                 # A tab behind the server must not lower the level.
                 if old.get("fired"):
@@ -308,8 +317,15 @@ def save_alarms(items) -> list[dict]:
                 else:
                     a["target"] = max(a["target"], old["target"])
                     a["high"] = max(a["high"], old["high"])
+            if same_flip and a["id"] not in rearm_ids:
+                if old.get("fired"):
+                    a["target"] = old["target"]
+                elif a["flipTrail"] == "bullish":
+                    a["target"] = max(a["target"], old["target"])
+                else:
+                    a["target"] = min(a["target"], old["target"])
             if old and old.get("fired") and (
-                a["id"] in rearm_ids or (not same_trail and old.get("target") != a["target"])
+                a["id"] in rearm_ids or (not same_dynamic and old.get("target") != a["target"])
             ):
                 a["fired"] = None
             elif not a.get("fired") and old and old.get("fired"):
@@ -321,7 +337,7 @@ def save_alarms(items) -> list[dict]:
             # server judge a day it has already judged.
             if (a.get("onClose") and old and old.get("onClose")
                     and a["id"] not in rearm_ids
-                    and (same_trail or old.get("target") == a["target"])
+                    and (same_dynamic or old.get("target") == a["target"])
                     and old.get("afterT") is not None
                     and (a.get("afterT") is None or a["afterT"] < old["afterT"])):
                 a["afterT"] = old["afterT"]
@@ -456,8 +472,8 @@ def check_close_alarms(symbol: str, payload: dict) -> list[dict]:
     if not pts:
         return []
     key = _norm_symbol(symbol)
-    trend = payload.get("trend") if isinstance(payload.get("trend"), dict) else {}
-    label_now = trend.get("label")
+    call = payload.get("trend") if isinstance(payload.get("trend"), dict) else {}
+    label_now = call.get("label")
     newest = pts[-1]["t"]
     triggered: list[dict] = []
     with _lock:
@@ -479,8 +495,24 @@ def check_close_alarms(symbol: str, payload: dict) -> list[dict]:
             hit = None
             for p in fresh:
                 close = float(p["c"])
-                met = gate_ok and (close < a["target"] if a.get("trail")
-                                   else close_meets(a.get("side"), close, a["target"]))
+                if a.get("flipTrail"):
+                    base = a["flipTrail"]
+                    closes = [float(q["c"]) for q in pts if q["t"] <= p["t"]]
+                    lvl, left = None, False
+                    try:
+                        lvl = flip.stop_level(closes, base)
+                        left = trend.classify(closes)["label"] != base
+                    except Exception as exc:      # noqa: BLE001
+                        faults.note("notify.flip_stop", exc)
+                    if lvl is not None:
+                        if base == "bullish":
+                            a["target"] = max(a["target"], lvl)
+                        else:
+                            a["target"] = min(a["target"], lvl)
+                    met = gate_ok and (left or close_meets(a.get("side"), close, a["target"]))
+                else:
+                    met = gate_ok and (close < a["target"] if a.get("trail")
+                                       else close_meets(a.get("side"), close, a["target"]))
                 if a.get("closeCount"):
                     a["streak"] = a.get("streak", 0) + 1 if met else 0
                     met = a["streak"] >= a["closeCount"]
@@ -507,7 +539,9 @@ def check_close_alarms(symbol: str, payload: dict) -> list[dict]:
         p_txt = _fmt_price(a["fired"]["price"], unit, currency, a.get("priceHint"))
         t_txt = _fmt_price(a["target"], unit, currency, a.get("priceHint"))
         where = "at or below" if a.get("side") == "below" else "at or above"
-        if a.get("trail"):
+        if a.get("flipTrail"):
+            where = "at or below your neutral stop" if a.get("side") == "below" else "at or above your neutral stop"
+        elif a.get("trail"):
             where = "below your trailing stop"
         send(f"Close alarm: {a['symbol']}",
              f"{a['symbol']} closed the day at {p_txt}, {where} {t_txt}.",

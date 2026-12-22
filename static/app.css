@@ -668,13 +668,12 @@ select.theme-pick { appearance: auto; padding-right: 8px; }
 .trend.bearish .trend-glyph, .trend.bearish .trend-label { color: var(--delta-down); }
 .trend.neutral .trend-glyph, .trend.neutral .trend-label { color: var(--text-secondary); }
 
-/* The same verdict on the price graph itself (2026-12-22): an opaque pill
-   so the line behind it never cuts the words. */
+/* The same verdict just above the price graph (2026-12-22): in normal flow,
+   never over the line, so it cannot hide the newest prices at the right edge. */
 .trend.plot-trend {
-  position: absolute; top: 10px; right: 12px; z-index: 6;
-  pointer-events: none;
+  align-self: flex-start;
+  margin: 12px 0 -4px;
   background: color-mix(in srgb, var(--surface-1) 88%, transparent);
-  -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px);
   box-shadow: 0 1px 6px rgba(0, 0, 0, 0.14);
 }
 .trend.plot-trend.bullish {
@@ -684,10 +683,8 @@ select.theme-pick { appearance: auto; padding-right: 8px; }
   background: color-mix(in srgb, var(--surface-1) 86%, var(--delta-down) 14%);
 }
 .trend.plot-trend[hidden] { display: none; }
-.trend.plot-trend.is-late { top: 30px; }   /* below the "15 min late" note */
 @media (max-width: 560px) {
-  .trend.plot-trend { top: 6px; right: 8px; padding: 4px 10px 4px 9px; }
-  .trend.plot-trend.is-late { top: 26px; }
+  .trend.plot-trend { padding: 4px 10px 4px 9px; }
   .trend.plot-trend .trend-label { font-size: 12px; }
 }
 

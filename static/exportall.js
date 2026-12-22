@@ -28,7 +28,7 @@ function exportTime(ms) {
 
 function exportAlarmRow(a) {
   const f = a.fired;
-  const type = a.trail ? "trailing stop" : a.closeCount ? "consecutive closes" : a.onClose ? "day's close" : "price cross";
+  const type = a.flipTrail ? "neutral stop" : a.trail ? "trailing stop" : a.closeCount ? "consecutive closes" : a.onClose ? "day's close" : "price cross";
   const side = a.side || (Number.isFinite(a.last) && !f ? (a.target >= a.last ? "above" : "below")
     : f ? (f.dir === "down" ? "below" : "above") : "");
   return ["alarm", a.symbol, a.name || "", type, side, a.target,
