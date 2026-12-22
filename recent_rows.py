@@ -15,8 +15,10 @@ import interesting
 import nasdaq_bars
 import ondo
 import ondolist
+import ondopeso
 import onset as onset_module
 import phfunds
+import phpcoins
 import quality
 import rates
 import tv
@@ -245,6 +247,46 @@ def ondo_portfolio_rows(shelf: dict | None = None) -> tuple[list[dict], dict]:
     return rows, {"universe": judged + len(missing), "missing": sorted(missing),
                    "verdicts": verdicts,
                    **({"interesting": patterns} if patterns else {})}
+
+
+def ondo_yield_rows() -> tuple[list[dict], dict]:
+    """Scan every Ondo yield fund on the peso chart series it opens.
+
+    USDY and OUSG are bare shelf entries, not stock/ETF tickers or portfolios.
+    Their PHP charts use Ondo's published daily price and the same USD/PHP
+    conversion as a chart click. The source cache keeps each yield-fund history
+    for an hour, so the recurring scan does not repeatedly fetch the API.
+    """
+    rows: list[dict] = []
+    missing: list[str] = []
+    verdicts = new_tally()
+    for ticker, name in ondopeso.FUNDS.items():
+        symbol = ticker + "PHP"
+        try:
+            chart = phpcoins.chart(symbol, R.WALK_SPAN, R.WALK_INTERVAL)
+            if not chart:
+                raise LookupError("the peso chart returned no price series")
+        except Exception as exc:  # noqa: BLE001 - one failed fund must not hide the other
+            R.faults.note("recent Ondo yield fund " + ticker, exc)
+            missing.append(ticker)
+            continue
+
+        points = list(chart.get("historyTail") or []) + list(chart.get("points") or [])
+        stamps, closes, volumes = R._series(points)
+        if not closes:
+            missing.append(ticker)
+            continue
+        side, call = labeled_onset(stamps, closes, volumes)
+        verdicts[side or "neutral"] += 1
+        if call is None:
+            continue
+        rows.append(R._price_row(
+            "Ondo yield fund", symbol, symbol, ticker,
+            chart.get("name") or name, "Tokenized yield fund", "PHP",
+            call, direction=side))
+        rows[-1]["priceHint"] = chart.get("priceHint")
+    return rows, {"universe": len(ondopeso.FUNDS), "missing": missing,
+                  "verdicts": verdicts}
 
 
 def rate_rows(fetch_us_bars) -> tuple[list[dict], dict]:

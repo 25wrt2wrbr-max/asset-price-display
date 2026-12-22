@@ -69,5 +69,7 @@ const css = read("static/app.css");
 assert.match(css, /\.section-nav a\.is-active/);
 assert.match(css, /\.welcome-tip/);
 assert.match(css, /mask-image: linear-gradient/);
+const scanHide = css.match(/body\.desk-scan #chartTop \.more-numbers[\s\S]*?\{[^}]*\}/);
+assert.ok(scanHide && !/comparePanel/.test(scanHide[0]), "compare panel stays visible in scan mode");
 
 console.log("friendly ux: ok");

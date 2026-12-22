@@ -40,7 +40,10 @@ the payload so a reader can see them:
   thinly it trades.
 * **Ondo intelligent portfolios** -- the seven baskets the same shop sells
   (`mag7xon`, `blkgrwon`, ...), judged on the token's own daily price from
-  DeFiLlama, which is the series the chart a click opens draws (`ondo.py`).
+   DeFiLlama, which is the series the chart a click opens draws (`ondo.py`).
+* **Ondo yield funds** -- USDY and OUSG, judged on their PHP chart bars
+  (`USDYPHP` and `OUSGPHP`) from Ondo's daily prices and the shared USD/PHP
+  rate. Their cached source series is refreshed at most hourly.
 * **Philippine stocks** -- the rows of the Philippine sweep (`bullish.py`),
   read from the sweep the server already keeps warm. This module does not
   re-sweep the exchange: the sweep takes about half a minute, and doing it
@@ -84,8 +87,9 @@ What is not in the table
 The bullish table holds only bullish rows. A bearish run from the same bars
 goes on `payload["bearish"]`, the same shape, newest turn first. A rising or
 flat bond yield is on neither list: only a falling yield is a row, and it
-stays on the bullish table as a bond price. A money-market or short-term fund
-is not dated as bearish; its NAVPU only accrues.
+stays on the bullish table as a bond price. A Philippine money-market or
+short-term fund is not dated as bearish; its NAVPU only accrues. Ondo's yield
+funds are scanned in PHP, so their verdict also reflects the peso-dollar rate.
 
 How the history behind the date is fetched
 ------------------------------------------
@@ -103,9 +107,9 @@ rather than imported: `scan` takes a `fetch_us_bars` callable, because the
 browser lives in `server.py` and `server.py` imports this module. The same
 injection keeps this module testable without a browser.
 
-Standard library only, like the rest of the project. It imports `markets`,
-`cryptobull`, `crypto`, `tv`, `pse`, `phfunds` and `onset`, and nothing imports
-it but the server.
+Standard library only, like the rest of the project. The row builders also
+import `ondopeso` and `phpcoins` for the Ondo yield-fund leg. Nothing imports
+this module but the server.
 """
 
 from __future__ import annotations
@@ -585,7 +589,8 @@ def shelf_universe(shelf: dict | None) -> tuple[list[dict], bool]:
 
 # The order the market health bar lists its markets in.
 HEALTH_ORDER = ("US", "Philippines", "Crypto", "US Treasury",
-                "Philippine bond", "Philippine fund", "Ondo portfolio")
+                "Philippine bond", "Philippine fund", "Ondo portfolio",
+                "Ondo yield fund")
 HEALTH_HISTORY_KEY = "recent:health-history:v1"
 HEALTH_HISTORY_DAYS = 60
 
@@ -790,9 +795,9 @@ def scan(ph_sweep_rows: list[dict] | None = None,
     # after another, ~24 s warm / ~47 s on a weekday. The three that drive
     # the browser -- the two Yahoo legs and the bond socket -- stay in one
     # lane, one after another, so they never contend for it; the plain-HTTPS
-    # legs (portfolios, crypto, funds) each get their own. Each leg keeps its
-    # own error, and stats/errors are filled in the old order afterwards so
-    # the note reads the same.
+    # legs (portfolios, yield funds, crypto, Philippine funds) each get their
+    # own. Each leg keeps its own error, and stats/errors are filled in the old
+    # order afterwards so the note reads the same.
     def us_leg():
         if fetch_us_bars is None:
             raise RecentError("no bar fetcher was given")
@@ -807,10 +812,12 @@ def scan(ph_sweep_rows: list[dict] | None = None,
     # the two Yahoo legs they need nothing injected and fail alone.
     legs = [("US", us_leg), ("US Treasury", rate_leg),
             ("Ondo portfolio", lambda: ondo_portfolio_rows(ondo_shelf)),
+            ("Ondo yield fund", ondo_yield_rows),
             ("Crypto", crypto_rows), ("Philippine bond", bond_rows),
             ("Philippine fund", fund_rows)]
     lanes = [["US", "US Treasury", "Philippine bond"],
-             ["Ondo portfolio"], ["Crypto"], ["Philippine fund"]]
+             ["Ondo portfolio"], ["Ondo yield fund"], ["Crypto"],
+             ["Philippine fund"]]
     by_name = dict(legs)
     outcome: dict[str, tuple] = {}
 
@@ -976,6 +983,7 @@ from recent_rows import (  # noqa: E402,F401
     crypto_rows,
     fund_rows,
     ondo_portfolio_rows,
+    ondo_yield_rows,
     ph_lean_rows,
     ph_rows,
     rate_rows,

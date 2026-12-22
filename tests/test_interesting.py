@@ -101,6 +101,7 @@ class InterestingTests(unittest.TestCase):
              mock.patch.object(recent, "bond_rows", return_value=no_rows), \
              mock.patch.object(recent, "fund_rows", return_value=no_rows), \
              mock.patch.object(recent, "ondo_portfolio_rows", return_value=no_rows), \
+             mock.patch.object(recent, "ondo_yield_rows", return_value=no_rows), \
              mock.patch.object(recent.markets, "php_per_usd", return_value=None):
             payload = recent.scan(fetch_us_bars=lambda _: {
                 "ABC": (self.stamps, self.closes, [0] * len(self.closes))})

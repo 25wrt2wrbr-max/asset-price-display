@@ -165,6 +165,8 @@ class NoteTests(unittest.TestCase):
              mock.patch.object(recent, "rate_rows", return_value=([], {})), \
              mock.patch.object(recent, "ondo_portfolio_rows",
                                return_value=([], {})), \
+             mock.patch.object(recent, "ondo_yield_rows",
+                               return_value=([], {})), \
              mock.patch.object(recent, "crypto_rows", return_value=([], {})), \
              mock.patch.object(recent, "bond_rows", return_value=([], {})), \
              mock.patch.object(recent, "fund_rows", return_value=([], {})), \
@@ -196,6 +198,8 @@ class NoteTests(unittest.TestCase):
         with mock.patch.object(recent, "us_rows", return_value=([], {})), \
              mock.patch.object(recent, "rate_rows", return_value=([], {})), \
              mock.patch.object(recent, "ondo_portfolio_rows",
+                               return_value=([], {})), \
+             mock.patch.object(recent, "ondo_yield_rows",
                                return_value=([], {})), \
              mock.patch.object(recent, "crypto_rows", return_value=([], {})), \
              mock.patch.object(recent, "bond_rows", return_value=([], {})), \

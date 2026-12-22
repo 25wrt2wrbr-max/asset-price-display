@@ -182,6 +182,7 @@ class ScanSplitTests(unittest.TestCase):
                                return_value=([bull, lean, lean2], {})), \
              mock.patch.object(recent, "crypto_rows", return_value=([], {})), \
              mock.patch.object(recent, "bond_rows", return_value=([], {})), \
+             mock.patch.object(recent, "ondo_yield_rows", return_value=([], {})), \
              mock.patch.object(recent, "fund_rows", return_value=([], {})), \
              mock.patch.object(recent.markets, "php_per_usd",
                                return_value={"phpPerUsd": 60.0}):

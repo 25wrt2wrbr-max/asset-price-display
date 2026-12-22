@@ -6,8 +6,10 @@ the price of the Ondo token as its page shows it, daily: dividends raise the
 shares behind one token, so it sits above the share's own price.
 
 The site's robots.txt asks crawlers to stay out of `/api/`. This module reads
-the asset list (at most every six hours) and one price history per chart opened
-there. The site allows 500 calls an hour, so nothing here is swept or looped.
+the asset list (at most every six hours) and the price history for a chart.
+The recent-assets scan reads only the two yield funds, whose history cache is
+one hour; other asset histories are still read only when a chart is opened.
+The site allows 500 calls an hour.
 """
 
 from __future__ import annotations

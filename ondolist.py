@@ -30,9 +30,9 @@ The scan's shelf, and the three shapes of slug
   construction under a different path. `portfolios()` answers `MAG7X`,
   `BLKGRW`.
 * `ousg`, `usdy` -- the two yield funds, listed bare. They are neither a stock
-  nor an ETF nor a portfolio, so no scan takes them: a T-bill token accrues and
-  would sit in the bullish table forever, which is the money-market fund
-  property `phfunds` already documents, not a finding.
+  nor an ETF nor a portfolio, so `tickers()` and `portfolios()` leave them out.
+  The recent-assets scan handles them separately as `OUSGPHP` and `USDYPHP`,
+  using the same peso charts opened by their rows.
 
 Two rules
 ---------
@@ -122,8 +122,8 @@ def token_ticker(slug: str) -> str | None:
     A token is the ticker plus `on`, so the suffix is what is stripped -- and
     only the suffix, which is why a real ticker that ends in those letters
     survives (`onon` is ON Semiconductor, and strips to `ON`). A bare slug is
-    one of the two yield funds (`ousg`, `usdy`), which are neither a stock nor
-    a portfolio and are not offered to any scan.
+    one of the two yield funds (`ousg`, `usdy`), which are scanned separately
+    from the stock and portfolio universes.
     """
     text = (slug or "").strip().lower()
     if len(text) < _MIN_SLUG or not text.endswith(TOKEN_SUFFIX):
