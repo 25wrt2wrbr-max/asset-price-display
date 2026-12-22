@@ -18,6 +18,7 @@ import trend
 
 REACH = 2.0          # search from close / REACH up to close * REACH
 STEPS = 48           # bisection steps; far finer than any price tick
+GRID_STEPS = 96      # coarse geometric scan when the close is outside `base`
 
 
 def _label(head, x):
@@ -84,22 +85,36 @@ def stop_level(closes, base):
     if len(closes) < 4 or any(not c > 0 for c in closes) or base not in ("bullish", "bearish"):
         return None
     head, last = closes[:-1], closes[-1]
-    if base == "bullish":
-        near, far = last * REACH, last / REACH
-        if _label(head, near) != base:
-            near = max(max(head), last) * REACH
-            if _label(head, near) != base:
-                return None
+    if _label(head, last) == base:
+        # The newest close still carries the label: use it as the base-side
+        # anchor so a non-monotonic classifier cannot hide an edge near it.
+        near, far = last, (last / REACH if base == "bullish" else last * REACH)
         if _label(head, far) == base:
             return None
     else:
-        near, far = last / REACH, last * REACH
-        if _label(head, near) != base:
-            near = min(min(head), last) / REACH
-            if _label(head, near) != base:
-                return None
-        if _label(head, far) == base:
+        # Already outside `base`: look for the nearest edge inside the reach
+        # on a geometric grid, then bisect it. The classifier is not guaranteed
+        # to be monotonic in a single changed close.
+        lo, hi = last / REACH, last * REACH
+        grid = [lo * (hi / lo) ** (k / GRID_STEPS)
+                for k in range(GRID_STEPS + 1)]
+        grid.append(last)
+        grid.sort()
+        points = []
+        for x in grid:
+            if not points or x != points[-1][0]:
+                points.append((x, _label(head, x)))
+        best = None
+        for (x0, l0), (x1, l1) in zip(points, points[1:]):
+            if (l0 == base) == (l1 == base):
+                continue
+            tie = abs((x0 + x1) / 2 - last)
+            if best is None or tie < best[0]:
+                near, far = (x0, x1) if l0 == base else (x1, x0)
+                best = (tie, near, far)
+        if best is None:
             return None
+        near, far = best[1], best[2]
     for _ in range(STEPS):
         mid = (near * far) ** 0.5
         if _label(head, mid) == base:

@@ -184,13 +184,27 @@ async function restoreAlarmsFromServer() {
     let changed = false;
     for (const local of alarms) {
       const srv = byId.get(local.id);
-      if (adoptNewerServerAlarm(local, srv)) changed = true;
+      const oldFiredAt = local.fired && Number.isFinite(local.fired.at) ? local.fired.at : 0;
+      const wasFired = Boolean(local.fired);
+      const adopted = adoptNewerServerAlarm(local, srv);
+      if (adopted) changed = true;
       if (mergeCloseProgress(local, srv)) changed = true;
-      if (srv && (srv.armedAt || 0) === (local.armedAt || 0) && srv.fired && !local.fired && !pendingRearm.has(local.id)) {
+      const firedIsNew = Boolean(local.fired) && (!wasFired ||
+        (Number.isFinite(local.fired.at) ? local.fired.at : 0) > oldFiredAt);
+      if (firedIsNew && !pendingRearm.has(local.id)) {
+        // Adopting a newer server arming already fired is news too,
+        // including a second firing after another device re-armed it.
+        changed = true;
+        ringAlarm(local);
+        continue;
+      }
+      if (srv && (srv.armedAt || 0) === (local.armedAt || 0) && srv.fired &&
+          !local.fired && !pendingRearm.has(local.id) && sameMove(local, srv) &&
+          srv.fired.at > (local.armedAt || 0)) {
         local.fired = srv.fired;
         local.last = srv.last;
-        if (local.trail && srv.trail === local.trail) { local.target = srv.target; local.high = srv.high; }
-        if (local.flipTrail && srv.flipTrail === local.flipTrail) local.target = srv.target;
+        if (local.trail) { local.target = srv.target; local.high = srv.high; }
+        if (local.flipTrail) local.target = srv.target;
         changed = true;
         ringAlarm(local);
       }
@@ -220,9 +234,21 @@ async function pullServerFirings() {
   let progressed = false;
   for (const local of alarms) {
     const srv = byId.get(local.id);
-    if (adoptNewerServerAlarm(local, srv)) progressed = true;
+    const oldFiredAt = local.fired && Number.isFinite(local.fired.at) ? local.fired.at : 0;
+    const wasFired = Boolean(local.fired);
+    const adopted = adoptNewerServerAlarm(local, srv);
+    if (adopted) progressed = true;
     if (mergeCloseProgress(local, srv)) progressed = true;
-    if (!srv || !srv.fired || local.fired || pendingRearm.has(local.id)) continue;
+    if (!srv || !srv.fired || pendingRearm.has(local.id)) continue;
+    if (adopted) {
+      // adoptNewerServerAlarm copied srv.fired into local already.
+      if (local.fired && (!wasFired ||
+          (Number.isFinite(local.fired.at) ? local.fired.at : 0) > oldFiredAt)) {
+        rang.push(local);
+      }
+      continue;
+    }
+    if (local.fired) continue;
     // An answer from before the user changed or armed it again is not news.
     const same = sameMove(local, srv);
     if (!same || srv.fired.at <= (local.armedAt || 0)) continue;
@@ -334,6 +360,7 @@ function snapAlarmTarget(data, target, mode) {
    and the flipTrail branch in notify.py. */
 const NEUTRAL_REACH = 2;
 const NEUTRAL_STEPS = 48;
+const NEUTRAL_GRID = 96;
 
 function neutralStopLevel(closes, base) {
   if (typeof Trend === "undefined" || !Trend.classify || !closes || closes.length < 4) return null;
@@ -342,22 +369,38 @@ function neutralStopLevel(closes, base) {
   if (!(last > 0) || closes.some((c) => !(c > 0))) return null;
   const labelAt = (x) => Trend.classify(head.concat([x])).label;
   let near, far;
-  if (base === "bullish") {
-    near = last * NEUTRAL_REACH;
-    far = last / NEUTRAL_REACH;
-    if (labelAt(near) !== base) {
-      near = Math.max(Math.max(...head), last) * NEUTRAL_REACH;
-      if (labelAt(near) !== base) return null;
-    }
+  if (labelAt(last) === base) {
+    // The newest close still carries the label: the edge is the one nearest
+    // it on the side leaving the label.
+    near = last;
+    far = base === "bullish" ? last / NEUTRAL_REACH : last * NEUTRAL_REACH;
     if (labelAt(far) === base) return null;
   } else {
-    near = last / NEUTRAL_REACH;
-    far = last * NEUTRAL_REACH;
-    if (labelAt(near) !== base) {
-      near = Math.min(Math.min(...head), last) / NEUTRAL_REACH;
-      if (labelAt(near) !== base) return null;
+    // Already outside `base`: find the nearest transition inside the reach on
+    // a geometric grid, then bisect. The classifier is not guaranteed to be
+    // monotonic in one changed close.
+    const lo = last / NEUTRAL_REACH, hi = last * NEUTRAL_REACH;
+    const grid = [];
+    for (let k = 0; k <= NEUTRAL_GRID; k++) grid.push(lo * Math.pow(hi / lo, k / NEUTRAL_GRID));
+    grid.push(last);
+    grid.sort((a, b) => a - b);
+    const points = [];
+    for (const x of grid) {
+      if (!points.length || x !== points[points.length - 1][0]) points.push([x, labelAt(x)]);
     }
-    if (labelAt(far) === base) return null;
+    let best = null;
+    for (let i = 0; i + 1 < points.length; i++) {
+      const [x0, l0] = points[i], [x1, l1] = points[i + 1];
+      if ((l0 === base) === (l1 === base)) continue;
+      const tie = Math.abs((x0 + x1) / 2 - last);
+      if (best === null || tie < best[0]) {
+        near = l0 === base ? x0 : x1;
+        far = l0 === base ? x1 : x0;
+        best = [tie, near, far];
+      }
+    }
+    if (best === null) return null;
+    near = best[1]; far = best[2];
   }
   for (let i = 0; i < NEUTRAL_STEPS; i++) {
     const mid = Math.sqrt(near * far);
@@ -372,9 +415,26 @@ function neutralStopSpec(data) {
   const label = data && data.trend && data.trend.label;
   const f = data && data.flip;
   if (!f || (label !== "bullish" && label !== "bearish")) return null;
-  const e = label === "bullish" ? f.down : f.up;
-  if (!e || e.to !== "neutral" || !Number.isFinite(e.price)) return null;
-  return { label, side: label === "bullish" ? "below" : "above", target: e.price };
+  // On a yield chart the trend label is the bond-price direction, while the
+  // flip levels and plotted closes stay in yield direction. Use the raw series
+  // label for the trail and the edge key for the side.
+  const raw = data && data.yieldSeries
+    ? (data.yieldTrend && data.yieldTrend.label) ||
+      (data.trend && data.trend.yieldLabel) || label
+    : label;
+  if (raw !== "bullish" && raw !== "bearish") return null;
+  let side = null;
+  let e = null;
+  for (const key of ["down", "up"]) {
+    const edge = f[key];
+    if (edge && edge.to === "neutral" && Number.isFinite(edge.price)) {
+      side = key === "down" ? "below" : "above";
+      e = edge;
+      break;
+    }
+  }
+  if (!e) return null;
+  return { label: raw, side, target: e.price };
 }
 
 /* ---- trailing close stop ----
@@ -582,13 +642,14 @@ function checkCloseAlarm(a, data, labelNow) {
     if (a.flipTrail) {
       const closes = [];
       for (const q of pts) { closes.push(q.c); if (q.t === p.t) break; }
-      const lvl = neutralStopLevel(closes, a.flipTrail);
+      let lvl = null;
+      try {
+        lvl = neutralStopLevel(closes, a.flipTrail);
+      } catch {}
       if (lvl !== null) {
         a.target = a.flipTrail === "bullish" ? Math.max(a.target, lvl) : Math.min(a.target, lvl);
       }
-      const left = typeof Trend !== "undefined" && Trend.classify
-        ? Trend.classify(closes).label !== a.flipTrail : false;
-      met = gateOk && (left || closeMeets(a.side, p.c, a.target));
+      met = gateOk && closeMeets(a.side, p.c, a.target);
     } else {
       met = a.trail ? trailStep(a, p.c, gateOk) : gateOk && closeMeets(a.side, p.c, a.target);
     }
@@ -780,22 +841,38 @@ function ringAlarm(a) {
 }
 
 /* ---- the form under the chart and the list in the rail ---- */
+function alarmFormNumber(value, data) {
+  const digits = typeof digitsFor === "function" ? digitsFor(data) : 2;
+  return Number(value).toFixed(Math.min(Math.max(Number.isFinite(digits) ? digits : 2, 0), 8));
+}
+
+function alarmFormPrice(d) {
+  return alarmPrice(d) ?? (d && d.points && d.points.length ? d.points[d.points.length - 1].c : null);
+}
+
 function drawAlarmForm() {
   const box = document.getElementById("alarmBox");
   if (!box) return;
   const d = state.data;
-  const price = alarmPrice(d) ?? (d && d.points && d.points.length ? d.points[d.points.length - 1].c : null);
+  const price = alarmFormPrice(d);
   box.hidden = !d || !Number.isFinite(price);
   if (box.hidden) return;
   const input = document.getElementById("alarmPrice");
   if (input.dataset.symbol !== d.symbol) {      // a new asset: start from its price
     input.value = price.toFixed(digitsFor(d));
     input.dataset.symbol = d.symbol;
+    delete input.dataset.neutral;
   }
   const modeSel = document.getElementById("alarmOnClose");
   if (modeSel && modeSel.value === "neutral") {
     const spec = neutralStopSpec(d);
-    if (spec) input.value = formatPrice(spec.target, d);
+    if (spec) {
+      input.value = alarmFormNumber(spec.target, d);
+      input.dataset.neutral = "1";
+    } else {
+      input.value = price.toFixed(digitsFor(d));
+      delete input.dataset.neutral;
+    }
   }
   const own = alarms.filter((a) => !a.fired && alarmSym(a.symbol) === alarmSym(d.symbol)).length;
   document.getElementById("alarmNote").textContent =
@@ -908,7 +985,7 @@ function drawAlarms() {
 function bindAlarmForm() {
   const form = document.getElementById("alarmBox");
   if (!form) return;
-  if (navigator.serviceWorker) {
+  if (typeof navigator !== "undefined" && navigator.serviceWorker) {
     navigator.serviceWorker.addEventListener("message", (ev) => {
       if (ev.data && ev.data.type === "open-chart-symbol") openNotifiedChart(ev.data.symbol);
     });
@@ -921,9 +998,20 @@ function bindAlarmForm() {
     const neutral = !!mode && mode.value === "neutral";
     if (priceInput) {
       priceInput.disabled = neutral;
-      if (neutral && state.data) {
-        const spec = neutralStopSpec(state.data);
-        if (spec) priceInput.value = formatPrice(spec.target, state.data);
+      const d = state.data;
+      const price = d ? alarmFormPrice(d) : null;
+      if (neutral && d && Number.isFinite(price)) {
+        const spec = neutralStopSpec(d);
+        if (spec) {
+          priceInput.value = alarmFormNumber(spec.target, d);
+          priceInput.dataset.neutral = "1";
+        } else {
+          priceInput.value = price.toFixed(digitsFor(d));
+          delete priceInput.dataset.neutral;
+        }
+      } else if (!neutral && priceInput.dataset.neutral) {
+        if (d && Number.isFinite(price)) priceInput.value = price.toFixed(digitsFor(d));
+        delete priceInput.dataset.neutral;
       }
     }
     if (countBox && countInput) {

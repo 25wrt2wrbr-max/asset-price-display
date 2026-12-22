@@ -484,6 +484,7 @@ function revealChartCard() {
 function withholdChart(symbol, copy) {
   hideChart();
   state.data = null;
+  if (typeof drawPlotTrend === "function") drawPlotTrend();
   state.chartSymbol = symbol;
   const last = copy && copy.fetchedAt ? " Last good read: " + retrievedAt(copy.fetchedAt) + "." : "";
   const words = `Latest prices for ${symbol} are not confirmed, so no chart is shown.${last} Trying again in 30 seconds.`;

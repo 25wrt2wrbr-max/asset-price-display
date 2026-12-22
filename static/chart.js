@@ -36,7 +36,7 @@ function drawPlotTrend() {
   let chip = document.getElementById("plotTrend");
   const d = state.data || {};
   const t = d.trend;
-  if (!t || !TREND_GLYPH[t.label] || Number.isFinite(d.staleDays)) {
+  if (!t || !TREND_GLYPH[t.label] || d.cached || Number.isFinite(d.staleDays)) {
     if (chip) chip.remove();
     return;
   }

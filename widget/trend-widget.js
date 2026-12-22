@@ -502,7 +502,7 @@
     function covered(end) {
       var cutoff = months ? monthsBack(stamps[end], months)
                           : stamps[end] - WINDOW_DAYS * DAY;
-      return stamps[0] <= cutoff;
+      return dayStart(stamps[0]) <= cutoff;
     }
     var start = last;
     var hitFloor = false;
@@ -513,14 +513,19 @@
     }
 
     var used = windowNow(stamps, last, now, months);
-    var cs = [], vs = [];
+    var cs = [], vs = [], spark = [], sparkVols = [];
+    var hasVolume = false;
     for (var i = 0; i < used.length; i++) {
       cs.push(closes[used[i]]);
-      vs.push(volumes ? volumes[used[i]] : 0);
+      var vv = volumes && used[i] < volumes.length ? Number(volumes[used[i]] || 0) : 0;
+      vs.push(vv);
+      spark.push(Number(closes[used[i]].toPrecision(6)));
+      sparkVols.push(vv);
+      if (vv > 0) hasVolume = true;
     }
-    var score = null, pulling = null;
+    var score = null, pulling = null, nowCall = null;
     try {
-      var nowCall = classify(cs, vs);
+      nowCall = classify(cs, vs);
       score = nowCall.score;
       pulling = nowCall.pullback;
     } catch (e) {
@@ -558,6 +563,9 @@
       // caller's three-month move is computed from -- a percentage for a
       // price, points for a yield; the caller knows which it asked about.
       windowFirst: used.length ? closes[used[0]] : null,
+      spark: spark,
+      sparkVol: hasVolume ? sparkVols.map(function (v) { return Number(v.toPrecision(4)); }) : null,
+      significance: nowCall ? nowCall.significance : null,
     };
   }
 

@@ -220,12 +220,18 @@ def window_at(stamps: list[int], end: int, days: int = WINDOW_DAYS,
     return window(stamps, end, stamps[end], days=days, months=months)
 
 
+def _volumes(volumes, n: int) -> list:
+    """Treat a missing volume series as all zeros, like the JS port."""
+    return [0.0] * n if volumes is None else volumes
+
+
 def window_call(closes: list[float], volumes: list, idx: list[int]) -> dict | None:
     """`trend.classify`'s verdict over the bars `idx` names, or None.
 
     A window that cannot be scored has no label, and "no label" is not
     bullish, so an unscorable bar ends a run rather than extending it.
     """
+    volumes = _volumes(volumes, len(closes))
     try:
         return trend.classify([closes[i] for i in idx],
                               [volumes[i] for i in idx])
@@ -290,6 +296,7 @@ def current(stamps: list[int], closes: list[float], volumes: list,
     n = len(closes)
     if n < 3 or len(stamps) != n:
         return None
+    volumes = _volumes(volumes, n)
     used = window_now(stamps, n - 1, days=days, months=months)
     try:
         call = trend.classify([closes[i] for i in used],
@@ -320,6 +327,7 @@ def leaning(stamps: list[int], closes: list[float], volumes: list,
     n = len(closes)
     if n < 3 or len(stamps) != n:
         return None
+    volumes = _volumes(volumes, n)
     used = window_now(stamps, n - 1, days=days, months=months)
     try:
         call = trend.classify([closes[i] for i in used],
@@ -387,6 +395,7 @@ def lean_hold(stamps: list[int], closes: list[float], volumes: list,
     n = len(closes)
     if n < LEAN_MIN_HISTORY or len(stamps) != n:
         return None
+    volumes = _volumes(volumes, n)
     held = 0
     for back in range(hold):
         end = n - 1 - back
@@ -423,6 +432,7 @@ def steady_lean(stamps: list[int], closes: list[float], volumes: list,
     when it is steady, and all of them keep the raw reading (`leanRaw`) beside
     it.
     """
+    volumes = _volumes(volumes, len(closes))
     call = leaning(stamps, closes, volumes, want=want, days=days, months=months)
     if call is None:
         return None
@@ -472,6 +482,7 @@ def decorate(call: dict | None, stamps: list[int], closes: list[float],
     """
     if not call:
         return call
+    volumes = _volumes(volumes, len(closes))
     lean = call.get("lean")
     out = dict(call)
     out["leanRaw"] = lean
@@ -555,6 +566,7 @@ def onset(stamps: list[int], closes: list[float], volumes: list,
     n = len(closes)
     if n < 3 or len(stamps) != n:
         return None
+    volumes = _volumes(volumes, n)
 
     last = n - 1
     # Inclusion is the badge's window (see the module docstring).
@@ -574,7 +586,9 @@ def onset(stamps: list[int], closes: list[float], volumes: list,
         # stub would disagree with the label strip.
         cutoff = (months_back(stamps[end], months) if months
                   else stamps[end] - days * DAY)
-        return stamps[0] <= cutoff
+        # The cutoff is a UTC day boundary; a bar printed later the same day
+        # is still inside the window, not a missing earlier day.
+        return day_start(stamps[0]) <= cutoff
 
     start = last
     hit_floor = False
@@ -672,11 +686,12 @@ def history_windows(stamps: list[int], closes: list[float], volumes: list,
     n = len(closes)
     if n < 3 or len(stamps) != n:
         return
+    volumes = _volumes(volumes, n)
     last = n - 1
     for end in range(max(0, first), n):
         cutoff = (months_back(stamps[end], months) if months
                   else stamps[end] - days * DAY)
-        if stamps[0] > cutoff:
+        if day_start(stamps[0]) > cutoff:
             yield None, None
             continue
         idx = (window_now(stamps, end, days=days, months=months) if end == last

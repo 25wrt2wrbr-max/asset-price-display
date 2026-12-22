@@ -591,7 +591,7 @@ def shelf_universe(shelf: dict | None) -> tuple[list[dict], bool]:
 HEALTH_ORDER = ("US", "Philippines", "Crypto", "US Treasury",
                 "Philippine bond", "Philippine fund", "Ondo portfolio",
                 "Ondo yield fund")
-HEALTH_HISTORY_KEY = "recent:health-history:v1"
+HEALTH_HISTORY_KEY = "recent:health-history:v2:t5"
 HEALTH_HISTORY_DAYS = 60
 
 
@@ -838,8 +838,10 @@ def scan(ph_sweep_rows: list[dict] | None = None,
             found, leg_stats = value
             rows.extend(found)
             leg_stats = dict(leg_stats)
-            patterns.extend(leg_stats.pop("interesting", []))
-            if name in pattern_markets and any((leg_stats.get("verdicts") or {}).values()):
+            leg_patterns = leg_stats.pop("interesting", [])
+            patterns.extend(leg_patterns)
+            if name in pattern_markets and (
+                    leg_patterns or any((leg_stats.get("verdicts") or {}).values())):
                 pattern_scanned.add(name)
             stats[name] = leg_stats
         else:

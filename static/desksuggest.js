@@ -10,7 +10,7 @@ const THIN_BOOK_PHP = 1_000_000;          // same floor as recent.MIN_TURNOVER_P
 const LAYOUT_KEY = "apd-layouts";
 const COLUMN_PRESET_KEY = "apd-watch-cols";
 const REMINDER_KEY = "apd-reminders";
-const PACKET_PREV_KEY = "apd-packet-prev";
+const PACKET_PREV_KEY = "apd-packet-prev:t5";
 const RANGE_KEY = "apd-chart-range";
 const CHANCE_LINE = "Across random walks of the same length, about 3.7% of windows "
   + "look labelled bullish by chance alone (and 3.7% bearish). A real label still "

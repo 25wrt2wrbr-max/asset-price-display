@@ -110,6 +110,8 @@ def _ramp(m: int) -> list[float]:
 def _drift_weights(returns):
     """Fade older returns by subsequent activity and local path efficiency."""
     m = len(returns)
+    if not m:
+        return []
     typical_move = sum(abs(r) for r in returns) / m
     weights = _ramp(m)
     if not typical_move:

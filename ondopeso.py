@@ -60,13 +60,11 @@ def ticker_of(symbol: str) -> str | None:
 
 
 def is_listed(ticker: str) -> bool:
-    if ticker == "USDY":
+    if ticker in FUNDS:
         return True
     shelf = ondolist.saved()
     if not shelf:
         return False
-    if ticker == "OUSG":
-        return "ousg" in shelf["slugs"]
     return ticker in ondolist.tickers(shelf) or ticker in ondolist.portfolios(shelf)
 
 

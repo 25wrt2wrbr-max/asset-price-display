@@ -18,13 +18,24 @@ self.addEventListener("notificationclick", (ev) => {
   const symbol = ev.notification && ev.notification.data && ev.notification.data.symbol;
   ev.notification.close();
   ev.waitUntil((async () => {
+    const scope = new URL(self.registration.scope);
+    const indexPath = scope.pathname.replace(/\/?$/, "/index.html");
+    const isApp = (client) => {
+      if (!client || !client.url) return true;
+      try {
+        const url = new URL(client.url);
+        return url.origin === scope.origin
+          && (url.pathname === scope.pathname || url.pathname === indexPath);
+      } catch { return true; }
+    };
     const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-    if (windows.length) {
-      await windows[0].focus();
-      if (symbol) windows[0].postMessage({ type: "open-chart-symbol", symbol });
+    const target = windows.find(isApp);
+    if (target) {
+      try { await target.focus(); } catch {}
+      if (symbol) target.postMessage({ type: "open-chart-symbol", symbol });
       return;
     }
-    const url = new URL("/", self.registration.scope);
+    const url = new URL(self.registration.scope);
     if (symbol) url.searchParams.set("symbol", symbol);
     await self.clients.openWindow(url.href);
   })());

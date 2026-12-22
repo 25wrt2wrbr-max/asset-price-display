@@ -536,17 +536,40 @@ async function loadSectors() {
 
 async function loadRecent() {
   const scanNow = !loadRecent.asked;
-  loadRecent.asked = true;
-  if (scanNow) loadRecent.waitUntil = Date.now() + 5 * 60 * 1000;
+  if (scanNow) {
+    loadRecent.asked = true;
+    loadRecent.waitUntil = Date.now() + 5 * 60 * 1000;
+    loadRecent.pendingScan = true;
+  }
   clearTimeout(loadRecent.retry);
   loadRecent.retry = null;
   try {
     // The first read after a page load asks for a fresh scan (the server
     // starts one unless one ran in the last 30 s); polls just read.
-    const payload = await requestJSON(scanNow ? "/api/recent?scan=1" : "/api/recent");
-    if (scanNow) loadRecent.initialCheck = payload.checkedAt;
-    if (Date.now() < loadRecent.waitUntil && (payload.pending || scanNow ||
-        payload.checkedAt === loadRecent.initialCheck)) {
+    const asked = Boolean(loadRecent.pendingScan);
+    const payload = await requestJSON(asked ? "/api/recent?scan=1" : "/api/recent");
+    loadRecent.pendingScan = false;
+    if (scanNow) {
+      // Keep the first observed stamp even when it is null: a cold server
+      // later answers with a number, and comparing against it would make
+      // every following poll look unchanged.
+      loadRecent.initialCheck = payload.checkedAt;
+      loadRecent.sameWait = payload.checkedAt == null ? 0 : 1;
+    }
+    const sameCheck = payload.checkedAt != null &&
+      loadRecent.initialCheck != null &&
+      payload.checkedAt === loadRecent.initialCheck;
+    const withinWindow = Date.now() < loadRecent.waitUntil;
+    let retry = payload.pending === true;
+    // A requested scan may not have started when the first answer is built:
+    // poll once more. A refused scan (one ran under 30 s ago) leaves the
+    // stamp unchanged too, so allow only one follow-up before stopping.
+    if (!retry && withinWindow && sameCheck && asked) retry = true;
+    if (!retry && withinWindow && sameCheck && (loadRecent.sameWait || 0) > 0) {
+      retry = true;
+      loadRecent.sameWait -= 1;
+    }
+    if (retry && withinWindow) {
       loadRecent.retry = setTimeout(loadRecent, 4000);
     }
     // The sweep runs every fifteen minutes; a poll that brings the same rows
@@ -602,6 +625,7 @@ async function loadRecent() {
     drawBearishNote(payload);
     drawLeaningNote(payload);
   } catch (err) {
+    clearTimeout(loadRecent.retry);
     if (Date.now() < loadRecent.waitUntil) loadRecent.retry = setTimeout(loadRecent, 4000);
     // Same rule as the leaderboards: a failed refresh must not clear a table
     // already on screen.

@@ -25,6 +25,7 @@ CLASSES = {
     "fund": {"cost": 0.0050, "label": "fund"},
     "future": {"cost": 0.0020, "label": "futures contract"},
     "token": {"cost": 0.0020, "label": "tokenized fund"},
+    "token_stock": {"cost": 0.0020, "label": "tokenized stock"},
 }
 
 # Classes whose series trades every calendar day, so three months is ~92
@@ -53,11 +54,20 @@ def asset_class(payload: dict) -> str | None:
         # clock on chain, so it keeps a calendar week, and it is swapped rather
         # than subscribed, so the crypto round trip is the closer cost.
         return "token"
+    if ptype == "Intelligent portfolio":
+        # An on-chain basket, priced daily including weekends like the fund
+        # token, and swapped rather than subscribed.
+        return "token"
+    if ptype in ("Tokenized stock", "Tokenized ETF"):
+        # A share token quoted in pesos (WENPHP): its drawn bars follow the
+        # NYSE trading week the share keeps, and it is swapped on chain, so
+        # the crypto round trip is the closer cost.
+        return "token_stock"
     if ptype == "CRYPTOCURRENCY" or source == "Binance":
         return "crypto"
     if ptype == "CURRENCY":
         return "currency"
-    if source == "TradingView":
+    if source in ("TradingView", "PSE Edge"):
         return "pse"
     if ptype in ("EQUITY", "ETF", "INDEX"):
         return "us_equity"

@@ -469,10 +469,11 @@ function drawWatchList() {
     if (spark) right.append(spark);
     right.append(chg);
     const turn = quote?.data?.turnover5dPhp;
-    if (Number.isFinite(turn)) {
+    if (Number.isFinite(turn) && turn > 0 && !(quote.data && quote.data.cached)) {
       const liq = document.createElement("span");
       liq.className = "watch-liq";
-      liq.textContent = `5D avg. volume: ${compact(turn, "PHP")}`;
+      liq.textContent = `5D avg. turnover: ` +
+        (typeof compact === "function" ? compact(turn, "PHP") : String(Math.round(turn)));
       liq.title = "Average of daily close × shares traded over the last five completed trading sessions (in pesos).";
       const warn = typeof thinBookWarn === "function" ? thinBookWarn(turn) : null;
       if (warn) {

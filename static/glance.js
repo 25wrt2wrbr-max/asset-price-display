@@ -196,8 +196,10 @@ function ratesTiles(payload) {
   }
   if (!tiles.length) return null;
   const asOf = bills.map((b) => b.asOf).filter(Boolean).sort().pop();
-  const policyDate = policy && policy.asOf ? " (" + day(policy.asOf) + ")" : "";
-  let note = (policy ? "Policy rate: " + (policy.source || payload.source || "TradingView")
+  const shownPolicy = Boolean(policy && pct(policy.rate));
+  const policyDay = shownPolicy && policy.asOf ? day(policy.asOf) : "";
+  const policyDate = policyDay ? " (" + policyDay + ")" : "";
+  let note = (shownPolicy ? "Policy rate: " + (policy.source || payload.source || "TradingView")
     + policyDate + " · " : "")
     + "Market yields" + (asOf ? ", " + day(asOf) : "")
     + " · not auction results · what cash earns, not where prices go · bill source: "

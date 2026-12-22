@@ -498,10 +498,9 @@ def check_close_alarms(symbol: str, payload: dict) -> list[dict]:
                 if a.get("flipTrail"):
                     base = a["flipTrail"]
                     closes = [float(q["c"]) for q in pts if q["t"] <= p["t"]]
-                    lvl, left = None, False
+                    lvl = None
                     try:
                         lvl = flip.stop_level(closes, base)
-                        left = trend.classify(closes)["label"] != base
                     except Exception as exc:      # noqa: BLE001
                         faults.note("notify.flip_stop", exc)
                     if lvl is not None:
@@ -509,7 +508,7 @@ def check_close_alarms(symbol: str, payload: dict) -> list[dict]:
                             a["target"] = max(a["target"], lvl)
                         else:
                             a["target"] = min(a["target"], lvl)
-                    met = gate_ok and (left or close_meets(a.get("side"), close, a["target"]))
+                    met = gate_ok and close_meets(a.get("side"), close, a["target"])
                 else:
                     met = gate_ok and (close < a["target"] if a.get("trail")
                                        else close_meets(a.get("side"), close, a["target"]))
@@ -540,7 +539,7 @@ def check_close_alarms(symbol: str, payload: dict) -> list[dict]:
         t_txt = _fmt_price(a["target"], unit, currency, a.get("priceHint"))
         where = "at or below" if a.get("side") == "below" else "at or above"
         if a.get("flipTrail"):
-            where = "at or below your neutral stop" if a.get("side") == "below" else "at or above your neutral stop"
+            where = "at or below your neutral stop at" if a.get("side") == "below" else "at or above your neutral stop at"
         elif a.get("trail"):
             where = "below your trailing stop"
         send(f"Close alarm: {a['symbol']}",
@@ -671,14 +670,22 @@ def build_digest(server_mod, netwatch_mod) -> dict:
         chart = saved[1] if saved and isinstance(saved[1], dict) else None
         pts = (chart.get("points") or []) if chart else []
         try:
-            trend_call = trend.classify([point["c"] for point in pts]) if pts else None
+            if pts and chart.get("staleDays") is None:
+                trend_call = trend.classify([point["c"] for point in pts])
+            else:
+                trend_call = None
         except (KeyError, TypeError, ValueError) as exc:
             faults.note("digest trend", exc)
             trend_call = None
         if trend_call and chart.get("yieldSeries"):
             trend_call = tv.bond_price_call(trend_call)
-        first_c = pts[0]["c"] if len(pts) > 1 and isinstance(pts[0], dict) else None
-        last_c = pts[-1]["c"] if pts and isinstance(pts[-1], dict) else None
+        try:
+            first_c = (pts[0].get("c") if len(pts) > 1 and isinstance(pts[0], dict)
+                       and isinstance(pts[0].get("c"), (int, float)) else None)
+            last_c = (pts[-1].get("c") if pts and isinstance(pts[-1], dict)
+                      and isinstance(pts[-1].get("c"), (int, float)) else None)
+        except (AttributeError, TypeError):
+            first_c = last_c = None
         pct = round((last_c / first_c - 1) * 100, 2) if first_c and last_c else None
         watch_out.append({
             "symbol": sym,

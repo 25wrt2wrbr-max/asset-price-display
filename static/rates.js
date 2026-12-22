@@ -53,8 +53,11 @@ function ratesStripText(payload) {
   let note = "Bill yields are what short government bills trade at";
   note += asOf ? " (" + ratesDay(asOf) + ")" : "";
   note += ", not Treasury auction results. They show what cash earns, not where prices go.";
-  note += " Policy source: " + (policy && policy.source || payload.source || "TradingView");
-  if (policy && policy.asOf) note += " (" + ratesDay(policy.asOf) + ")";
+  if (rate) {
+    note += " Policy source: " + (policy.source || payload.source || "TradingView");
+    const policyDay = policy.asOf ? ratesDay(policy.asOf) : "";
+    if (policyDay) note += " (" + policyDay + ")";
+  }
   note += "; bill-yield source: " + (payload.source || "TradingView") + ".";
   // A copy served while a refresh runs behind it (`revalidate`) is not an
   // outage; only a copy that stands in for a failed fetch says so.

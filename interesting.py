@@ -15,11 +15,29 @@ LOOKBACK_BARS = 40
 SCAN_VERSION = 3
 
 
-def daily_ranges(stamps, quote):
+def daily_ranges(stamps, quote, kept=None):
     """Keep recent Yahoo ranges aligned by their original session stamp."""
-    return [[stamp, high, low] for stamp, high, low in
-            list(zip(stamps, quote.get("high") or [], quote.get("low") or []))[-LOOKBACK_BARS:]
-            if high is not None and low is not None]
+    stamps = list(stamps or [])
+    highs = quote.get("high") or []
+    lows = quote.get("low") or []
+    closes = quote.get("close") or []
+    keep_set = None if kept is None else set(kept)
+    start = max(0, len(stamps) - LOOKBACK_BARS)
+    out = []
+    for i in range(start, len(stamps)):
+        stamp = stamps[i]
+        if keep_set is not None:
+            if int(stamp) not in keep_set:
+                continue
+        else:
+            close = closes[i] if i < len(closes) else None
+            if close is None:
+                continue
+        high = highs[i] if i < len(highs) else None
+        low = lows[i] if i < len(lows) else None
+        if high is not None and low is not None:
+            out.append([stamp, high, low])
+    return out
 
 
 def rising_swings(stamps, closes, *, cutoff=None, zone=None):
@@ -36,10 +54,25 @@ def _advancing_close(closes, index, noise):
 
 def _rising_ranges(ranges, *, cutoff=None, zone=None, breakout=False, closes_by_stamp=None):
     """Require advancing swing pairs and follow-through in completed closes."""
-    completed = [(stamp, high, low) for stamp, high, low in ranges
-                 if cutoff is None or stamp < cutoff][-LOOKBACK_BARS:]
+    try:
+        completed = [(stamp, high, low) for stamp, high, low in ranges
+                     if cutoff is None or stamp < cutoff][-LOOKBACK_BARS:]
+    except (TypeError, ValueError):
+        return None
     if len(completed) < 3:
         return None
+    normalized = []
+    for stamp, high, low in completed:
+        if high is None or low is None:
+            return None
+        try:
+            h, l = float(high), float(low)
+        except (TypeError, ValueError):
+            return None
+        if not (math.isfinite(h) and math.isfinite(l) and 0 < l <= h):
+            return None
+        normalized.append((stamp, h, l))
+    completed = normalized
     if closes_by_stamp is None:
         closes = [high if high == low else None for _, high, low in completed]
     else:
@@ -48,6 +81,10 @@ def _rising_ranges(ranges, *, cutoff=None, zone=None, breakout=False, closes_by_
         if session_stamps != [stamp for stamp, _, _ in completed]:
             return None
         closes = [closes_by_stamp[stamp] for stamp in session_stamps]
+    try:
+        closes = [None if close is None else float(close) for close in closes]
+    except (TypeError, ValueError):
+        return None
     # The typical true range includes gaps and gives every market its own noise
     # scale. On close-only data it is the median absolute daily close change.
     moves = [max(high, previous) - min(low, previous)
@@ -137,11 +174,15 @@ def price_row(stamps, closes, volumes, market, symbol, ticker, name, currency,
                 cutoff = stamp if cutoff is None else min(cutoff, stamp)
             else:
                 swing_closes = [*swing_closes[:-1], close]
-    if ranges:
-        pattern = _rising_ranges(ranges, cutoff=cutoff, zone=zone, breakout=True,
-                                 closes_by_stamp=dict(zip(swing_stamps, swing_closes)))
-    else:
-        pattern = rising_swings(swing_stamps, swing_closes, cutoff=cutoff, zone=zone)
+    try:
+        if ranges:
+            pattern = _rising_ranges(
+                ranges, cutoff=cutoff, zone=zone, breakout=True,
+                closes_by_stamp=dict(zip(swing_stamps, swing_closes)))
+        else:
+            pattern = rising_swings(swing_stamps, swing_closes, cutoff=cutoff, zone=zone)
+    except (TypeError, ValueError, ArithmeticError):
+        pattern = None
     if pattern is None:
         return None
     indices = onset.window_now(stamps, len(stamps) - 1, months=months)
@@ -149,7 +190,7 @@ def price_row(stamps, closes, volumes, market, symbol, ticker, name, currency,
     try:
         badge = trend.classify(window, [volumes[i] for i in indices])
         badge = onset.decorate(badge, stamps, closes, volumes, months=months)
-    except (ValueError, IndexError, ArithmeticError):
+    except (TypeError, ValueError, IndexError, ArithmeticError):
         badge = {}
     return {
         **pattern, "market": market, "symbol": symbol, "chartSymbol": symbol,

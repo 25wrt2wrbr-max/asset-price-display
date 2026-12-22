@@ -327,7 +327,10 @@ def scan(count: int = pse.BATCH_BARS) -> dict:
             except (IndexError, TypeError, ValueError):
                 continue
             ranges_by_stamp.setdefault(stamp, [stamp, high, low])
-        ranges = [ranges_by_stamp[stamp] for stamp in stamps[-interesting.LOOKBACK_BARS:]
+        completed_stamps = [stamp for stamp in stamps
+                            if cutoff is None or stamp < cutoff]
+        ranges = [ranges_by_stamp[stamp]
+                  for stamp in completed_stamps[-interesting.LOOKBACK_BARS:]
                   if stamp in ranges_by_stamp]
         match = interesting.price_row(
             stamps, closes, volumes, "Philippines", symbol, record["ticker"],

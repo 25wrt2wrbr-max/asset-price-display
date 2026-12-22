@@ -571,7 +571,10 @@ estimated mean. Crypto uses every calendar day in the next three calendar
 months; other supported assets use weekdays (exchange holidays are not modeled).
 Class mappings supply only calendars and assumed costs, never return priors.
 Results are bounded to 0.01–0.99. Short, invalid, constant-return and weekly
-series receive no estimate; yields remain excluded. Futures now use their own
+series receive no estimate; yields remain excluded. Peso-quoted Ondo share
+tokens (`Tokenized stock`, `Tokenized ETF`) use the `token_stock` class —
+weekday calendar, 0.20% swap cost — `Intelligent portfolio` uses `token`
+(calendar days), and `PSE Edge` bars use the `pse` class. Futures now use their own
 displayed returns and weekday calendar, with an assumed 0.20% round-trip cost
 relative to notional value. Their estimate is for a long contract price gain,
 not leveraged account profitability; expiry, rolls and margin are not modeled.

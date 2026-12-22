@@ -116,6 +116,32 @@ class ProbabilityTests(unittest.TestCase):
             point["t"] = p["points"][0]["t"] + i*7*86400
         self.assertIsNone(model.estimate(p))
 
+    def test_tokenized_stock_uses_weekday_calendar_and_swap_cost(self):
+        for kind in ("Tokenized stock", "Tokenized ETF"):
+            r = model.estimate(payload(mean=.001, kind=kind))
+            self.assertIsNotNone(r)
+            self.assertEqual(r["class"], "token_stock")
+            self.assertEqual(r["cost"], .002)
+            self.assertGreaterEqual(r["horizonBars"], 63)
+            self.assertLessEqual(r["horizonBars"], 66)
+
+    def test_intelligent_portfolio_keeps_calendar_week(self):
+        p = payload(mean=.001)
+        p["type"] = "Intelligent portfolio"
+        r = model.estimate(p)
+        self.assertIsNotNone(r)
+        self.assertEqual(r["class"], "token")
+        self.assertEqual(r["cost"], .002)
+        self.assertEqual(r["horizonBars"], 92)
+
+    def test_pse_edge_backup_gets_the_pse_class(self):
+        p = payload(mean=.001, kind="stock")
+        p["source"] = "PSE Edge"
+        r = model.estimate(p)
+        self.assertIsNotNone(r)
+        self.assertEqual(r["class"], "pse")
+        self.assertEqual(r["cost"], .012)
+
     def test_bounds(self):
         for mean in (-1, 1):
             r = model.estimate(payload(mean=mean))

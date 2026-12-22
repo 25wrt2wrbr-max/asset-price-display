@@ -103,18 +103,23 @@ def _landed(sym: str, key: str, now: float) -> None:
 
 def _batch_pass(queues, now: float) -> None:
     global _yahoo_after
+    sent = False
     for name, pairs, batch, size in queues:
         for start in range(0, len(pairs), size):
             yahoo = name == "yahoo"
             if yahoo and (moli_client._yahoo_cooling() or now < _yahoo_after):
                 break
             chunk = pairs[start:start + size]
-            if start:
+            if sent:
                 time.sleep(S.WARM_PACING)
+            sent = True
             try:
                 outcomes = batch(chunk)
             except Exception as exc:
                 faults.note("alarm clock: %s batch" % name, exc)
+                if yahoo:
+                    _yahoo_after = now + S.WARM_BACKOFF
+                    break
                 continue
             for key, symbol in chunk:
                 if outcomes.get(symbol) == S.WARM_LANDED:

@@ -18,6 +18,7 @@ import diskcache
 import markets
 import notify
 import ondo
+import trend
 import phfunds
 import phpcoins
 import pse
@@ -153,6 +154,13 @@ def due_rows(bull: dict | None, watch: list[str] | None, now: float,
         if not norm or norm in seen:
             return
         seen.add(norm)
+        # An `EDGE:` chart is built from bars the sweep already stored and has
+        # no warm leg; leaving it in the queue would keep it non-empty after
+        # every leg filtered it out, so the warmer's loop would spin at full
+        # CPU with no sleep. Peso-priced coins and Ondo tokens are calculated
+        # by `phpcoins` in their own leg below.
+        if norm.startswith("EDGE:"):
+            return
         key = S.chart_key(symbol, S.WARM_SPAN, S.WARM_INTERVAL)
         if not row_fresh(key, now, symbol):
             out.append((key, symbol))
@@ -207,8 +215,21 @@ def _store_chart(key: str, payload: dict) -> None:
         symbol = str((payload or {}).get("symbol") or "")
         if not notify.judged_elsewhere(symbol):
             watched = {s.strip().upper() for s in S.union_watchlist()}
-            # With the pre/post-market print, as the page draws it.
-            notify.observe_chart(symbol, S.live_point(payload), watched)
+            # With the pre/post-market print, as the page draws it. When that
+            # print adds a point, re-score the trend on the drawn series like
+            # the chart route does, so label gates and notifications match the
+            # page.
+            live = S.live_point(payload)
+            if live is not payload and isinstance(live, dict):
+                live = dict(live)
+                try:
+                    call = trend.classify([p["c"] for p in (live.get("points") or [])])
+                    if live.get("yieldSeries"):
+                        call = tv.bond_price_call(call)
+                    live["trend"] = call
+                except Exception as exc:
+                    faults.note("warm: live trend", exc)
+            notify.observe_chart(symbol, live, watched)
     except Exception as exc:
         faults.note("notify.observe_chart", exc)
 
@@ -393,6 +414,29 @@ def _warm_batch_pse(pairs: list[tuple[str, str]]) -> dict[str, str]:
         else:
             _store_chart(key, result)
             out[symbol] = WARM_LANDED
+    return out
+
+
+def _warm_batch_peso(pairs: list[tuple[str, str]]) -> dict[str, str]:
+    """Warm peso-priced coins and Ondo tokens calculated by `phpcoins`.
+
+    These are synthetic series (dollar close times the day's USD/PHP rate),
+    so Yahoo has no chart for them. `phpcoins.chart` is the same producer the
+    chart route calls, and its payload is stored under the same chart key, so
+    a warmed peso chart and a clicked one are one disk entry.
+    """
+    out: dict[str, str] = {}
+    for key, symbol in pairs:
+        try:
+            result = phpcoins.chart(symbol, S.WARM_SPAN, S.WARM_INTERVAL)
+        except Exception as exc:
+            faults.note("warm: peso batch", exc)
+            result = None
+        if isinstance(result, dict):
+            _store_chart(key, result)
+            out[symbol] = WARM_LANDED
+        else:
+            out[symbol] = WARM_OUTAGE
     return out
 
 
@@ -625,6 +669,12 @@ def _warm_rows_forever() -> None:
                      and not phfunds.is_fund_symbol(symbol)
                      and not ondo.is_ondo_symbol(symbol)
                      and pse.is_pse_symbol(symbol)]
+        peso_queue = [(key, symbol) for key, symbol in queue
+                      if not tv.is_bond_symbol(symbol)
+                      and not phfunds.is_fund_symbol(symbol)
+                      and not ondo.is_ondo_symbol(symbol)
+                      and not pse.is_pse_symbol(symbol)
+                      and phpcoins.base_of(symbol)]
         yahoo_queue = [(key, symbol) for key, symbol in queue
                        if not tv.is_bond_symbol(symbol)
                        and not phfunds.is_fund_symbol(symbol)
@@ -634,13 +684,16 @@ def _warm_rows_forever() -> None:
                        # another series and shares the chart's cache key.
                        and not phpcoins.base_of(symbol)]
         backoff = False
+        worked = False
         for pairs, batch, size in (
                 (pse_queue, _warm_batch_pse, S.WARM_PSE_CHUNK),
                 (bond_queue, _warm_batch_bonds, S.BOND_WARM_CHUNK),
                 (fund_queue, _warm_batch_funds, S.FUND_WARM_CHUNK),
                 (token_queue, _warm_batch_tokens, S.FUND_WARM_CHUNK),
+                (peso_queue, _warm_batch_peso, S.FUND_WARM_CHUNK),
                 (yahoo_queue, _warm_batch_yahoo, S.WARM_BATCH)):
             for start in range(0, len(pairs), size):
+                worked = True
                 chunk = pairs[start:start + size]
                 # Stamps first, exactly as the serial loop stamped before each
                 # fetch: this chunk reads "attempted at this epoch" from the
@@ -666,6 +719,10 @@ def _warm_rows_forever() -> None:
         S.note_refetch_done("row charts", epoch, landed=not backoff)
         if backoff:
             S._sleep_or_wake(S.WARM_BACKOFF, since=epoch)
+        elif not worked:
+            # A non-empty queue that no leg could take: sleep like an idle
+            # pass instead of looping with nothing between iterations.
+            S._sleep_or_wake(S.WARM_IDLE_POLL, since=epoch)
 
 
 def start_row_warming() -> None:

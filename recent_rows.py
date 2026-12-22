@@ -112,7 +112,7 @@ def us_rows(fetch_us_bars, shelf: dict | None = None) -> tuple[list[dict], dict]
         record = by_symbol[symbol]
         ticker = record.get("ticker") or symbol
         series = bars.get(symbol)
-        if not series:
+        if not series or not series[0] or not series[1]:
             missing.append(ticker)
             continue
         stamps, closes, volumes = series[:3]
@@ -219,8 +219,11 @@ def ondo_portfolio_rows(shelf: dict | None = None) -> tuple[list[dict], dict]:
         except ondo.OndoError:
             missing.append(ticker)
             continue
-        judged += 1
         stamps, closes, volumes = R._series(bars)
+        if not closes:
+            missing.append(ticker)
+            continue
+        judged += 1
         side, call = labeled_onset(stamps, closes, volumes)
         verdicts[side or "neutral"] += 1
         symbol = ondo.symbol_for(ticker)
@@ -276,9 +279,19 @@ def ondo_yield_rows() -> tuple[list[dict], dict]:
         if not closes:
             missing.append(ticker)
             continue
-        side, call = labeled_onset(stamps, closes, volumes)
+        side, call = labeled_onset(stamps, closes, volumes,
+                                   months=onset_module.WINDOW_MONTHS)
         verdicts[side or "neutral"] += 1
         if call is None:
+            lean = onset_module.steady_lean(
+                stamps, closes, volumes, months=onset_module.WINDOW_MONTHS)
+            if lean is not None:
+                row = R._lean_row(
+                    "Ondo yield fund", symbol, symbol, ticker,
+                    chart.get("name") or name, "Tokenized yield fund", "PHP", lean)
+                row.update({"turnover": None, "turnoverPhp": None,
+                            "priceHint": chart.get("priceHint")})
+                rows.append(row)
             continue
         rows.append(R._price_row(
             "Ondo yield fund", symbol, symbol, ticker,
@@ -341,7 +354,7 @@ def rate_rows(fetch_us_bars) -> tuple[list[dict], dict]:
     flags: dict[str, list] = {}
     for contract in contracts:
         series = bars.get(contract["symbol"])
-        if not series:
+        if not series or not series[0] or not series[1]:
             missing.append(contract["ticker"])
             continue
         stamps, closes, volumes = series[:3]

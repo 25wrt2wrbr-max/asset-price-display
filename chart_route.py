@@ -608,6 +608,7 @@ def chart_data(symbol: str, span: str, interval: str) -> dict:
     # Finished PSE session volumes in pesos: close times shares traded.
     # Use the current session clock on every read. Compute before adding the
     # exchange's live price so the daily closes and volumes stay aligned.
+    out.pop("turnover5dPhp", None)
     if interval == "1d" and (pse.is_pse_symbol(symbol) or pse_edge.is_edge_symbol(symbol)):
         now = time.time()
         volumes = out.get("volumes") or []
@@ -616,7 +617,8 @@ def chart_data(symbol: str, span: str, interval: str) -> dict:
         out["tradedDay"] = traded_day
         out["tradedShares"] = traded_shares
         out["tradedTurnover"] = traded_value
-        if (volumes and out.get("currency") == "PHP" and out.get("type") != "index"
+        if (volumes and any(v is not None for v in volumes)
+                and out.get("currency") == "PHP" and out.get("type") != "index"
                 and not out.get("cached") and out.get("staleDays") is None):
             out["turnover5dPhp"] = turnover.average(
                 [p["t"] for p in points], [p["c"] for p in points], volumes,

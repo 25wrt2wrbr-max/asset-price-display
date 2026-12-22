@@ -391,11 +391,15 @@ def _fetch_us_pass(plan: dict[str, bool], now: float, out: dict[str, tuple],
             raw_stamps = result.get("timestamp") or []
             quote = ((result.get("indicators") or {}).get("quote") or [{}])[0]
             raw_closes = quote.get("close") or []
-            daily_ranges = interesting.daily_ranges(raw_stamps, quote)
+            daily_ranges = interesting.daily_ranges(raw_stamps, quote, bars[0])
             meta["dailyRanges"] = daily_ranges
             if raw_stamps and raw_stamps[-1] == bars[0][-1]:
                 index = len(raw_stamps) - 1
                 close = raw_closes[index] if index < len(raw_closes) else None
+                if close is None:
+                    # Yahoo can leave a completed newest session's close null;
+                    # recover it the same way yahoo_bars did.
+                    close = S.session_close(raw_meta, quote, index, raw_stamps[-1])
                 # The plotted series can replace this bar with an extended-hours print.
                 meta["regularClose"] = [bars[0][-1], close]
             zone = _us_zone(payload)
@@ -412,11 +416,12 @@ def _fetch_us_pass(plan: dict[str, bool], now: float, out: dict[str, tuple],
             if joined is None:
                 refetch.append(ticker)
                 continue
-            if daily_ranges:
-                older = (record.get("meta") or {}).get("dailyRanges") or []
-                meta["dailyRanges"] = (
-                    [row for row in older if row[0] < bars[0][0]] + daily_ranges
-                )[-interesting.LOOKBACK_BARS:]
+            older = (record.get("meta") or {}).get("dailyRanges") or []
+            joined_stamps = set(joined[0])
+            meta["dailyRanges"] = (
+                [row for row in older if row[0] < bars[0][0]
+                 and row[0] in joined_stamps] + daily_ranges
+            )[-interesting.LOOKBACK_BARS:]
             us_bars.put(ticker, joined, meta, zone or record.get("tz") or "",
                         now, full=False)
             out[ticker] = tuple(S.bars_as_scored(joined, raw_meta, now)) + (meta,)
@@ -510,8 +515,7 @@ def seed_recent() -> None:
     if saved is None:
         return
     fetched_at, payload = saved
-    if not isinstance(payload, dict) or not (
-            payload.get("rows") or isinstance(payload.get("interesting"), list)):
+    if not isinstance(payload, dict):
         return
     with S._recent_lock:
         if S._recent_state["payload"] is not None:
@@ -522,11 +526,16 @@ def seed_recent() -> None:
             seeded.pop("interesting", None)
             seeded.pop("interestingVersion", None)
             seeded.pop("interestingUnavailable", None)
+        if not (seeded.get("rows") or seeded.get("bearish")
+                or seeded.get("leaning")
+                or isinstance(seeded.get("interesting"), list)):
+            return
         # A stored copy must not resurrect a tenor excluded by the current rule.
         seeded["rows"] = [row for row in seeded["rows"]
                           if row.get("market") != "Philippine bond"
                           or row.get("direction") == "bullish"]
-        stats = dict(seeded.get("stats") or {})
+        stats = {key: (dict(value) if isinstance(value, dict) else value)
+                 for key, value in (seeded.get("stats") or {}).items()}
         bond_stats = stats.get("Philippine bond")
         if isinstance(bond_stats, dict) and "universe" not in bond_stats:
             # The stored note is rebuilt from these by `recent.summarize`, so
@@ -576,12 +585,16 @@ def seed_recent() -> None:
         if seeded.get("leaning"):
             seeded["leaning"], stale_lean = recent.drop_stale(
                 seeded["leaning"], fetched_at)
-        if stale_rows or stale_lean:
+        stale_patterns: list[dict] = []
+        if isinstance(seeded.get("interesting"), list):
+            seeded["interesting"], stale_patterns = recent.drop_stale(
+                seeded["interesting"], fetched_at)
+        if stale_rows or stale_lean or stale_patterns:
             # Counted, so the note says what left the table -- and merged by
             # ticker with whatever the stored stats already carry, because a
             # copy swept under this rule has already named them.
             market_stale: dict[str, list] = {}
-            for entry in stale_rows + stale_lean:
+            for entry in stale_rows + stale_lean + stale_patterns:
                 market_stale.setdefault(market_of.get(entry.get("ticker")) or "US", []).append(entry)
             for market, entries in market_stale.items():
                 leg_stats = stats.setdefault(market, {})

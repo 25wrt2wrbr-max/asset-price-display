@@ -34,9 +34,10 @@ import { classify, onset } from "./trend.js";
   `closes` is oldest-first. `volumes` is accepted for compatibility but does
   not vote. Throws on an empty series or a non-positive price.
 - `onset(stamps, closes, volumes?, want = "bullish", now?, months?)` → when the
-  current run of like labels began: `{ since, run, censored, anchored, score,
-  bars, last, price, turnover, window }`, or `null` when that run is not
-  running. `stamps` are unix timestamps in seconds, oldest-first.
+  current run of like labels began: `{ since, run, censored, anchored, manner,
+  turnMove, pullback, score, significance, bars, last, price, turnover, window,
+  windowFirst, spark, sparkVol }`, or `null` when the run is not running.
+  `stamps` are unix timestamps in seconds, oldest-first.
   `months` asks for a calendar-months window (Yahoo's own `range=3mo` rule)
   instead of the ninety-day one — the window a US listing's chart draws.
 - `current(stamps, closes, volumes?, now?, months?)` → the verdict on the latest bar.
@@ -49,13 +50,16 @@ import { classify, onset } from "./trend.js";
 
 ## The algorithm in one paragraph
 
-One score in `[-1, +1]`. At every window length the blend is the
-ensemble: 0.40 vol-normalized momentum, 0.25 OLS slope × R², 0.20 Kaufman
-efficiency ratio, 0.15 close's position in the window range. Below 50 bars the score is
-damped by `sqrt(n / 50)`. A signal that cannot be computed is dropped and its
-weight shared out. `|score| ≥ 0.25` is a directional call; confidence is
-`strong` at `≥ 0.45`. This strength is not a probability. Short-window and
-Philippine-stock performance have not been validated; this is not a forecast.
+Version 5 uses one volatility-scaled drift score in `[-1, +1]`: the
+drift t-statistic, `tanh(t / sqrt(return count))`, with a Bartlett HAC
+standard error including signed return correlations through
+`floor(sqrt(return count))`. Older returns fade with activity and local path
+efficiency. Regression, efficiency and range remain visible diagnostics and
+do not vote. A directional call still needs score ≥ 0.25 and drift t ≥ 1.96;
+a label holds while score ≥ 0.15 and t ≥ 1.0 within 10 bars (`held: true`).
+Confidence is `strong` at score ≥ 0.45. This strength is not a probability.
+Short-window and Philippine-stock performance have not been validated; this is
+not a forecast.
 
 The full rationale, the backtest findings and the caveats are in the header
 comment of `trend.js`.
@@ -64,7 +68,7 @@ comment of `trend.js`.
 
 ```sh
 python3 export/verify_parity.py
-# 403 classify cases, 403 onset cases, 403 calendar-month onset cases, 0 mismatches
+# 411 classify cases, 376 onset cases, 376 calendar-month onset cases, 0 mismatches
 ```
 
 The test builds random series (up, down, flat, chop, tie-heavy, spiky;
