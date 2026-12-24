@@ -23,9 +23,10 @@ label *behaves the same*. It does not test returns.
 
 Version 3 replaced the fixed-weight score on 2026-12-17. Version 4 adds
 activity weighting and a revised rhythm correction. Version 5 adjusts decay
-using local directional efficiency. The baseline above is a
-historical record. The post-2026-10-30 prices remain the reserved period;
-record a new v5 result only after enough new bars arrive.
+using local directional efficiency. Version 6 (2026-12-24) fixed the score
+denominator at `sqrt(62)` so the score bands hold across chart spans. The
+baseline above is a historical record. The post-2026-10-30 prices remain the
+reserved period; record a new v6 result only after enough new bars arrive.
 
 ## How to run it
 

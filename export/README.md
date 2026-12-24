@@ -50,16 +50,18 @@ import { classify, onset } from "./trend.js";
 
 ## The algorithm in one paragraph
 
-Version 5 uses one volatility-scaled drift score in `[-1, +1]`: the
-drift t-statistic, `tanh(t / sqrt(return count))`, with a Bartlett HAC
+Version 6 uses one volatility-scaled drift score in `[-1, +1]`: the
+drift t-statistic, `tanh(t / sqrt(62))` against the fixed reference of the 62
+returns in a 63-bar three-month chart, with a Bartlett HAC
 standard error including signed return correlations through
 `floor(sqrt(return count))`. Older returns fade with activity and local path
 efficiency. Regression, efficiency and range remain visible diagnostics and
 do not vote. A directional call still needs score ≥ 0.25 and drift t ≥ 1.96;
 a label holds while score ≥ 0.15 and t ≥ 1.0 within 10 bars (`held: true`).
-Confidence is `strong` at score ≥ 0.45. This strength is not a probability.
-Short-window and Philippine-stock performance have not been validated; this is
-not a forecast.
+Confidence is `strong` at score ≥ 0.45. The fixed reference keeps those bands
+meaningful on 1mo, 1yr, 2y and 5y charts as well as three-month charts. This
+strength is not a probability. Short-window and Philippine-stock performance
+have not been validated; this is not a forecast.
 
 The full rationale, the backtest findings and the caveats are in the header
 comment of `trend.js`.
@@ -68,7 +70,7 @@ comment of `trend.js`.
 
 ```sh
 python3 export/verify_parity.py
-# 411 classify cases, 376 onset cases, 376 calendar-month onset cases, 0 mismatches
+# 414 classify cases, 379 onset cases, 379 calendar-month onset cases, 0 mismatches
 ```
 
 The test builds random series (up, down, flat, chop, tie-heavy, spiky;

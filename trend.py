@@ -7,7 +7,7 @@ a thin PSE name's 38, a fund's 65). Volume is accepted for API compatibility
 but does not vote. The badge describes the drawn window's directional evidence.
 The score is not a probability or a forecast.
 
-Version 5 (2026-12-17)
+Version 6 (2026-12-24)
 ----------------------
 The classifier derives its decision from one signal: drift measured in the
 series' own volatility units. A Bartlett HAC standard error adjusts for signed
@@ -15,11 +15,17 @@ return correlations through a sample-size-based cap, including correlations
 after a weak lag. The estimate cannot give more evidence than independent
 returns would give.
 
-The score is `tanh(t / sqrt(m))`; the other measurements are diagnostics only.
-The regression diagnostic is also normalized by realized volatility, replacing
-the old fixed percentage-move scale. No ticker-specific settings, external
-training, or asset-class assumptions are used. The score is not a probability
-and the label is not a forecast.
+The score is `tanh(t / sqrt(SCORE_RETURNS))`, with a fixed 62-return reference
+(the return count of the validated 63-bar three-month chart); the other
+measurements are diagnostics only. Dividing by the drawn window's own return
+count made the fixed score gate horizon-dependent: a five-year chart needed
+|t| ≈ 9.03 to reach ±0.25, while a one-month chart needed only ≈ 1.17. Against
+the fixed reference, ±0.25 and ±0.15 keep the same meaning on 1mo, 1yr, 2y and
+5y charts; the HAC t-statistic and its small-sample correction still adapt to
+the supplied series. The regression diagnostic is also normalized by realized
+volatility, replacing the old fixed percentage-move scale. No ticker-specific
+settings, external training, or asset-class assumptions are used. The score is
+not a probability and the label is not a forecast.
 
 Entry and hold bands still require both score and statistical evidence. A hold
 label is recovered from the same series' recent prefixes, so the call remains
@@ -58,6 +64,13 @@ WEIGHTS = {
     "efficiency": 0.20,
     "range": 0.15,
 }
+
+# Fixed reference for the score denominator: the 62 returns of the validated
+# 63-bar three-month chart. The HAC t already carries the window's own
+# volatility and autocorrelation; dividing it by sqrt(window returns) as well
+# made the fixed ±0.25 / ±0.15 gates unreachable on 1yr, 2y and 5y charts.
+# See "Version 6" above.
+SCORE_RETURNS = 62
 
 # The two bands (see "Fix 1" and "Fix 4").
 ENTER_SCORE = 0.25
@@ -237,11 +250,11 @@ def _evaluate(closes):
     rng = _rng(closes)
     raw = {"momentum": momentum, "trend": trend,
            "efficiency": efficiency, "range": rng}
-    # One decision signal: drift measured in this series' own volatility units.
-    # The diagnostics remain visible, but fixed feature weights no longer vote.
-    m = max(1, len(closes) - 1)
+    # One decision signal: drift measured in this series' own volatility units,
+    # on the fixed three-month reference scale so the bands mean the same on
+    # every chart span. Diagnostics remain visible; fixed weights no longer vote.
     score = (math.copysign(1.0, t) if t is not None and math.isinf(t)
-             else math.tanh(t / math.sqrt(m)) if t is not None else 0.0)
+             else math.tanh(t / math.sqrt(SCORE_RETURNS)) if t is not None else 0.0)
     return _clamp(score), t, raw, r2
 
 

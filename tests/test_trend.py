@@ -50,7 +50,7 @@ class TrendConsistencyTests(unittest.TestCase):
         self.assertNotEqual(server.CRYPTO_KEY, "crypto:bullish")
         # Earlier sweeps must not be served.
         for key in (server.BULLISH_KEY, server.RECENT_KEY, server.CRYPTO_KEY):
-            self.assertTrue(key.endswith(":t5"), key)
+            self.assertTrue(key.endswith(":t6"), key)
 
 
 class DriftWeightTests(unittest.TestCase):
@@ -98,7 +98,7 @@ class EvidenceTests(unittest.TestCase):
              mock.patch.object(trend, "_effr", return_value=1.0), \
              mock.patch.object(trend, "_rng", return_value=1.0):
             score, _, _, _ = trend._evaluate([100.0] * 20)
-        self.assertAlmostEqual(score, math.tanh(2.0 / math.sqrt(19)))
+        self.assertAlmostEqual(score, math.tanh(2.0 / math.sqrt(trend.SCORE_RETURNS)))
 
     def test_random_walks_are_rarely_labelled(self):
         for n in (8, 20, 63, 92):
@@ -111,7 +111,7 @@ class EvidenceTests(unittest.TestCase):
 
     def test_rhythm_after_a_zero_correlation_lag_reduces_evidence(self):
         rhythm = [1, 0, 1, 0, 1, 0, 1, 0, -1, 0, -1, 0, -1, 0, -1, 0] * 6
-        closes = from_log_returns(0.0018 + 0.01 * value for value in rhythm)
+        closes = from_log_returns(0.0014 + 0.01 * value for value in rhythm)
         with mock.patch.object(trend.math, "isqrt", return_value=0):
             independent = trend.classify(closes)
         call = trend.classify(closes)
@@ -301,6 +301,43 @@ class PullbackTests(unittest.TestCase):
         run = onset.onset(stamps, self.FADE, [0.0] * len(self.FADE))
         self.assertIsNotNone(run)
         self.assertTrue(run["pullback"])
+
+
+class HorizonTests(unittest.TestCase):
+    """Version 6: the score bands mean the same on every chart span."""
+
+    def test_score_and_bands_do_not_depend_on_window_length(self):
+        with mock.patch.object(trend, "_stats", return_value=(None, 2.5)), \
+             mock.patch.object(trend, "_regr2", return_value=(None, None)), \
+             mock.patch.object(trend, "_effr", return_value=None), \
+             mock.patch.object(trend, "_rng", return_value=None):
+            for n in (20, 63, 252, 504, 1260):
+                with self.subTest(bars=n):
+                    closes = [100.0] * n
+                    score, t, _, _ = trend._evaluate(closes)
+                    self.assertAlmostEqual(
+                        score, math.tanh(2.5 / math.sqrt(trend.SCORE_RETURNS)))
+                    self.assertEqual(trend.classify(closes)["label"], "bullish")
+
+    def test_a_long_window_with_modest_drift_earns_a_label(self):
+        rng = random.Random(11)
+        closes = [100.0]
+        for _ in range(1259):
+            closes.append(closes[-1] * math.exp(0.001 + rng.gauss(0, 0.01)))
+        call = trend.classify(closes)
+        self.assertEqual(call["label"], "bullish")
+        self.assertGreaterEqual(call["score"], trend.ENTER_SCORE)
+        self.assertLess(call["score"], 1.0)
+        # The old window-scaled denominator gave this same t a score near 0.10.
+        self.assertLess(math.tanh(call["significance"] / math.sqrt(1259)),
+                        trend.ENTER_SCORE)
+
+    def test_a_long_random_walk_stays_neutral(self):
+        rng = random.Random(5)
+        closes = [100.0]
+        for _ in range(1259):
+            closes.append(closes[-1] * math.exp(rng.gauss(0, 0.01)))
+        self.assertEqual(trend.classify(closes)["label"], "neutral")
 
 
 class RealTimeTests(unittest.TestCase):

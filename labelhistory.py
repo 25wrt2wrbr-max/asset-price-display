@@ -83,7 +83,7 @@ def history(symbol: str, fresh: bool = False) -> dict:
     """`build`, memoised for an hour under its own key. `fresh` drops the
     memo first: the page asks for that when its badge no longer matches the
     strip's newest label."""
-    key = f"labelhistory:windows-v5:{symbol.strip().upper()}"
+    key = f"labelhistory:windows-v6:{symbol.strip().upper()}"
     if fresh:
         with S._cache_lock:
             S._cache.pop(key, None)

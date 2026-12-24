@@ -88,9 +88,9 @@ class NasdaqFallbackAndBreakerTests(unittest.TestCase):
         self.assertLess(calls, 15)
 
     def test_chart_route_uses_nasdaq_fallback_on_upstream_error(self):
-        today = dt.date(2026, 11, 20)
+        today = dt.date.today()
         rows = []
-        for i in range(90):
+        for i in range(120):
             day = today - dt.timedelta(days=120 - i)
             if day.weekday() < 5:
                 rows.append({"date": day.strftime("%m/%d/%Y"),

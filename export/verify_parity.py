@@ -91,6 +91,15 @@ def main() -> int:
             closes.append(closes[-1] * math.exp(value))
         cases.append({"closes": closes, "volumes": None})
 
+    # Long-span cases: the 1yr, 2y and 5y chart windows.
+    for n, drift in ((252, 0.0012), (504, 0.001), (1260, 0.0008)):
+        rnd = random.Random(7000 + n)
+        long_closes = [100.0]
+        for _ in range(n - 1):
+            long_closes.append(
+                round(long_closes[-1] * math.exp(drift + rnd.gauss(0, 0.01)), 4))
+        cases.append({"closes": long_closes, "volumes": None})
+
     cases_path = os.path.join(HERE, ".cases.json")
     js_out_path = os.path.join(HERE, ".js_out.json")
     with open(cases_path, "w") as fh:

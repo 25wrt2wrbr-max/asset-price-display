@@ -592,7 +592,7 @@ def shelf_universe(shelf: dict | None) -> tuple[list[dict], bool]:
 HEALTH_ORDER = ("US", "Philippines", "Crypto", "US Treasury",
                 "Philippine bond", "Philippine fund", "Ondo portfolio",
                 "Ondo yield fund")
-HEALTH_HISTORY_KEY = "recent:health-history:v2:t5"
+HEALTH_HISTORY_KEY = "recent:health-history:v2:t6"
 HEALTH_HISTORY_DAYS = 60
 
 

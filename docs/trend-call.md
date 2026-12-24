@@ -875,6 +875,32 @@ windows per asset from the October 30 Yahoo history, Bitcoin, Ethereum and
 Dogecoin stayed neutral in both versions. The entry and hold thresholds have
 the same values in both versions.
 
+**Version 6 (2026-12-24).** The score denominator is now `sqrt(62)` — the 62
+returns of the validated 63-bar three-month chart — instead of
+`sqrt(return_count)`. The HAC t-statistic already carries the window's own
+volatility and autocorrelation; dividing by the window's return count as well
+made the fixed ±0.25 entry and ±0.15 hold score gates horizon-dependent. On a
+2y window a label needed |t| ≥ 5.71, on a 5y window |t| ≥ 9.03, while the
+largest |t| in the saved history was near 4.2. All other rules, thresholds and
+the Student-t small-sample correction are unchanged.
+
+Replay over `research/market-history.json.gz` (74 assets, calendar-month
+windows, every fifth bar, 2006–2026):
+
+| Span | Labelled | Bullish | Bearish | Changes per 100 bars |
+|---|---:|---:|---:|---:|
+| 1mo | 6.22% | 4.09% | 2.12% | 1.472 |
+| 3mo | 5.55% | 4.00% | 1.55% | 0.665 |
+| 1yr | 5.76% | 4.68% | 1.08% | 0.284 |
+| 2y | 6.15% | 5.37% | 0.78% | 0.190 |
+| 5y | 8.12% | 8.05% | 0.07% | 0.114 |
+
+The same replay before version 6 gave 7.74% on 1mo, 5.40% on 3mo, 0.01% on
+1yr, 0.00% on 2y and 0.00% on 5y. The 5y bullish skew reflects the rising
+survivor universe over long windows, not a forecast; long windows change
+labels slowly. Cache keys moved to `:t6` and `labelhistory:windows-v6` so
+earlier verdicts cannot seed current rows. Version 6 has no holdout audit yet.
+
 **The badge describes the observed price trend, not a forecast, probability,
 or buy recommendation.** Version 1 lives on, frozen, as `trend_v1.py`, only
 because the research models were fitted on its score scale. Details are in

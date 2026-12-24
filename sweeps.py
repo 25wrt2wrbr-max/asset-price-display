@@ -56,7 +56,7 @@ _bullish_thread: threading.Thread | None = None
 # The sweep's disk-cache key. Not through `cached()` -- the sweeper owns its own
 # schedule -- so it is filed by hand under this one synthetic key, and
 # `seed_bullish` is its reader.
-BULLISH_KEY = "bullish:scan:v3:t5"  # See CRYPTO_KEY.
+BULLISH_KEY = "bullish:scan:v3:t6"  # See CRYPTO_KEY.
 
 
 def seed_bullish() -> None:
@@ -274,12 +274,12 @@ def start_bullish_refresh() -> None:
 # v4 keeps only the falling-yield rows, so a copy stored before that rule
 # change cannot put a bearish tenor back on the table. v3 stored the displayed
 # bond-price direction, v2 the yield's own.
-# `:t5` -- scored by version 5 of the classifier (see CRYPTO_KEY). Older
+# `:t6` -- scored by version 6 of the classifier (see CRYPTO_KEY). Older
 # verdicts are not seeded as current rows.
 # v5 scans the Ondo shelf instead of a turnover ranking -- every stock and ETF
 # the shop lists plus its intelligent portfolios. The old v4 key is retained
 # for compatibility, but `seed_recent` never adopts pre-v3 classifier rows.
-RECENT_KEY = "recent:scan:v6:t5"
+RECENT_KEY = "recent:scan:v6:t6"
 # Previous key names remain importable, but are never used as cache sources.
 LEGACY_RECENT_KEY = "recent:scan:v4:t2"
 OLDER_RECENT_KEY = "recent:scan:v3:t2"

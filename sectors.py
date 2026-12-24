@@ -33,7 +33,7 @@ INDEXES = (
     ("PSE:M_O", "Mining & Oil"),
 )
 TTL = 900
-CACHE_KEY = "sectors:pse:v1:t5"
+CACHE_KEY = "sectors:pse:v1:t6"
 
 _lock = threading.Lock()
 _payload: dict = {"pending": True, "rows": [], "errors": {}}

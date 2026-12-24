@@ -17,7 +17,7 @@
  * `closes` is oldest-first. `volumes` is optional and accepted for
  * compatibility; it never votes.
  *
- * Version 5. The whole series given is the window -- every bar
+ * Version 6. The whole series given is the window -- every bar
  * the chart draws counts. Volatility and return rhythm are estimated from the
  * series itself. One volatility-scaled drift signal decides the label; the
  * other measurements remain diagnostics rather than fixed-weight voters.
@@ -27,8 +27,11 @@
  *     adaptive drift      HAC-corrected drift in this series' own volatility
  *     diagnostics         regression, efficiency and range
  *
- * The score is tanh(t / sqrt(return count)): drift in this asset's own
- * volatility units. Drift weights combine the oldest-bar ramp with a decay
+ * The score is tanh(t / sqrt(62)): drift in this asset's own volatility units,
+ * on the fixed reference of the 62 returns in a 63-bar three-month chart.
+ * The fixed reference keeps the ±0.25 and ±0.15 bands meaningful on 1mo,
+ * 1yr, 2y and 5y charts; dividing by the drawn window's own return count
+ * made long spans almost unable to earn a label. Drift weights combine the oldest-bar ramp with a decay
  * based on absolute returns, scaled by their mean and local efficiency, capped at
  * three units per bar. A Bartlett HAC standard error includes all signed
  * autocovariances through floor(sqrt(return count)), up to the last available
@@ -66,6 +69,9 @@
     efficiency: 0.20,
     range: 0.15,
   };
+
+  // Fixed score denominator: the 62 returns of the validated 63-bar chart.
+  var SCORE_RETURNS = 62;
 
   // Entry and hold bands (see the header).
   var ENTER_SCORE = 0.25;
@@ -254,10 +260,9 @@
     var tr = regr2(closes);
     var raw = { momentum: s.momentum, trend: tr.score,
                 efficiency: effr(closes), range: rng(closes) };
-    var m = Math.max(1, closes.length - 1);
     var score = s.t === null || s.t === undefined ? 0.0
       : !isFinite(s.t) ? (s.t > 0 ? 1.0 : -1.0)
-      : Math.tanh(s.t / Math.sqrt(m));
+      : Math.tanh(s.t / Math.sqrt(SCORE_RETURNS));
     return { score: _clamp(score), t: s.t, raw: raw, r2: tr.r2 };
   }
 
@@ -603,6 +608,7 @@
       MIN_BARS: MIN_BARS,
       MIN_RETURNS: MIN_RETURNS,
       MIN_RETURNS_T: MIN_RETURNS_T,
+      SCORE_RETURNS: SCORE_RETURNS,
       ENTER_SCORE: ENTER_SCORE,
       ENTER_T: ENTER_T,
       HOLD_SCORE: HOLD_SCORE,

@@ -177,7 +177,7 @@ LEADERS_KEY = "markets:top"
 # pass, the row warmer and the route must all spell the crypto table's answer
 # this one way.
 # The suffix keeps sweeps scored by earlier classifiers out of current results.
-CRYPTO_KEY = "crypto:bullish:v3:t5"
+CRYPTO_KEY = "crypto:bullish:v3:t6"
 
 # The declared-record key (`diskcache.store_plain`) behind the browser's
 # watchlist, same naming reasoning: the warmer, the route, and the startup

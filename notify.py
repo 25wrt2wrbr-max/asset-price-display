@@ -89,7 +89,7 @@ def pse_session_status(now: float | None = None) -> dict:
 
 ALARMS_KEY = "alarms:v1"
 HISTORY_KEY = "alarms:history:v1"
-WATCH_STATE_KEY = "notify:watch_state:v1:t5"
+WATCH_STATE_KEY = "notify:watch_state:v1:t6"
 TREND_CHANGE_NOTIFY_INTERVAL = 24 * 60 * 60
 
 _APPLESCRIPT = (
