@@ -353,11 +353,10 @@ function snapAlarmTarget(data, target, mode) {
   return t;
 }
 
-/* ---- trailing neutral stop ----
-   A close alarm whose level follows the neutral flip price (flip.py) on the
-   side of the armed label: up for a bullish window, down for a bearish one.
-   It only ever moves one way, like a trailing stop. Twin of flip.stop_level
-   and the flipTrail branch in notify.py. */
+/* ---- neutral stop ----
+   A close alarm whose level is the neutral flip price (flip.py) on the side
+   of the armed label: it moves both ways as the flip level moves. Twin of
+   flip.stop_level and the flipTrail branch in notify.py. */
 const NEUTRAL_REACH = 2;
 const NEUTRAL_STEPS = 48;
 const NEUTRAL_GRID = 96;
@@ -646,9 +645,7 @@ function checkCloseAlarm(a, data, labelNow) {
       try {
         lvl = neutralStopLevel(closes, a.flipTrail);
       } catch {}
-      if (lvl !== null) {
-        a.target = a.flipTrail === "bullish" ? Math.max(a.target, lvl) : Math.min(a.target, lvl);
-      }
+      if (lvl !== null) a.target = lvl;
       met = gateOk && closeMeets(a.side, p.c, a.target);
     } else {
       met = a.trail ? trailStep(a, p.c, gateOk) : gateOk && closeMeets(a.side, p.c, a.target);
@@ -1082,7 +1079,7 @@ function bindAlarmForm() {
       input.value = String(a.target);
     }
     note.textContent = (a && a.flipTrail
-      ? `Neutral stop set at ${formatPrice(shown, d)}. It follows the neutral flip level, only moves ${a.flipTrail === "bullish" ? "up" : "down"}, and rings when a day closes at or past it.`
+      ? `Neutral stop set at ${formatPrice(shown, d)}. It is the neutral flip level, moves with it both ways, and rings when a day closes at or past it.`
       : `Alarm set at ${formatPrice(shown, d)}` +
       (a && a.target !== target ? " (snapped to a valid PSE tick)" : "") +
       (needLabel ? ` (only while currently labelled ${needLabel})` : "") +

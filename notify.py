@@ -318,12 +318,13 @@ def save_alarms(items) -> list[dict]:
                     a["target"] = max(a["target"], old["target"])
                     a["high"] = max(a["high"], old["high"])
             if same_flip and a["id"] not in rearm_ids:
-                if old.get("fired"):
+                # The level moves both ways with the flip price. Keep the
+                # server's level when this copy is behind the judged close.
+                old_after = old.get("afterT")
+                new_after = a.get("afterT")
+                if old.get("fired") or (old_after is not None and
+                        (new_after is None or new_after < old_after)):
                     a["target"] = old["target"]
-                elif a["flipTrail"] == "bullish":
-                    a["target"] = max(a["target"], old["target"])
-                else:
-                    a["target"] = min(a["target"], old["target"])
             if old and old.get("fired") and (
                 a["id"] in rearm_ids or (not same_dynamic and old.get("target") != a["target"])
             ):
@@ -504,10 +505,7 @@ def check_close_alarms(symbol: str, payload: dict) -> list[dict]:
                     except Exception as exc:      # noqa: BLE001
                         faults.note("notify.flip_stop", exc)
                     if lvl is not None:
-                        if base == "bullish":
-                            a["target"] = max(a["target"], lvl)
-                        else:
-                            a["target"] = min(a["target"], lvl)
+                        a["target"] = lvl
                     met = gate_ok and close_meets(a.get("side"), close, a["target"])
                 else:
                     met = gate_ok and (close < a["target"] if a.get("trail")
