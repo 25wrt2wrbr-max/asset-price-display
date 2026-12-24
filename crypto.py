@@ -406,7 +406,8 @@ def _is_trading(rows, now: float | None = None) -> bool:
     return now - close_ms / 1000.0 <= STALE_BAR_DAYS * 86400
 
 
-def _klines(ticker: str, interval: str, limit: int) -> list:
+def _klines(ticker: str, interval: str, limit: int,
+            end_time: int | None = None) -> list:
     # The ticker is quoted, not pasted: Binance lists pairs whose base asset is
     # not ASCII (`币安人生USDT`), and an unencoded name raises inside urllib, so
     # the pair read as an outage -- `coin()` said chartable and every bars
@@ -414,6 +415,8 @@ def _klines(ticker: str, interval: str, limit: int) -> list:
     # the server's chart URL does for a symbol.
     url = (f"{BINANCE_KLINES}?symbol={urllib.parse.quote(ticker, safe='')}"
            f"&interval={interval}&limit={int(limit)}")
+    if end_time is not None:
+        url += f"&endTime={int(end_time)}"
     rows = _get_json(url)
     if not isinstance(rows, list):
         raise CryptoError(f"unexpected klines payload for {ticker}")
@@ -475,6 +478,38 @@ def _kraken_rows(base: str, interval: str, limit: int) -> list:
     return out
 
 
+def _binance_bars(ticker: str, interval: str, limit: int) -> list:
+    """Up to `limit` newest Binance bars, paging backwards past its 1,000 cap.
+
+    Binance accepts at most 1,000 klines per request, so a five-year daily chart
+    (~1,830 bars) used to stop at 1,000 bars -- 2024-03-30 on SUI-USD (measured
+    2026-12-24), cutting off two years that the venue does have. Each page asks
+    for `endTime` one millisecond before the oldest bar already collected, so
+    pages meet without a duplicate or a gap. Stops as soon as a page comes back
+    short (the coin's launch or a listing cap), keeping the newest bar's forming
+    state intact.
+    """
+    if limit <= 1000:
+        return _klines(ticker, interval, limit)
+    rows: list = []
+    end: int | None = None
+    for _ in range(4):
+        want = min(1000, limit - len(rows))
+        if want <= 0:
+            break
+        page = _klines(ticker, interval, want, end_time=end)
+        if not page:
+            break
+        rows = page + rows
+        if len(page) < want:
+            break
+        try:
+            end = int(page[0][0]) - 1
+        except (IndexError, TypeError, ValueError):
+            break
+    return rows
+
+
 def _bars(resolved: dict, interval: str, limit: int) -> tuple[list, str]:
     """The newest bars for a coin, and the venue that answered: (rows, venue).
 
@@ -482,7 +517,7 @@ def _bars(resolved: dict, interval: str, limit: int) -> tuple[list, str]:
     Kraken when Binance's pair has stopped trading. When neither is trading, the
     dead Binance rows are handed back so the caller can say *how* old they are.
     """
-    rows = _klines(resolved["ticker"], interval, limit)
+    rows = _binance_bars(resolved["ticker"], interval, limit)
     if _is_trading(rows):
         return rows, "Binance"
     kraken = _kraken_rows(resolved["symbol"], interval, limit)
@@ -569,7 +604,7 @@ def chart(symbol: str, span: str, interval: str) -> dict:
         # drawn one: a calendar month runs to 31 days, and the window is cut by
         # month further down, not by this number.
         cover = (months or 0) * 31 if months else days
-        limit = min(1000, cover + onset.LEAN_HOLD_BARS)
+        limit = cover + onset.LEAN_HOLD_BARS
     rows, venue = _bars(resolved, source_interval, limit)
 
     if not _is_trading(rows):

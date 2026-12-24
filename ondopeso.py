@@ -32,7 +32,9 @@ import diskcache
 import faults
 import market_days
 import ondolist
+import onset
 import sourcestats
+import us_bars
 
 API = "https://app.ondo.finance/api/v2/"
 DAY = 86400
@@ -55,6 +57,18 @@ SCAN_SPREAD = 2 * 3600
 CHART_RESERVE = 25
 
 _local = threading.local()
+
+# Longer share histories for 2y/5y peso charts are fetched through the server's
+# Yahoo/Moli path (injected here to keep this module free of a cycle back into
+# server). None in standalone callers and tests, which keep the `us_bars` year.
+_share_fetcher = None
+SHARE_HISTORY_TTL = 3600
+
+
+def set_share_fetcher(fn) -> None:
+    """Register `fn(ticker, span) -> (stamps, closes)` for older share bars."""
+    global _share_fetcher
+    _share_fetcher = fn
 
 # The site's hourly limit, as last reported by its response headers.
 _limit_reset = 0.0
@@ -288,17 +302,102 @@ def _trading_days(rows: list[list]) -> list[list]:
     return out
 
 
+def _share_history(ticker: str, span: str) -> tuple[list, list] | None:
+    """`(stamps, closes)` for the underlying NYSE share, long spans included.
+
+    The recent sweep stores one year (`us_bars`), which fills a 3mo or 6mo
+    extension but stops short of `2y` and `5y`. For those, ask the server's
+    Yahoo/Moli path for the share's own longer daily history and keep it an hour
+    (old daily closes do not change). A failed fetch falls back to the stored
+    year rather than inventing or dropping the older stretch.
+    """
+    if span not in ("2y", "5y") or _share_fetcher is None:
+        return None
+    key = f"ondo:share-history:{ticker}:{span}"
+    stored = diskcache.load(key)
+    if stored and time.time() - stored[0] <= SHARE_HISTORY_TTL:
+        return stored[1]
+    try:
+        result = _share_fetcher(ticker, span)
+    except Exception as exc:
+        faults.note("ondo share history", exc)
+        return None
+    if not result or not result[0]:
+        return None
+    diskcache.store(key, list(result))
+    return result
+
+
+def _underlying_extension(ticker: str, rows: list[list],
+                          cutoff: int, span: str = "3mo") -> tuple[list[list], dict | None]:
+    """Daily share closes older than Ondo's own history, level-matched at the join.
+
+    Ondo publishes `primaryMarketPrice` only from a token's launch day, so a
+    newly listed token (WEN, 2026-09-09) cannot fill a six-month chart on its
+    own. The underlying NYSE listing has the earlier daily closes in the year
+    the recent sweep already stores (`us_bars`), or in Yahoo's longer history
+    for a 2y/5y chart. One ratio at the first Ondo day puts the two on one
+    scale: every move inside the earlier stretch is the share's own, and the
+    join has no step. No ratio is guessed when Yahoo has no close on the first
+    Ondo day, or when the two disagree by more than a factor of two.
+    """
+    if not rows:
+        return rows, None
+    longer = _share_history(ticker, span)
+    if longer is not None:
+        stamps, closes = longer
+    else:
+        record = us_bars.get(ticker)
+        if record is None:
+            return rows, None
+        stamps, closes, _vols, _meta = us_bars.series(record)
+    yahoo: dict[int, float] = {}
+    for stamp, close in zip(stamps, closes):
+        day = int(stamp) // DAY * DAY
+        if isinstance(close, (int, float)) and close > 0:
+            yahoo[day] = float(close)
+    first = rows[0][0]
+    anchor = yahoo.get(first)
+    if not anchor or anchor <= 0:
+        return rows, None
+    factor = rows[0][1] / anchor
+    if not 0.5 <= factor <= 2.0:
+        return rows, None
+    older = [[day, round(price * factor, 8)]
+             for day, price in sorted(yahoo.items())
+             if cutoff <= day < first]
+    if not older:
+        return rows, None
+    return older + rows, {
+        "bars": len(older),
+        "from": time.strftime("%Y-%m-%d", time.gmtime(older[0][0])),
+        "to": time.strftime("%Y-%m-%d", time.gmtime(first)),
+        "underlying": ticker,
+        "source": "Yahoo share price",
+        "factor": round(factor, 8),
+    }
+
+
 def bars(ticker: str, span: str, interval: str, now: float) -> tuple[dict, list]:
     """The dollar card and bars, in the shape `phpcoins` prices in pesos."""
     rows = _history(ticker)
     fund = ticker in FUNDS
     today = int(now) // DAY * DAY
-    if not fund and saved_listing().get(ticker, [""])[0].startswith("assets/"):
+    share_token = bool(not fund
+                       and saved_listing().get(ticker, [""])[0].startswith("assets/"))
+    if share_token:
         rows = _trading_days(rows)
         if not rows:
             raise Unavailable(f"app.ondo.finance listed no {ticker} trading day.")
     if rows[-1][0] < _oldest_current(fund, today):
         raise Unavailable(f"app.ondo.finance has no current {ticker} price.")
+    cover = crypto.RANGE_DAYS.get(span, crypto.RANGE_DAYS["3mo"])
+    months = crypto.RANGE_MONTHS.get(span)
+    cutoff = (onset.months_back(int(now), months) if months
+              else today - cover * DAY)
+    extended = None
+    if share_token and interval == "1d" and rows[0][0] > cutoff:
+        rows, extended = _underlying_extension(ticker, rows, cutoff, span)
     out = [{"t": t, "c": c, "v": 0} for t, c in rows]
     if interval == "1wk":
         weeks = {}                  # stamped on the Monday, priced by the last day
@@ -308,7 +407,6 @@ def bars(ticker: str, span: str, interval: str, now: float) -> tuple[dict, list]
         out = list(weeks.values())
     else:
         # The drawn window plus the bars the steadiness reading looks back over.
-        cover = crypto.RANGE_DAYS.get(span, crypto.RANGE_DAYS["3mo"])
         out = out[-(cover + 100):]
     if ticker == "USDY":
         name, kind = FUNDS[ticker], "CRYPTOCURRENCY"
@@ -321,4 +419,6 @@ def bars(ticker: str, span: str, interval: str, now: float) -> tuple[dict, list]
             name += " (Ondo Tokenized)"
     card = {"name": name + " USD", "source": "Ondo", "type": kind,
             "liveLastBar": bool(not fund and interval != "1wk" and rows[-1][0] == today)}
+    if extended:
+        card["extended"] = extended
     return card, out

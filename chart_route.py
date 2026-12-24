@@ -109,6 +109,39 @@ def retry_sparse_research(symbol, data, answer, refs, now, fetch_pse, fetch_pse_
     return answer
 
 
+def coverage(points: list, span: str, interval: str, now: float) -> dict | None:
+    """How much of the requested span the drawn bars actually cover.
+
+    A source whose history starts later than the requested window (a newly
+    tokenized asset, a recent IPO, a venue's bar cap) used to draw a shorter
+    line under a "six-month move" headline. Ship the comparison so the page
+    names the real history instead of claiming a range the bars do not reach.
+    A few days of slack absorb weekends and holidays at the boundary.
+    """
+    months = S.SPAN_MONTHS.get(span)
+    if not months or not points:
+        return None
+    try:
+        first = int(points[0]["t"])
+        last = int(points[-1]["t"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    cutoff = onset_module.months_back(int(now), months)
+    start_day = onset_module.day_start(first)
+    end_day = onset_module.day_start(last)
+    slack = (10 if interval == "1wk" else 4) * onset_module.DAY
+    span_days = onset_module.DAY
+    return {
+        "requested": span,
+        "requestedFrom": time.strftime("%Y-%m-%d", time.gmtime(cutoff)),
+        "from": time.strftime("%Y-%m-%d", time.gmtime(start_day)),
+        "to": time.strftime("%Y-%m-%d", time.gmtime(end_day)),
+        "short": first > cutoff + slack,
+        "days": max(0, int(round((end_day - start_day) / span_days))),
+        "requestedDays": max(0, int(round((end_day - cutoff) / span_days))),
+    }
+
+
 def turn_evidence(stamps, closes, volumes, since, days, months, want):
     """Read the first labelled bar with its own historical window."""
     if since not in stamps:
@@ -605,6 +638,7 @@ def chart_data(symbol: str, span: str, interval: str) -> dict:
     out["flip"] = flip_levels if call is not None else None
     out["range"] = span
     out["interval"] = interval
+    out["coverage"] = coverage(points, span, interval, time.time())
     # Finished PSE session volumes in pesos: close times shares traded.
     # Use the current session clock on every read. Compute before adding the
     # exchange's live price so the daily closes and volumes stay aligned.

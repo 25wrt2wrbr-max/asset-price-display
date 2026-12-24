@@ -285,6 +285,35 @@ class FreshnessTests(Base):
         self.assertEqual(crypto.last_bar_date([bar]), "2024-02-20")
 
 
+class LongHistoryTests(Base):
+    """A five-year daily chart needs more than Binance's 1,000-bar page."""
+
+    def test_a_five_year_chart_pages_back_past_the_1000_bar_cap(self):
+        rows = _binance_series(1500, 1.0, _today_open_s() * 1000)
+
+        def klines(url):
+            if not url.startswith(crypto.BINANCE_KLINES):
+                return wire(url)
+            wire.calls.append(url)
+            query = urllib.parse.parse_qs(url.split("?", 1)[1])
+            end = int(query["endTime"][0]) if "endTime" in query else None
+            wanted = rows if end is None else [r for r in rows if r[0] < end]
+            return wanted[-int(query["limit"][0]):]
+
+        wire = self.wired(
+            klines={"SUIUSDT": rows}, pairs=("SUIUSDT",),
+            markets=[{"symbol": "sui", "name": "Sui", "market_cap_rank": 50,
+                      "id": "sui"}])
+        with mock.patch.object(crypto, "_get_json", side_effect=klines):
+            data = crypto.chart("SUI-USD", "5y", "1d")
+        pts = data["points"]
+        self.assertEqual(len(pts), 1500)
+        self.assertEqual(pts[0]["t"], rows[0][0] // 1000)
+        calls = [url for url in wire.calls if url.startswith(crypto.BINANCE_KLINES)]
+        self.assertGreaterEqual(len(calls), 2)
+        self.assertTrue(all("endTime=" in url for url in calls[1:]))
+
+
 class TickerEncodingTests(Base):
     """Binance lists pairs whose base asset is not ASCII (`币安人生USDT`)."""
 

@@ -608,6 +608,24 @@ function drawRangeChips() {
   for (const b of box.querySelectorAll("button[data-range]")) {
     b.setAttribute("aria-pressed", String(b.dataset.range === cur));
   }
+  if (typeof state !== "undefined" && state.data) markShortRange(state.data);
+}
+
+/* A range the source cannot fill carries a star on its chip and says where the
+   history begins, so the button never promises six months of a 3-month series. */
+function markShortRange(d) {
+  const box = document.getElementById("rangeChips");
+  if (!box) return;
+  const cov = d && d.coverage;
+  for (const b of box.querySelectorAll("button[data-range]")) {
+    const isShort = Boolean(cov && cov.short && b.dataset.range === cov.requested);
+    b.classList.toggle("short-range", isShort);
+    const words = typeof SPAN_WORDS !== "undefined" && SPAN_WORDS[b.dataset.range]
+      ? SPAN_WORDS[b.dataset.range].toLowerCase() : b.dataset.range;
+    b.title = "Redraw this chart over " + words
+      + (isShort ? `. History starts ${cov.from}; the full range is not available` : "")
+      + ". Tables still use their own scan windows.";
+  }
 }
 
 function wireReminderForm() {

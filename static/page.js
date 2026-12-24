@@ -79,6 +79,22 @@ function fillAssetMeta(d) {
     more.push(`bars before ${d.preipo.anchor} via ${d.preipo.venue},`
       + (Number.isFinite(price) ? ` scaled to the $${price.toFixed(2)} IPO price` : " rescaled"));
   }
+  // Ondo prints its own token price only from the launch day. Earlier bars are
+  // the underlying share's closes, scaled once at the join and priced in pesos
+  // with the same daily rate; name them so two feeds are never read as one.
+  if (d.extended && d.extended.bars) {
+    const ext = d.extended;
+    more.push(`${ext.bars} bars before ${ext.to} are ${ext.underlying} share prices via ${ext.source},`
+      + " scaled to meet Ondo's first price");
+  }
+  // A source with less history than the range asked for must say how far back
+  // the line really reaches, rather than letting the range button claim more.
+  if (d.coverage && d.coverage.short) {
+    const cov = d.coverage;
+    const months = Math.max(1, Math.round(cov.days / 30.44));
+    more.push(`${cov.requested} starts ${cov.from}; ${months} ${months === 1 ? "month" : "months"}`
+      + ` of history available (${cov.days} days)`);
+  }
   // The newest bar is not always a closing price: it can be the price trading
   // now or the last extended-hours print. Name which, so the hero figure is
   // never read as a settled close it is not. A payload from before this field
@@ -148,6 +164,7 @@ function fillAssetMeta(d) {
       el.assetAbout.hidden = true;
     }
   }
+  if (typeof markShortRange === "function") markShortRange(d);
 }
 
 /* Text the live clock is allowed to leave stale. The dollar print, the
@@ -239,16 +256,20 @@ function renderAll(opts = {}) {
     // why a rising yield is bearish.
     const isYield = Boolean(d.yieldSeries || d.unit === "%");
     el.heroDelta.hidden = false;
-    el.heroDelta.title = isYield
-      ? `${SPAN_WORDS[RANGE] || "Window"} move in the plotted yield, ${from} to the latest bar`
-      : `${SPAN_WORDS[RANGE] || "Window"} change, ${from} to the latest close`;
+    const short = Boolean(d.coverage && d.coverage.short);
+    el.heroDelta.title = short
+      ? `Move over available history, ${from} to the latest bar (no older bars from this source)`
+      : isYield
+        ? `${SPAN_WORDS[RANGE] || "Window"} move in the plotted yield, ${from} to the latest bar`
+        : `${SPAN_WORDS[RANGE] || "Window"} change, ${from} to the latest close`;
 
     const amount = isYield
       ? `${up ? "+" : "−"}${nf(digitsFor(d)).format(Math.abs(diff))} pt`
       : formatDelta(diff, v);
     const words = SPAN_WORDS[RANGE];
-    const labelText =
-      `${isYield ? "yield move" : words ? words.toLowerCase() + " move" : "window move"}, since ${from}`;
+    const labelText = short
+      ? `available history since ${from}`
+      : `${isYield ? "yield move" : words ? words.toLowerCase() + " move" : "window move"}, since ${from}`;
     // Reuse the three nodes on a live tick. Building them again every half
     // minute allocates for a line whose shape never changes.
     let glyph = el.heroDelta.querySelector("[data-delta='g']");

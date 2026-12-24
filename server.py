@@ -116,6 +116,7 @@ import markets
 import nasdaq_bars
 import ondo
 import ondolist
+import ondopeso
 import onset as onset_module
 import phfunds
 import probability
@@ -126,6 +127,19 @@ import recent
 import research_judgment
 import trend
 import tv
+
+
+def _ondo_share_history(ticker: str, span: str):
+    """Older NYSE share closes for a 2y/5y Ondo peso chart, via Yahoo/Moli."""
+    url = chart_key(ticker, FETCH_SPAN.get(span, span), "1d")
+    slim = yahoo_chart(url, ticker, span, "1d")
+    points = slim.get("points") or []
+    return ([p["t"] for p in points], [p["c"] for p in points])
+
+
+# The dollar side of a peso token can reach further back than Ondo's own
+# `primaryMarketPrice` history (`ondopeso`), using the underlying share's closes.
+ondopeso.set_share_fetcher(_ondo_share_history)
 
 
 if __name__ == "__main__":

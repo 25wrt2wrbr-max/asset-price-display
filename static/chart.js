@@ -367,6 +367,11 @@ function bindChartSwipe(capture, symbol, clearMeasure) {
   }, {passive: false});
 }
 
+function rangeWords() {
+  return (typeof SPAN_WORDS !== "undefined" && SPAN_WORDS[RANGE]
+    ? SPAN_WORDS[RANGE].toLowerCase() : "three-month");
+}
+
 function drawChart(opts = {}) {
   if (opts.patch && tryPatchLiveChart()) return;
   const d = shownData();   // the peso copy when that view is on (static/peso.js)
@@ -426,7 +431,7 @@ function drawChart(opts = {}) {
     tabindex: "0",
     "aria-label": `${d.name} (${d.symbol}) daily closing ` +
                   (d.yieldSeries ? "yield in percent" : "price") +
-                  ", last three months. Use the table view for exact values. " +
+                  `, ${rangeWords()} window. Use the table view for exact values. ` +
                   "Arrow keys move between bars, Shift or Page Up and Page Down jump five, Home and End go to the ends.",
   });
 
@@ -877,7 +882,7 @@ function drawTable() {
   // screen-reader-clean twin of the chart, and its "Close" heading would
   // otherwise be the only thing that column ever said.
   const basis = BASIS_WORDS[d.lastBarBasis];
-  caption.textContent = `${d.name} (${d.symbol}) — daily closes, last three months.` +
+  caption.textContent = `${d.name} (${d.symbol}) — daily closes, ${rangeWords()} window.` +
     (basis
       ? ` The newest row is ${basis === "after-hours" ? "an" : "a"} ${basis} price, not a settled close.`
       : "") +

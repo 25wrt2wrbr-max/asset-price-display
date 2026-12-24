@@ -104,6 +104,18 @@ _BY_TENOR = {symbol.split(":")[-1]: symbol for symbol in SYMBOLS}
 # request; three hundred is comfortable and still one series.
 BARS = 300
 
+
+def _daily_count(days: int) -> int:
+    """Daily bars to ask the socket for, following the requested range.
+
+    `BARS = 300` covered a 3-month chart (~63 bars) plus a long "since when"
+    walk, but a 2y or 5y chart asked with the same constant stopped after about
+    1.2 years even though TradingView had the older daily yields. Ask for the
+    range's calendar days plus a holiday margin, capped at the socket's own
+    `pse.MAX_BARS`, and keep `BARS` as the floor for short ranges.
+    """
+    return min(pse.MAX_BARS, max(BARS, days + 20))
+
 # TradingView's spelling of a daily bar. The page's own charts use Yahoo's
 # "1d", and the two are the same thing.
 INTERVAL = "1D"
@@ -320,7 +332,7 @@ def chart(symbol: str, span: str = "3mo", interval: str = "1d") -> dict:
 
     days = pse.RANGE_DAYS.get(span, pse.RANGE_DAYS["3mo"])
     weekly = interval == "1wk"
-    count = max(60, days // 7 + 8) if weekly else BARS
+    count = max(60, days // 7 + 8) if weekly else _daily_count(days)
 
     bars, age = cached_bars(canonical_symbol)
     stale = 0
@@ -365,7 +377,7 @@ def charts_many(symbols: list[str], span: str = "3mo",
 
     days = pse.RANGE_DAYS.get(span, pse.RANGE_DAYS["3mo"])
     weekly = interval == "1wk"
-    count = max(60, days // 7 + 8) if weekly else BARS
+    count = max(60, days // 7 + 8) if weekly else _daily_count(days)
 
     series: dict[str, list[dict]] = {}
     ages: dict[str, float] = {}

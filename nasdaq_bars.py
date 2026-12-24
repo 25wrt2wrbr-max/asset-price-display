@@ -44,7 +44,7 @@ TICKER_RE = re.compile(r"^[A-Z]{1,5}([.-][A-Z])?$")
 HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; asset-price-display)",
            "Accept": "application/json"}
 SOURCE = "Nasdaq"
-SPAN_MONTHS = {"1mo": 1, "3mo": 3, "6mo": 6, "1y": 12}
+SPAN_MONTHS = {"1mo": 1, "3mo": 3, "6mo": 6, "1y": 12, "2y": 24, "5y": 60}
 
 
 def fetch_json(url: str) -> dict:
