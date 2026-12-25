@@ -1,0 +1,191 @@
+{
+  "method": {
+    "market": "PSE only",
+    "cost_round_trip": 1.2,
+    "spans": {
+      "1mo": 21,
+      "3mo": 63,
+      "6mo": 126,
+      "1y": 252,
+      "2y": 504,
+      "5y": 1260
+    },
+    "step": 21,
+    "training": "5-year rolling; 30-sample minimum",
+    "selection": "per-series 70th percentile prior probabilities",
+    "exit": "fixed horizon close",
+    "survivorship": "current PSE listings"
+  },
+  "datasets": {
+    "1mo": {
+      "assets": 235,
+      "bull": {
+        "n": 270,
+        "win_rate": 0.4444,
+        "payoff": 0.9437,
+        "profit_factor": 0.7549,
+        "expectancy_R": -0.1362,
+        "mean_net_pct": -8.1372
+      },
+      "bear": {
+        "n": 790,
+        "win_rate": 0.3494,
+        "payoff": 1.2418,
+        "profit_factor": 0.6668,
+        "expectancy_R": -0.2168,
+        "mean_net_pct": -12.8791
+      },
+      "both": {
+        "n": 1060,
+        "win_rate": 0.3736,
+        "payoff": 1.1516,
+        "profit_factor": 0.6868,
+        "expectancy_R": -0.1962,
+        "mean_net_pct": -11.6713
+      },
+      "always_long": {
+        "n": 13749,
+        "win_rate": 0.377,
+        "payoff": 1.3032,
+        "profit_factor": 0.7885,
+        "expectancy_R": -0.1317,
+        "mean_net_pct": -0.9978
+      }
+    },
+    "3mo": {
+      "assets": 232,
+      "bull": {
+        "n": 332,
+        "win_rate": 0.4247,
+        "payoff": 1.227,
+        "profit_factor": 0.9058,
+        "expectancy_R": -0.0542,
+        "mean_net_pct": -2.9158
+      },
+      "bear": {
+        "n": 557,
+        "win_rate": 0.3393,
+        "payoff": 1.2767,
+        "profit_factor": 0.6557,
+        "expectancy_R": -0.2275,
+        "mean_net_pct": -13.2053
+      },
+      "both": {
+        "n": 889,
+        "win_rate": 0.3712,
+        "payoff": 1.2483,
+        "profit_factor": 0.7369,
+        "expectancy_R": -0.1654,
+        "mean_net_pct": -9.3626
+      },
+      "always_long": {
+        "n": 12741,
+        "win_rate": 0.3825,
+        "payoff": 1.3793,
+        "profit_factor": 0.8543,
+        "expectancy_R": -0.09,
+        "mean_net_pct": -1.1186
+      }
+    },
+    "6mo": {
+      "assets": 231,
+      "bull": {
+        "n": 160,
+        "win_rate": 0.5375,
+        "payoff": 2.3746,
+        "profit_factor": 2.7597,
+        "expectancy_R": 0.8138,
+        "mean_net_pct": 29.0162
+      },
+      "bear": {
+        "n": 212,
+        "win_rate": 0.4623,
+        "payoff": 1.1403,
+        "profit_factor": 0.9803,
+        "expectancy_R": -0.0106,
+        "mean_net_pct": -0.5404
+      },
+      "both": {
+        "n": 372,
+        "win_rate": 0.4946,
+        "payoff": 1.5699,
+        "profit_factor": 1.5365,
+        "expectancy_R": 0.2711,
+        "mean_net_pct": 12.1721
+      },
+      "always_long": {
+        "n": 11331,
+        "win_rate": 0.382,
+        "payoff": 1.4655,
+        "profit_factor": 0.906,
+        "expectancy_R": -0.0581,
+        "mean_net_pct": -0.9994
+      }
+    },
+    "1y": {
+      "assets": 224,
+      "bull": {
+        "n": 49,
+        "win_rate": 0.7959,
+        "payoff": 10.2463,
+        "profit_factor": 39.9604,
+        "expectancy_R": 7.9511,
+        "mean_net_pct": 78.1441
+      },
+      "bear": {
+        "n": 44,
+        "win_rate": 0.3182,
+        "payoff": 0.1882,
+        "profit_factor": 0.0878,
+        "expectancy_R": -0.6219,
+        "mean_net_pct": -63.5199
+      },
+      "both": {
+        "n": 93,
+        "win_rate": 0.5699,
+        "payoff": 1.0015,
+        "profit_factor": 1.327,
+        "expectancy_R": 0.1407,
+        "mean_net_pct": 11.1202
+      },
+      "always_long": {
+        "n": 8426,
+        "win_rate": 0.3877,
+        "payoff": 1.5596,
+        "profit_factor": 0.9876,
+        "expectancy_R": -0.0076,
+        "mean_net_pct": -0.188
+      }
+    },
+    "2y": {
+      "assets": 0,
+      "bull": {
+        "n": 0
+      },
+      "bear": {
+        "n": 0
+      },
+      "both": {
+        "n": 0
+      },
+      "always_long": {
+        "n": 0
+      }
+    },
+    "5y": {
+      "assets": 0,
+      "bull": {
+        "n": 0
+      },
+      "bear": {
+        "n": 0
+      },
+      "both": {
+        "n": 0
+      },
+      "always_long": {
+        "n": 0
+      }
+    }
+  }
+}

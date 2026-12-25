@@ -231,6 +231,25 @@ def chart(symbol: str, span: str, interval: str, now: float | None = None) -> di
     if found is None:
         return None
     card, bars = found
+    pre_rows: list[dict] = []
+    preipo_before = ""
+    preipo_source = ""
+    if ondo == "ANT" and interval == "1d" and bars:
+        # Ondo's ANT token launched with the Nasdaq listing, so its own history
+        # starts on 2026-11-19. The local CSV carries Anthropic's equivalent
+        # share prices from before the listing; priced in pesos at each day's
+        # USD/PHP rate, they become the same series as every other Ondo bar.
+        import preipo
+        first = bars[0]["t"] // DAY * DAY
+        pre_rows = [row for row in preipo.csv_rows(ondo)
+                    if _stamp(row["day"]) < first]
+        if pre_rows:
+            pre = [{"t": _stamp(row["day"]), "c": row["c"], "v": 0}
+                   for row in pre_rows]
+            bars = pre + bars
+            preipo_before = datetime.datetime.fromtimestamp(
+                first, datetime.timezone.utc).date().isoformat()
+            preipo_source = preipo.CSV_FILE.name
     traded = card["source"] == "Coins.ph"       # already in pesos
     today = int(now) // DAY * DAY
     closes_on = [_rate_day(bar["t"], interval, today) for bar in bars]
@@ -250,9 +269,23 @@ def chart(symbol: str, span: str, interval: str, now: float | None = None) -> di
     if interval != "1wk":
         months = crypto.RANGE_MONTHS.get(span)
         if months:
-            drawn = onset.window_now([b["t"] for b in peso], len(peso) - 1, months=months)
+            drawn = onset.window([b["t"] for b in peso], len(peso) - 1,
+                                 int(now), months=months)
             cut = drawn[0] if drawn else 0
     tail, shown = peso[:cut], peso[cut:]
+    preipo_meta = None
+    if pre_rows:
+        import preipo
+        shown_days = {b["t"] for b in shown}
+        drawn_pre = [r for r in pre_rows if _stamp(r["day"]) in shown_days]
+        preipo_meta = {
+            "bars": len(drawn_pre),
+            "from": drawn_pre[0]["day"] if drawn_pre else None,
+            "to": drawn_pre[-1]["day"] if drawn_pre else None,
+            "tail": len(pre_rows) - len(drawn_pre),
+            "source": preipo_source,
+            "note": preipo.csv_note(drawn_pre, preipo_before, in_pesos=True),
+        }
     points = [{"t": b["t"], "c": b["c"]} for b in shown]
     volumes = [b["v"] for b in shown]
     try:
@@ -285,4 +318,6 @@ def chart(symbol: str, span: str, interval: str, now: float | None = None) -> di
     })
     if ondo:
         del out["volumes"]                      # a published price trades nothing
+    if preipo_meta:
+        out["preipo"] = preipo_meta
     return out

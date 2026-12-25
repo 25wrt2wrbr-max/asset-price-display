@@ -1,0 +1,1721 @@
+{
+  "built_at": "2026-12-25T20:45:30.645725+08:00",
+  "method": {
+    "judge": "A buy is allowed only when the drift itself is bullish. A selloff cannot lower the bar and cannot open a long. A pump raises the bullish bar. PSE and Ondo are long-only, stand aside on a shock, use drift in quiet as well as calm, and require a normal hold-length move of at least four fees. After eight closed trades of one volatility type on one name, a non-positive average turns the type off for later entries. A one-month long needs a higher drift bar. Ondo reads drift on 21 bars on every span because the stored histories are short. PSE reads drift on the whole span. Crypto still fades short-span shocks and still breaks out when quiet. Each span keeps its own hold, stop and target.",
+    "score_scale": "tanh(t / sqrt(62)), the same fixed reference as the live badge, so a long window is not pushed toward neutral just by being long",
+    "neutral": "tanh(shock/3) times (0.25 + 0.75 * this series shock rate). A pump raises the bullish bar. A dump lowers it.",
+    "plans": {
+      "1mo": {
+        "span": 21,
+        "hold": 15,
+        "stop_r": 0.8,
+        "target_r": 3.0
+      },
+      "3mo": {
+        "span": 63,
+        "hold": 30,
+        "stop_r": 1.0,
+        "target_r": 3.0
+      },
+      "6mo": {
+        "span": 126,
+        "hold": 40,
+        "stop_r": 1.0,
+        "target_r": 3.0
+      },
+      "1y": {
+        "span": 252,
+        "hold": 60,
+        "stop_r": 1.2,
+        "target_r": 3.0
+      },
+      "2y": {
+        "span": 504,
+        "hold": 80,
+        "stop_r": 1.0,
+        "target_r": 3.5
+      },
+      "5y": {
+        "span": 1260,
+        "hold": 120,
+        "stop_r": 1.5,
+        "target_r": 3.0
+      }
+    },
+    "costs": {
+      "pse": 0.012,
+      "ondo": 0.002,
+      "crypto": 0.002
+    },
+    "fill": "signal at the close, fill on the next open. Ondo has no open, so the next close is the fill.",
+    "selection": "per asset, a variant is used only after 20 closed trades with at least 5 wins and 5 losses, a 40% win rate and a 3:1 payoff, all known before the entry",
+    "long_only": [
+      "pse",
+      "ondo"
+    ],
+    "crypto_sides": "long and short",
+    "benchmarks": {
+      "forty_at_three": {
+        "win_rate": 0.4,
+        "payoff": 3.0,
+        "expectancy_R": 0.6,
+        "profit_factor": 2.0
+      },
+      "sixty_at_half": {
+        "win_rate": 0.6,
+        "payoff": 0.5,
+        "expectancy_R": -0.1,
+        "profit_factor": 0.75
+      }
+    },
+    "gate": "meets_40_and_3 means win rate >= 0.40 and payoff >= 3 on at least 30 trades",
+    "not_done": "Rules were not searched against this report. A miss is a miss."
+  },
+  "coverage": {
+    "pse": {
+      "symbols": 244,
+      "source": "TradingView PSE daily bars, split adjusted",
+      "collected_at": "2026-12-25T19:38:22.126743+08:00",
+      "enough_bars": {
+        "1mo": 244,
+        "3mo": 242,
+        "6mo": 241,
+        "1y": 238,
+        "2y": 235,
+        "5y": 208
+      }
+    },
+    "ondo": {
+      "symbols": 485,
+      "cached_series": 491,
+      "median_bars": 232,
+      "max_bars": 1425,
+      "enough_bars": {
+        "1mo": 485,
+        "3mo": 452,
+        "6mo": 278,
+        "1y": 111,
+        "2y": 2,
+        "5y": 1
+      },
+      "source": "cached app.ondo.finance primaryMarketPrice"
+    }
+  },
+  "markets": {
+    "pse": {
+      "frozen_regime": {
+        "by_span": {
+          "1mo": {
+            "n": 113,
+            "win_rate": 0.4248,
+            "wins": 48,
+            "losses": 65,
+            "ties": 0,
+            "mean_win_R": 1.1373,
+            "mean_loss_R": -0.813,
+            "payoff": 1.3989,
+            "expectancy_R": 0.0154,
+            "profit_factor": 1.033,
+            "gate": "misses_40_and_3",
+            "expectancy_R_90": [
+              -0.2156,
+              0.2062
+            ],
+            "excluding_single_bar_doubles": {
+              "n": 113,
+              "win_rate": 0.4248,
+              "wins": 48,
+              "losses": 65,
+              "ties": 0,
+              "mean_win_R": 1.1373,
+              "mean_loss_R": -0.813,
+              "payoff": 1.3989,
+              "expectancy_R": 0.0154,
+              "profit_factor": 1.033,
+              "gate": "misses_40_and_3"
+            },
+            "single_bar_doubles": 0,
+            "by_volatility": {
+              "calm": {
+                "n": 30,
+                "win_rate": 0.4667,
+                "wins": 14,
+                "losses": 16,
+                "ties": 0,
+                "mean_win_R": 1.5303,
+                "mean_loss_R": -0.816,
+                "payoff": 1.8754,
+                "expectancy_R": 0.279,
+                "profit_factor": 1.641
+              },
+              "quiet": {
+                "n": 83,
+                "win_rate": 0.4096,
+                "wins": 34,
+                "losses": 49,
+                "ties": 0,
+                "mean_win_R": 0.9755,
+                "mean_loss_R": -0.8121,
+                "payoff": 1.2013,
+                "expectancy_R": -0.0798,
+                "profit_factor": 0.8335
+              }
+            },
+            "exit_reasons": {
+              "time": 70,
+              "target": 6,
+              "stop": 23,
+              "stop-gap": 12,
+              "target-gap": 2
+            }
+          },
+          "3mo": {
+            "n": 554,
+            "win_rate": 0.3809,
+            "wins": 211,
+            "losses": 343,
+            "ties": 0,
+            "mean_win_R": 1.3431,
+            "mean_loss_R": -0.8332,
+            "payoff": 1.6119,
+            "expectancy_R": -0.0043,
+            "profit_factor": 0.9916,
+            "gate": "misses_40_and_3",
+            "expectancy_R_90": [
+              -0.1258,
+              0.1149
+            ],
+            "excluding_single_bar_doubles": {
+              "n": 554,
+              "win_rate": 0.3809,
+              "wins": 211,
+              "losses": 343,
+              "ties": 0,
+              "mean_win_R": 1.3431,
+              "mean_loss_R": -0.8332,
+              "payoff": 1.6119,
+              "expectancy_R": -0.0043,
+              "profit_factor": 0.9916,
+              "gate": "misses_40_and_3"
+            },
+            "single_bar_doubles": 0,
+            "by_volatility": {
+              "calm": {
+                "n": 161,
+                "win_rate": 0.4286,
+                "wins": 69,
+                "losses": 92,
+                "ties": 0,
+                "mean_win_R": 1.3608,
+                "mean_loss_R": -0.8258,
+                "payoff": 1.6477,
+                "expectancy_R": 0.1113,
+                "profit_factor": 1.2358
+              },
+              "quiet": {
+                "n": 393,
+                "win_rate": 0.3613,
+                "wins": 142,
+                "losses": 251,
+                "ties": 0,
+                "mean_win_R": 1.3345,
+                "mean_loss_R": -0.8359,
+                "payoff": 1.5964,
+                "expectancy_R": -0.0517,
+                "profit_factor": 0.9032
+              }
+            },
+            "exit_reasons": {
+              "stop-gap": 46,
+              "target": 25,
+              "time": 317,
+              "stop": 152,
+              "target-gap": 14
+            }
+          },
+          "6mo": {
+            "n": 414,
+            "win_rate": 0.3816,
+            "wins": 158,
+            "losses": 256,
+            "ties": 0,
+            "mean_win_R": 1.4423,
+            "mean_loss_R": -0.8689,
+            "payoff": 1.66,
+            "expectancy_R": 0.0132,
+            "profit_factor": 1.0246,
+            "gate": "misses_40_and_3",
+            "expectancy_R_90": [
+              -0.1726,
+              0.1812
+            ],
+            "excluding_single_bar_doubles": {
+              "n": 414,
+              "win_rate": 0.3816,
+              "wins": 158,
+              "losses": 256,
+              "ties": 0,
+              "mean_win_R": 1.4423,
+              "mean_loss_R": -0.8689,
+              "payoff": 1.66,
+              "expectancy_R": 0.0132,
+              "profit_factor": 1.0246,
+              "gate": "misses_40_and_3"
+            },
+            "single_bar_doubles": 0,
+            "by_volatility": {
+              "calm": {
+                "n": 119,
+                "win_rate": 0.4706,
+                "wins": 56,
+                "losses": 63,
+                "ties": 0,
+                "mean_win_R": 1.4247,
+                "mean_loss_R": -0.8383,
+                "payoff": 1.6996,
+                "expectancy_R": 0.2267,
+                "profit_factor": 1.5107
+              },
+              "quiet": {
+                "n": 295,
+                "win_rate": 0.3458,
+                "wins": 102,
+                "losses": 193,
+                "ties": 0,
+                "mean_win_R": 1.452,
+                "mean_loss_R": -0.8788,
+                "payoff": 1.6522,
+                "expectancy_R": -0.0729,
+                "profit_factor": 0.8732
+              }
+            },
+            "exit_reasons": {
+              "time": 215,
+              "stop": 120,
+              "target": 24,
+              "stop-gap": 45,
+              "target-gap": 10
+            }
+          },
+          "1y": {
+            "n": 295,
+            "win_rate": 0.4339,
+            "wins": 128,
+            "losses": 167,
+            "ties": 0,
+            "mean_win_R": 1.5343,
+            "mean_loss_R": -0.8424,
+            "payoff": 1.8213,
+            "expectancy_R": 0.1888,
+            "profit_factor": 1.3959,
+            "gate": "misses_40_and_3",
+            "expectancy_R_90": [
+              0.0492,
+              0.3322
+            ],
+            "excluding_single_bar_doubles": {
+              "n": 295,
+              "win_rate": 0.4339,
+              "wins": 128,
+              "losses": 167,
+              "ties": 0,
+              "mean_win_R": 1.5343,
+              "mean_loss_R": -0.8424,
+              "payoff": 1.8213,
+              "expectancy_R": 0.1888,
+              "profit_factor": 1.3959,
+              "gate": "misses_40_and_3"
+            },
+            "single_bar_doubles": 0,
+            "by_volatility": {
+              "calm": {
+                "n": 72,
+                "win_rate": 0.4861,
+                "wins": 35,
+                "losses": 37,
+                "ties": 0,
+                "mean_win_R": 1.4928,
+                "mean_loss_R": -0.8167,
+                "payoff": 1.828,
+                "expectancy_R": 0.306,
+                "profit_factor": 1.7292
+              },
+              "quiet": {
+                "n": 223,
+                "win_rate": 0.417,
+                "wins": 93,
+                "losses": 130,
+                "ties": 0,
+                "mean_win_R": 1.5498,
+                "mean_loss_R": -0.8497,
+                "payoff": 1.8239,
+                "expectancy_R": 0.151,
+                "profit_factor": 1.3048
+              }
+            },
+            "exit_reasons": {
+              "time": 155,
+              "stop": 78,
+              "target-gap": 13,
+              "stop-gap": 27,
+              "target": 22
+            }
+          },
+          "2y": {
+            "n": 220,
+            "win_rate": 0.3182,
+            "wins": 70,
+            "losses": 150,
+            "ties": 0,
+            "mean_win_R": 1.8013,
+            "mean_loss_R": -0.94,
+            "payoff": 1.9163,
+            "expectancy_R": -0.0678,
+            "profit_factor": 0.8943,
+            "gate": "misses_40_and_3",
+            "expectancy_R_90": [
+              -0.2682,
+              0.1818
+            ],
+            "excluding_single_bar_doubles": {
+              "n": 220,
+              "win_rate": 0.3182,
+              "wins": 70,
+              "losses": 150,
+              "ties": 0,
+              "mean_win_R": 1.8013,
+              "mean_loss_R": -0.94,
+              "payoff": 1.9163,
+              "expectancy_R": -0.0678,
+              "profit_factor": 0.8943,
+              "gate": "misses_40_and_3"
+            },
+            "single_bar_doubles": 0,
+            "by_volatility": {
+              "calm": {
+                "n": 47,
+                "win_rate": 0.4043,
+                "wins": 19,
+                "losses": 28,
+                "ties": 0,
+                "mean_win_R": 2.1868,
+                "mean_loss_R": -1.0266,
+                "payoff": 2.13,
+                "expectancy_R": 0.2724,
+                "profit_factor": 1.4454
+              },
+              "quiet": {
+                "n": 173,
+                "win_rate": 0.2948,
+                "wins": 51,
+                "losses": 122,
+                "ties": 0,
+                "mean_win_R": 1.6577,
+                "mean_loss_R": -0.9201,
+                "payoff": 1.8017,
+                "expectancy_R": -0.1602,
+                "profit_factor": 0.7532
+              }
+            },
+            "exit_reasons": {
+              "stop": 84,
+              "time": 96,
+              "stop-gap": 25,
+              "target-gap": 3,
+              "target": 12
+            }
+          },
+          "5y": {
+            "n": 51,
+            "win_rate": 0.451,
+            "wins": 23,
+            "losses": 28,
+            "ties": 0,
+            "mean_win_R": 1.8226,
+            "mean_loss_R": -0.8945,
+            "payoff": 2.0376,
+            "expectancy_R": 0.3309,
+            "profit_factor": 1.6738,
+            "gate": "misses_40_and_3",
+            "expectancy_R_90": [
+              -0.0628,
+              0.7672
+            ],
+            "excluding_single_bar_doubles": {
+              "n": 51,
+              "win_rate": 0.451,
+              "wins": 23,
+              "losses": 28,
+              "ties": 0,
+              "mean_win_R": 1.8226,
+              "mean_loss_R": -0.8945,
+              "payoff": 2.0376,
+              "expectancy_R": 0.3309,
+              "profit_factor": 1.6738,
+              "gate": "misses_40_and_3"
+            },
+            "single_bar_doubles": 0,
+            "by_volatility": {
+              "calm": {
+                "n": 16,
+                "win_rate": 0.4375,
+                "wins": 7,
+                "losses": 9,
+                "ties": 0,
+                "mean_win_R": 1.8106,
+                "mean_loss_R": -0.8495,
+                "payoff": 2.1313,
+                "expectancy_R": 0.3143,
+                "profit_factor": 1.6577
+              },
+              "quiet": {
+                "n": 35,
+                "win_rate": 0.4571,
+                "wins": 16,
+                "losses": 19,
+                "ties": 0,
+                "mean_win_R": 1.8278,
+                "mean_loss_R": -0.9158,
+                "payoff": 1.996,
+                "expectancy_R": 0.3385,
+                "profit_factor": 1.6808
+              }
+            },
+            "exit_reasons": {
+              "stop-gap": 2,
+              "target-gap": 2,
+              "target": 7,
+              "stop": 18,
+              "time": 22
+            }
+          }
+        },
+        "pooled": {
+          "n": 1647,
+          "win_rate": 0.3874,
+          "wins": 638,
+          "losses": 1009,
+          "ties": 0,
+          "mean_win_R": 1.4581,
+          "mean_loss_R": -0.8601,
+          "payoff": 1.6954,
+          "expectancy_R": 0.0379,
+          "profit_factor": 1.072,
+          "gate": "misses_40_and_3",
+          "expectancy_R_90": [
+            -0.0645,
+            0.1548
+          ],
+          "note": "spans share the same prices, so this pool is not a set of independent trades"
+        }
+      },
+      "walk_forward_selected": {
+        "by_span": {
+          "1mo": {
+            "n": 0,
+            "gate": "too_few_trades",
+            "expectancy_R_90": null,
+            "excluding_single_bar_doubles": {
+              "n": 0,
+              "gate": "too_few_trades"
+            },
+            "single_bar_doubles": 0,
+            "by_volatility": {},
+            "exit_reasons": {}
+          },
+          "3mo": {
+            "n": 0,
+            "gate": "too_few_trades",
+            "expectancy_R_90": null,
+            "excluding_single_bar_doubles": {
+              "n": 0,
+              "gate": "too_few_trades"
+            },
+            "single_bar_doubles": 0,
+            "by_volatility": {},
+            "exit_reasons": {}
+          },
+          "6mo": {
+            "n": 0,
+            "gate": "too_few_trades",
+            "expectancy_R_90": null,
+            "excluding_single_bar_doubles": {
+              "n": 0,
+              "gate": "too_few_trades"
+            },
+            "single_bar_doubles": 0,
+            "by_volatility": {},
+            "exit_reasons": {}
+          },
+          "1y": {
+            "n": 0,
+            "gate": "too_few_trades",
+            "expectancy_R_90": null,
+            "excluding_single_bar_doubles": {
+              "n": 0,
+              "gate": "too_few_trades"
+            },
+            "single_bar_doubles": 0,
+            "by_volatility": {},
+            "exit_reasons": {}
+          },
+          "2y": {
+            "n": 0,
+            "gate": "too_few_trades",
+            "expectancy_R_90": null,
+            "excluding_single_bar_doubles": {
+              "n": 0,
+              "gate": "too_few_trades"
+            },
+            "single_bar_doubles": 0,
+            "by_volatility": {},
+            "exit_reasons": {}
+          },
+          "5y": {
+            "n": 0,
+            "gate": "too_few_trades",
+            "expectancy_R_90": null,
+            "excluding_single_bar_doubles": {
+              "n": 0,
+              "gate": "too_few_trades"
+            },
+            "single_bar_doubles": 0,
+            "by_volatility": {},
+            "exit_reasons": {}
+          }
+        },
+        "pooled": {
+          "n": 0,
+          "gate": "too_few_trades",
+          "expectancy_R_90": null,
+          "note": "spans share the same prices, so this pool is not a set of independent trades"
+        }
+      },
+      "always_long_same_bracket": {
+        "by_span": {
+          "1mo": {
+            "n": 28972,
+            "win_rate": 0.3597,
+            "wins": 10421,
+            "losses": 18551,
+            "ties": 0,
+            "mean_win_R": 0.8682,
+            "mean_loss_R": -0.6988,
+            "payoff": 1.2425,
+            "expectancy_R": -0.1351,
+            "profit_factor": 0.698,
+            "gate": "misses_40_and_3",
+            "expectancy_R_90": [
+              -0.1755,
+              -0.0937
+            ],
+            "excluding_single_bar_doubles": {
+              "n": 28969,
+              "win_rate": 0.3597,
+              "wins": 10420,
+              "losses": 18549,
+              "ties": 0,
+              "mean_win_R": 0.8673,
+              "mean_loss_R": -0.6985,
+              "payoff": 1.2417,
+              "expectancy_R": -0.1353,
+              "profit_factor": 0.6975,
+              "gate": "misses_40_and_3"
+            },
+            "single_bar_doubles": 3,
+            "by_volatility": {
+              "always": {
+                "n": 28972,
+                "win_rate": 0.3597,
+                "wins": 10421,
+                "losses": 18551,
+                "ties": 0,
+                "mean_win_R": 0.8682,
+                "mean_loss_R": -0.6988,
+                "payoff": 1.2425,
+                "expectancy_R": -0.1351,
+                "profit_factor": 0.698
+              }
+            },
+            "exit_reasons": {
+              "always": 28972
+            }
+          },
+          "3mo": {
+            "n": 16206,
+            "win_rate": 0.358,
+            "wins": 5801,
+            "losses": 10405,
+            "ties": 0,
+            "mean_win_R": 1.0656,
+            "mean_loss_R": -0.7725,
+            "payoff": 1.3794,
+            "expectancy_R": -0.1145,
+            "profit_factor": 0.7691,
+            "gate": "misses_40_and_3",
+            "expectancy_R_90": [
+              -0.1697,
+              -0.0522
+            ],
+            "excluding_single_bar_doubles": {
+              "n": 16203,
+              "win_rate": 0.358,
+              "wins": 5800,
+              "losses": 10403,
+              "ties": 0,
+              "mean_win_R": 1.0644,
+              "mean_loss_R": -0.772,
+              "payoff": 1.3788,
+              "expectancy_R": -0.1146,
+              "profit_factor": 0.7687,
+              "gate": "misses_40_and_3"
+            },
+            "single_bar_doubles": 3,
+            "by_volatility": {
+              "always": {
+                "n": 16206,
+                "win_rate": 0.358,
+                "wins": 5801,
+                "losses": 10405,
+                "ties": 0,
+                "mean_win_R": 1.0656,
+                "mean_loss_R": -0.7725,
+                "payoff": 1.3794,
+                "expectancy_R": -0.1145,
+                "profit_factor": 0.7691
+              }
+            },
+            "exit_reasons": {
+              "always": 16206
+            }
+          },
+          "6mo": {
+            "n": 12872,
+            "win_rate": 0.3449,
+            "wins": 4440,
+            "losses": 8431,
+            "ties": 1,
+            "mean_win_R": 1.2735,
+            "mean_loss_R": -0.8309,
+            "payoff": 1.5327,
+            "expectancy_R": -0.105,
+            "profit_factor": 0.8072,
+            "gate": "misses_40_and_3",
+            "expectancy_R_90": [
+              -0.1715,
+              -0.0406
+            ],
+            "excluding_single_bar_doubles": {
+              "n": 12871,
+              "win_rate": 0.345,
+              "wins": 4440,
+              "losses": 8430,
+              "ties": 1,
+              "mean_win_R": 1.2735,
+              "mean_loss_R": -0.8305,
+              "payoff": 1.5335,
+              "expectancy_R": -0.1046,
+              "profit_factor": 0.8077,
+              "gate": "misses_40_and_3"
+            },
+            "single_bar_doubles": 1,
+            "by_volatility": {
+              "always": {
+                "n": 12872,
+                "win_rate": 0.3449,
+                "wins": 4440,
+                "losses": 8431,
+                "ties": 1,
+                "mean_win_R": 1.2735,
+                "mean_loss_R": -0.8309,
+                "payoff": 1.5327,
+                "expectancy_R": -0.105,
+                "profit_factor": 0.8072
+              }
+            },
+            "exit_reasons": {
+              "always": 12872
+            }
+          },
+          "1y": {
+            "n": 8419,
+            "win_rate": 0.342,
+            "wins": 2879,
+            "losses": 5540,
+            "ties": 0,
+            "mean_win_R": 1.3342,
+            "mean_loss_R": -0.8498,
+            "payoff": 1.5701,
+            "expectancy_R": -0.1029,
+            "profit_factor": 0.8159,
+            "gate": "misses_40_and_3",
+            "expectancy_R_90": [
+              -0.1838,
+              -0.0182
+            ],
+            "excluding_single_bar_doubles": {
+              "n": 8418,
+              "win_rate": 0.342,
+              "wins": 2879,
+              "losses": 5539,
+              "ties": 0,
+              "mean_win_R": 1.3342,
+              "mean_loss_R": -0.8493,
+              "payoff": 1.571,
+              "expectancy_R": -0.1025,
+              "profit_factor": 0.8165,
+              "gate": "misses_40_and_3"
+            },
+            "single_bar_doubles": 1,
+            "by_volatility": {
+              "always": {
+                "n": 8419,
+                "win_rate": 0.342,
+                "wins": 2879,
+                "losses": 5540,
+                "ties": 0,
+                "mean_win_R": 1.3342,
+                "mean_loss_R": -0.8498,
+                "payoff": 1.5701,
+                "expectancy_R": -0.1029,
+                "profit_factor": 0.8159
+              }
+            },
+            "exit_reasons": {
+              "always": 8419
+            }
+          },
+          "2y": {
+            "n": 6299,
+            "win_rate": 0.3118,
+            "wins": 1964,
+            "losses": 4335,
+            "ties": 0,
+            "mean_win_R": 1.7699,
+            "mean_loss_R": -0.9448,
+            "payoff": 1.8732,
+            "expectancy_R": -0.0984,
+            "profit_factor": 0.8487,
+            "gate": "misses_40_and_3",
+            "expectancy_R_90": [
+              -0.1804,
+              -0.0191
+            ],
+            "excluding_single_bar_doubles": {
+              "n": 6299,
+              "win_rate": 0.3118,
+              "wins": 1964,
+              "losses": 4335,
+              "ties": 0,
+              "mean_win_R": 1.7699,
+              "mean_loss_R": -0.9448,
+              "payoff": 1.8732,
+              "expectancy_R": -0.0984,
+              "profit_factor": 0.8487,
+              "gate": "misses_40_and_3"
+            },
+            "single_bar_doubles": 0,
+            "by_volatility": {
+              "always": {
+                "n": 6299,
+                "win_rate": 0.3118,
+                "wins": 1964,
+                "losses": 4335,
+                "ties": 0,
+                "mean_win_R": 1.7699,
+                "mean_loss_R": -0.9448,
+                "payoff": 1.8732,
+                "expectancy_R": -0.0984,
+                "profit_factor": 0.8487
+              }
+            },
+            "exit_reasons": {
+              "always": 6299
+            }
+          },
+          "5y": {
+            "n": 1868,
+            "win_rate": 0.3389,
+            "wins": 633,
+            "losses": 1235,
+            "ties": 0,
+            "mean_win_R": 1.3875,
+            "mean_loss_R": -0.8242,
+            "payoff": 1.6835,
+            "expectancy_R": -0.0747,
+            "profit_factor": 0.8629,
+            "gate": "misses_40_and_3",
+            "expectancy_R_90": [
+              -0.1434,
+              -0.0115
+            ],
+            "excluding_single_bar_doubles": {
+              "n": 1868,
+              "win_rate": 0.3389,
+              "wins": 633,
+              "losses": 1235,
+              "ties": 0,
+              "mean_win_R": 1.3875,
+              "mean_loss_R": -0.8242,
+              "payoff": 1.6835,
+              "expectancy_R": -0.0747,
+              "profit_factor": 0.8629,
+              "gate": "misses_40_and_3"
+            },
+            "single_bar_doubles": 0,
+            "by_volatility": {
+              "always": {
+                "n": 1868,
+                "win_rate": 0.3389,
+                "wins": 633,
+                "losses": 1235,
+                "ties": 0,
+                "mean_win_R": 1.3875,
+                "mean_loss_R": -0.8242,
+                "payoff": 1.6835,
+                "expectancy_R": -0.0747,
+                "profit_factor": 0.8629
+              }
+            },
+            "exit_reasons": {
+              "always": 1868
+            }
+          }
+        },
+        "pooled": {
+          "n": 74636,
+          "win_rate": 0.3502,
+          "wins": 26138,
+          "losses": 48497,
+          "ties": 1,
+          "mean_win_R": 1.1125,
+          "mean_loss_R": -0.78,
+          "payoff": 1.4263,
+          "expectancy_R": -0.1172,
+          "profit_factor": 0.7687,
+          "gate": "misses_40_and_3",
+          "expectancy_R_90": [
+            -0.1637,
+            -0.0683
+          ],
+          "note": "spans share the same prices, so this pool is not a set of independent trades"
+        }
+      },
+      "symbols_run": 244,
+      "per_asset_frozen": {
+        "1mo": {
+          "symbols_long_enough": 244,
+          "symbols_with_trades": 85,
+          "symbols_meeting_gate": []
+        },
+        "3mo": {
+          "symbols_long_enough": 242,
+          "symbols_with_trades": 178,
+          "symbols_meeting_gate": []
+        },
+        "6mo": {
+          "symbols_long_enough": 241,
+          "symbols_with_trades": 133,
+          "symbols_meeting_gate": []
+        },
+        "1y": {
+          "symbols_long_enough": 238,
+          "symbols_with_trades": 95,
+          "symbols_meeting_gate": []
+        },
+        "2y": {
+          "symbols_long_enough": 235,
+          "symbols_with_trades": 61,
+          "symbols_meeting_gate": []
+        },
+        "5y": {
+          "symbols_long_enough": 208,
+          "symbols_with_trades": 15,
+          "symbols_meeting_gate": []
+        }
+      },
+      "per_asset_selected": {
+        "1mo": {
+          "symbols_long_enough": 244,
+          "symbols_with_trades": 0,
+          "symbols_meeting_gate": []
+        },
+        "3mo": {
+          "symbols_long_enough": 242,
+          "symbols_with_trades": 0,
+          "symbols_meeting_gate": []
+        },
+        "6mo": {
+          "symbols_long_enough": 241,
+          "symbols_with_trades": 0,
+          "symbols_meeting_gate": []
+        },
+        "1y": {
+          "symbols_long_enough": 238,
+          "symbols_with_trades": 0,
+          "symbols_meeting_gate": []
+        },
+        "2y": {
+          "symbols_long_enough": 235,
+          "symbols_with_trades": 0,
+          "symbols_meeting_gate": []
+        },
+        "5y": {
+          "symbols_long_enough": 208,
+          "symbols_with_trades": 0,
+          "symbols_meeting_gate": []
+        }
+      }
+    },
+    "ondo": {
+      "frozen_regime": {
+        "by_span": {
+          "1mo": {
+            "n": 90,
+            "win_rate": 0.5889,
+            "wins": 53,
+            "losses": 37,
+            "ties": 0,
+            "mean_win_R": 1.2,
+            "mean_loss_R": -1.0178,
+            "payoff": 1.179,
+            "expectancy_R": 0.2882,
+            "profit_factor": 1.6888,
+            "gate": "misses_40_and_3",
+            "expectancy_R_90": [
+              -0.2429,
+              0.6297
+            ],
+            "excluding_single_bar_doubles": {
+              "n": 90,
+              "win_rate": 0.5889,
+              "wins": 53,
+              "losses": 37,
+              "ties": 0,
+              "mean_win_R": 1.2,
+              "mean_loss_R": -1.0178,
+              "payoff": 1.179,
+              "expectancy_R": 0.2882,
+              "profit_factor": 1.6888,
+              "gate": "misses_40_and_3"
+            },
+            "single_bar_doubles": 0,
+            "by_volatility": {
+              "calm": {
+                "n": 12,
+                "win_rate": 0.5,
+                "wins": 6,
+                "losses": 6,
+                "ties": 0,
+                "mean_win_R": 1.5389,
+                "mean_loss_R": -1.3663,
+                "payoff": 1.1263,
+                "expectancy_R": 0.0863,
+                "profit_factor": 1.1263
+              },
+              "quiet": {
+                "n": 78,
+                "win_rate": 0.6026,
+                "wins": 47,
+                "losses": 31,
+                "ties": 0,
+                "mean_win_R": 1.1567,
+                "mean_loss_R": -0.9503,
+                "payoff": 1.2172,
+                "expectancy_R": 0.3193,
+                "profit_factor": 1.8454
+              }
+            },
+            "exit_reasons": {
+              "stop-gap": 22,
+              "time": 62,
+              "target-gap": 6
+            }
+          },
+          "3mo": {
+            "n": 347,
+            "win_rate": 0.4467,
+            "wins": 155,
+            "losses": 192,
+            "ties": 0,
+            "mean_win_R": 1.2446,
+            "mean_loss_R": -0.9382,
+            "payoff": 1.3266,
+            "expectancy_R": 0.0368,
+            "profit_factor": 1.0709,
+            "gate": "misses_40_and_3",
+            "expectancy_R_90": [
+              -0.2326,
+              0.2952
+            ],
+            "excluding_single_bar_doubles": {
+              "n": 347,
+              "win_rate": 0.4467,
+              "wins": 155,
+              "losses": 192,
+              "ties": 0,
+              "mean_win_R": 1.2446,
+              "mean_loss_R": -0.9382,
+              "payoff": 1.3266,
+              "expectancy_R": 0.0368,
+              "profit_factor": 1.0709,
+              "gate": "misses_40_and_3"
+            },
+            "single_bar_doubles": 0,
+            "by_volatility": {
+              "calm": {
+                "n": 105,
+                "win_rate": 0.4286,
+                "wins": 45,
+                "losses": 60,
+                "ties": 0,
+                "mean_win_R": 1.7321,
+                "mean_loss_R": -0.8435,
+                "payoff": 2.0535,
+                "expectancy_R": 0.2603,
+                "profit_factor": 1.5401
+              },
+              "quiet": {
+                "n": 242,
+                "win_rate": 0.4545,
+                "wins": 110,
+                "losses": 132,
+                "ties": 0,
+                "mean_win_R": 1.0451,
+                "mean_loss_R": -0.9813,
+                "payoff": 1.0651,
+                "expectancy_R": -0.0602,
+                "profit_factor": 0.8876
+              }
+            },
+            "exit_reasons": {
+              "time": 191,
+              "stop-gap": 133,
+              "target-gap": 23
+            }
+          },
+          "6mo": {
+            "n": 225,
+            "win_rate": 0.4267,
+            "wins": 96,
+            "losses": 129,
+            "ties": 0,
+            "mean_win_R": 1.5676,
+            "mean_loss_R": -1.0334,
+            "payoff": 1.5169,
+            "expectancy_R": 0.0764,
+            "profit_factor": 1.1289,
+            "gate": "misses_40_and_3",
+            "expectancy_R_90": [
+              -0.2446,
+              0.4069
+            ],
+            "excluding_single_bar_doubles": {
+              "n": 225,
+              "win_rate": 0.4267,
+              "wins": 96,
+              "losses": 129,
+              "ties": 0,
+              "mean_win_R": 1.5676,
+              "mean_loss_R": -1.0334,
+              "payoff": 1.5169,
+              "expectancy_R": 0.0764,
+              "profit_factor": 1.1289,
+              "gate": "misses_40_and_3"
+            },
+            "single_bar_doubles": 0,
+            "by_volatility": {
+              "calm": {
+                "n": 59,
+                "win_rate": 0.3898,
+                "wins": 23,
+                "losses": 36,
+                "ties": 0,
+                "mean_win_R": 1.87,
+                "mean_loss_R": -0.9378,
+                "payoff": 1.994,
+                "expectancy_R": 0.1568,
+                "profit_factor": 1.274
+              },
+              "quiet": {
+                "n": 166,
+                "win_rate": 0.4398,
+                "wins": 73,
+                "losses": 93,
+                "ties": 0,
+                "mean_win_R": 1.4722,
+                "mean_loss_R": -1.0703,
+                "payoff": 1.3755,
+                "expectancy_R": 0.0478,
+                "profit_factor": 1.0797
+              }
+            },
+            "exit_reasons": {
+              "time": 103,
+              "stop-gap": 99,
+              "target-gap": 23
+            }
+          },
+          "1y": {
+            "n": 63,
+            "win_rate": 0.3968,
+            "wins": 25,
+            "losses": 38,
+            "ties": 0,
+            "mean_win_R": 0.857,
+            "mean_loss_R": -0.966,
+            "payoff": 0.8872,
+            "expectancy_R": -0.2426,
+            "profit_factor": 0.5837,
+            "gate": "misses_40_and_3",
+            "expectancy_R_90": [
+              -0.4372,
+              -0.1165
+            ],
+            "excluding_single_bar_doubles": {
+              "n": 63,
+              "win_rate": 0.3968,
+              "wins": 25,
+              "losses": 38,
+              "ties": 0,
+              "mean_win_R": 0.857,
+              "mean_loss_R": -0.966,
+              "payoff": 0.8872,
+              "expectancy_R": -0.2426,
+              "profit_factor": 0.5837,
+              "gate": "misses_40_and_3"
+            },
+            "single_bar_doubles": 0,
+            "by_volatility": {
+              "calm": {
+                "n": 22,
+                "win_rate": 0.4545,
+                "wins": 10,
+                "losses": 12,
+                "ties": 0,
+                "mean_win_R": 0.7241,
+                "mean_loss_R": -0.9143,
+                "payoff": 0.792,
+                "expectancy_R": -0.1696,
+                "profit_factor": 0.66
+              },
+              "quiet": {
+                "n": 41,
+                "win_rate": 0.3659,
+                "wins": 15,
+                "losses": 26,
+                "ties": 0,
+                "mean_win_R": 0.9456,
+                "mean_loss_R": -0.9899,
+                "payoff": 0.9553,
+                "expectancy_R": -0.2818,
+                "profit_factor": 0.5511
+              }
+            },
+            "exit_reasons": {
+              "time": 30,
+              "stop-gap": 31,
+              "target-gap": 2
+            }
+          },
+          "2y": {
+            "n": 0,
+            "gate": "too_few_trades",
+            "expectancy_R_90": null,
+            "excluding_single_bar_doubles": {
+              "n": 0,
+              "gate": "too_few_trades"
+            },
+            "single_bar_doubles": 0,
+            "by_volatility": {},
+            "exit_reasons": {}
+          },
+          "5y": {
+            "n": 0,
+            "gate": "too_few_trades",
+            "expectancy_R_90": null,
+            "excluding_single_bar_doubles": {
+              "n": 0,
+              "gate": "too_few_trades"
+            },
+            "single_bar_doubles": 0,
+            "by_volatility": {},
+            "exit_reasons": {}
+          }
+        },
+        "pooled": {
+          "n": 725,
+          "win_rate": 0.4538,
+          "wins": 329,
+          "losses": 396,
+          "ties": 0,
+          "mean_win_R": 1.3022,
+          "mean_loss_R": -0.9793,
+          "payoff": 1.3297,
+          "expectancy_R": 0.056,
+          "profit_factor": 1.1047,
+          "gate": "misses_40_and_3",
+          "expectancy_R_90": [
+            -0.2094,
+            0.3294
+          ],
+          "note": "spans share the same prices, so this pool is not a set of independent trades"
+        }
+      },
+      "walk_forward_selected": {
+        "by_span": {
+          "1mo": {
+            "n": 0,
+            "gate": "too_few_trades",
+            "expectancy_R_90": null,
+            "excluding_single_bar_doubles": {
+              "n": 0,
+              "gate": "too_few_trades"
+            },
+            "single_bar_doubles": 0,
+            "by_volatility": {},
+            "exit_reasons": {}
+          },
+          "3mo": {
+            "n": 0,
+            "gate": "too_few_trades",
+            "expectancy_R_90": null,
+            "excluding_single_bar_doubles": {
+              "n": 0,
+              "gate": "too_few_trades"
+            },
+            "single_bar_doubles": 0,
+            "by_volatility": {},
+            "exit_reasons": {}
+          },
+          "6mo": {
+            "n": 0,
+            "gate": "too_few_trades",
+            "expectancy_R_90": null,
+            "excluding_single_bar_doubles": {
+              "n": 0,
+              "gate": "too_few_trades"
+            },
+            "single_bar_doubles": 0,
+            "by_volatility": {},
+            "exit_reasons": {}
+          },
+          "1y": {
+            "n": 0,
+            "gate": "too_few_trades",
+            "expectancy_R_90": null,
+            "excluding_single_bar_doubles": {
+              "n": 0,
+              "gate": "too_few_trades"
+            },
+            "single_bar_doubles": 0,
+            "by_volatility": {},
+            "exit_reasons": {}
+          },
+          "2y": {
+            "n": 0,
+            "gate": "too_few_trades",
+            "expectancy_R_90": null,
+            "excluding_single_bar_doubles": {
+              "n": 0,
+              "gate": "too_few_trades"
+            },
+            "single_bar_doubles": 0,
+            "by_volatility": {},
+            "exit_reasons": {}
+          },
+          "5y": {
+            "n": 0,
+            "gate": "too_few_trades",
+            "expectancy_R_90": null,
+            "excluding_single_bar_doubles": {
+              "n": 0,
+              "gate": "too_few_trades"
+            },
+            "single_bar_doubles": 0,
+            "by_volatility": {},
+            "exit_reasons": {}
+          }
+        },
+        "pooled": {
+          "n": 0,
+          "gate": "too_few_trades",
+          "expectancy_R_90": null,
+          "note": "spans share the same prices, so this pool is not a set of independent trades"
+        }
+      },
+      "always_long_same_bracket": {
+        "by_span": {
+          "1mo": {
+            "n": 7550,
+            "win_rate": 0.4371,
+            "wins": 3300,
+            "losses": 4250,
+            "ties": 0,
+            "mean_win_R": 0.8745,
+            "mean_loss_R": -0.8001,
+            "payoff": 1.093,
+            "expectancy_R": -0.0681,
+            "profit_factor": 0.8487,
+            "gate": "misses_40_and_3",
+            "expectancy_R_90": [
+              -0.1731,
+              0.0625
+            ],
+            "excluding_single_bar_doubles": {
+              "n": 7547,
+              "win_rate": 0.4373,
+              "wins": 3300,
+              "losses": 4247,
+              "ties": 0,
+              "mean_win_R": 0.8745,
+              "mean_loss_R": -0.7985,
+              "payoff": 1.0952,
+              "expectancy_R": -0.0669,
+              "profit_factor": 0.851,
+              "gate": "misses_40_and_3"
+            },
+            "single_bar_doubles": 3,
+            "by_volatility": {
+              "always": {
+                "n": 7550,
+                "win_rate": 0.4371,
+                "wins": 3300,
+                "losses": 4250,
+                "ties": 0,
+                "mean_win_R": 0.8745,
+                "mean_loss_R": -0.8001,
+                "payoff": 1.093,
+                "expectancy_R": -0.0681,
+                "profit_factor": 0.8487
+              }
+            },
+            "exit_reasons": {
+              "always": 7550
+            }
+          },
+          "3mo": {
+            "n": 3729,
+            "win_rate": 0.4363,
+            "wins": 1627,
+            "losses": 2102,
+            "ties": 0,
+            "mean_win_R": 0.9983,
+            "mean_loss_R": -0.9205,
+            "payoff": 1.0846,
+            "expectancy_R": -0.0833,
+            "profit_factor": 0.8395,
+            "gate": "misses_40_and_3",
+            "expectancy_R_90": [
+              -0.2268,
+              0.099
+            ],
+            "excluding_single_bar_doubles": {
+              "n": 3725,
+              "win_rate": 0.4365,
+              "wins": 1626,
+              "losses": 2099,
+              "ties": 0,
+              "mean_win_R": 0.9925,
+              "mean_loss_R": -0.9177,
+              "payoff": 1.0815,
+              "expectancy_R": -0.0839,
+              "profit_factor": 0.8378,
+              "gate": "misses_40_and_3"
+            },
+            "single_bar_doubles": 4,
+            "by_volatility": {
+              "always": {
+                "n": 3729,
+                "win_rate": 0.4363,
+                "wins": 1627,
+                "losses": 2102,
+                "ties": 0,
+                "mean_win_R": 0.9983,
+                "mean_loss_R": -0.9205,
+                "payoff": 1.0846,
+                "expectancy_R": -0.0833,
+                "profit_factor": 0.8395
+              }
+            },
+            "exit_reasons": {
+              "always": 3729
+            }
+          },
+          "6mo": {
+            "n": 2025,
+            "win_rate": 0.4227,
+            "wins": 856,
+            "losses": 1169,
+            "ties": 0,
+            "mean_win_R": 1.2161,
+            "mean_loss_R": -0.9991,
+            "payoff": 1.2172,
+            "expectancy_R": -0.0627,
+            "profit_factor": 0.8913,
+            "gate": "misses_40_and_3",
+            "expectancy_R_90": [
+              -0.2433,
+              0.1642
+            ],
+            "excluding_single_bar_doubles": {
+              "n": 2023,
+              "win_rate": 0.4226,
+              "wins": 855,
+              "losses": 1168,
+              "ties": 0,
+              "mean_win_R": 1.2074,
+              "mean_loss_R": -0.9979,
+              "payoff": 1.21,
+              "expectancy_R": -0.0658,
+              "profit_factor": 0.8858,
+              "gate": "misses_40_and_3"
+            },
+            "single_bar_doubles": 2,
+            "by_volatility": {
+              "always": {
+                "n": 2025,
+                "win_rate": 0.4227,
+                "wins": 856,
+                "losses": 1169,
+                "ties": 0,
+                "mean_win_R": 1.2161,
+                "mean_loss_R": -0.9991,
+                "payoff": 1.2172,
+                "expectancy_R": -0.0627,
+                "profit_factor": 0.8913
+              }
+            },
+            "exit_reasons": {
+              "always": 2025
+            }
+          },
+          "1y": {
+            "n": 507,
+            "win_rate": 0.4536,
+            "wins": 230,
+            "losses": 277,
+            "ties": 0,
+            "mean_win_R": 1.2108,
+            "mean_loss_R": -0.9483,
+            "payoff": 1.2768,
+            "expectancy_R": 0.0312,
+            "profit_factor": 1.0602,
+            "gate": "misses_40_and_3",
+            "expectancy_R_90": [
+              -0.1868,
+              0.2873
+            ],
+            "excluding_single_bar_doubles": {
+              "n": 507,
+              "win_rate": 0.4536,
+              "wins": 230,
+              "losses": 277,
+              "ties": 0,
+              "mean_win_R": 1.2108,
+              "mean_loss_R": -0.9483,
+              "payoff": 1.2768,
+              "expectancy_R": 0.0312,
+              "profit_factor": 1.0602,
+              "gate": "misses_40_and_3"
+            },
+            "single_bar_doubles": 0,
+            "by_volatility": {
+              "always": {
+                "n": 507,
+                "win_rate": 0.4536,
+                "wins": 230,
+                "losses": 277,
+                "ties": 0,
+                "mean_win_R": 1.2108,
+                "mean_loss_R": -0.9483,
+                "payoff": 1.2768,
+                "expectancy_R": 0.0312,
+                "profit_factor": 1.0602
+              }
+            },
+            "exit_reasons": {
+              "always": 507
+            }
+          },
+          "2y": {
+            "n": 21,
+            "win_rate": 0.9524,
+            "wins": 20,
+            "losses": 1,
+            "ties": 0,
+            "mean_win_R": 2.7497,
+            "mean_loss_R": -0.0941,
+            "payoff": 29.2149,
+            "expectancy_R": 2.6143,
+            "profit_factor": 584.2988,
+            "gate": "too_few_trades",
+            "expectancy_R_90": [
+              2.2628,
+              2.8918
+            ],
+            "excluding_single_bar_doubles": {
+              "n": 21,
+              "win_rate": 0.9524,
+              "wins": 20,
+              "losses": 1,
+              "ties": 0,
+              "mean_win_R": 2.7497,
+              "mean_loss_R": -0.0941,
+              "payoff": 29.2149,
+              "expectancy_R": 2.6143,
+              "profit_factor": 584.2988,
+              "gate": "too_few_trades"
+            },
+            "single_bar_doubles": 0,
+            "by_volatility": {
+              "always": {
+                "n": 21,
+                "win_rate": 0.9524,
+                "wins": 20,
+                "losses": 1,
+                "ties": 0,
+                "mean_win_R": 2.7497,
+                "mean_loss_R": -0.0941,
+                "payoff": 29.2149,
+                "expectancy_R": 2.6143,
+                "profit_factor": 584.2988
+              }
+            },
+            "exit_reasons": {
+              "always": 21
+            }
+          },
+          "5y": {
+            "n": 2,
+            "win_rate": 1.0,
+            "wins": 2,
+            "losses": 0,
+            "ties": 0,
+            "mean_win_R": 2.177,
+            "mean_loss_R": null,
+            "payoff": null,
+            "expectancy_R": 2.177,
+            "profit_factor": null,
+            "gate": "too_few_trades",
+            "expectancy_R_90": null,
+            "excluding_single_bar_doubles": {
+              "n": 2,
+              "win_rate": 1.0,
+              "wins": 2,
+              "losses": 0,
+              "ties": 0,
+              "mean_win_R": 2.177,
+              "mean_loss_R": null,
+              "payoff": null,
+              "expectancy_R": 2.177,
+              "profit_factor": null,
+              "gate": "too_few_trades"
+            },
+            "single_bar_doubles": 0,
+            "by_volatility": {
+              "always": {
+                "n": 2,
+                "win_rate": 1.0,
+                "wins": 2,
+                "losses": 0,
+                "ties": 0,
+                "mean_win_R": 2.177,
+                "mean_loss_R": null,
+                "payoff": null,
+                "expectancy_R": 2.177,
+                "profit_factor": null
+              }
+            },
+            "exit_reasons": {
+              "always": 2
+            }
+          }
+        },
+        "pooled": {
+          "n": 13834,
+          "win_rate": 0.4362,
+          "wins": 6035,
+          "losses": 7799,
+          "ties": 0,
+          "mean_win_R": 0.9758,
+          "mean_loss_R": -0.8676,
+          "payoff": 1.1248,
+          "expectancy_R": -0.0634,
+          "profit_factor": 0.8704,
+          "gate": "misses_40_and_3",
+          "expectancy_R_90": [
+            -0.1915,
+            0.101
+          ],
+          "note": "spans share the same prices, so this pool is not a set of independent trades"
+        }
+      },
+      "symbols_run": 485,
+      "per_asset_frozen": {
+        "1mo": {
+          "symbols_long_enough": 485,
+          "symbols_with_trades": 76,
+          "symbols_meeting_gate": []
+        },
+        "3mo": {
+          "symbols_long_enough": 452,
+          "symbols_with_trades": 203,
+          "symbols_meeting_gate": []
+        },
+        "6mo": {
+          "symbols_long_enough": 278,
+          "symbols_with_trades": 144,
+          "symbols_meeting_gate": []
+        },
+        "1y": {
+          "symbols_long_enough": 111,
+          "symbols_with_trades": 56,
+          "symbols_meeting_gate": []
+        },
+        "2y": {
+          "symbols_long_enough": 2,
+          "symbols_with_trades": 0,
+          "symbols_meeting_gate": []
+        },
+        "5y": {
+          "symbols_long_enough": 1,
+          "symbols_with_trades": 0,
+          "symbols_meeting_gate": []
+        }
+      },
+      "per_asset_selected": {
+        "1mo": {
+          "symbols_long_enough": 485,
+          "symbols_with_trades": 0,
+          "symbols_meeting_gate": []
+        },
+        "3mo": {
+          "symbols_long_enough": 452,
+          "symbols_with_trades": 0,
+          "symbols_meeting_gate": []
+        },
+        "6mo": {
+          "symbols_long_enough": 278,
+          "symbols_with_trades": 0,
+          "symbols_meeting_gate": []
+        },
+        "1y": {
+          "symbols_long_enough": 111,
+          "symbols_with_trades": 0,
+          "symbols_meeting_gate": []
+        },
+        "2y": {
+          "symbols_long_enough": 2,
+          "symbols_with_trades": 0,
+          "symbols_meeting_gate": []
+        },
+        "5y": {
+          "symbols_long_enough": 1,
+          "symbols_with_trades": 0,
+          "symbols_meeting_gate": []
+        }
+      }
+    }
+  }
+}

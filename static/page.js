@@ -76,8 +76,8 @@ function fillAssetMeta(d) {
   // and the level looked up as if it were.
   if (d.preipo && d.preipo.bars) {
     const price = Number(d.preipo.ipoPrice);
-    more.push(`bars before ${d.preipo.anchor} via ${d.preipo.venue},`
-      + (Number.isFinite(price) ? ` scaled to the $${price.toFixed(2)} IPO price` : " rescaled"));
+    more.push(d.preipo.note || (`bars before ${d.preipo.anchor} via ${d.preipo.venue},`
+      + (Number.isFinite(price) ? ` scaled to the $${price.toFixed(2)} IPO price` : " rescaled")));
   }
   // Ondo prints its own token price only from the launch day. Earlier bars are
   // the underlying share's closes, scaled once at the join and priced in pesos

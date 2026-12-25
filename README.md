@@ -114,13 +114,13 @@ Check with the health route:
 
 ```sh
 curl http://127.0.0.1:8000/api/health
-# {"ok": true, "moli": "/Users/.../moli", "moliFound": true,
+# {"ok": true, "moli": "moli", "moliFound": true,
 #  "online": true, "reconnections": 0, "watchlist": ["AAPL", "BTC-USD"]}
 ```
 
 `"moliFound": false` means the path is wrong — set `MOLI_BIN`.
 
-To install Moli, see `~/.claude/skills/moli-webfetch/SKILL.md`.
+Moli is a local browser. Point `MOLI_BIN` at it if it is not on your `PATH`.
 
 ## Files
 

@@ -345,7 +345,7 @@ def chart_data(symbol: str, span: str, interval: str) -> dict:
             # so the whole read sees one series; the cache holds the spliced
             # payload, so a repeat read cannot splice it twice.
             if yahoo is not None:
-                yahoo = preipo.extend(yahoo, symbol, interval)
+                yahoo = preipo.extend(yahoo, symbol, interval, span)
 
             coin = None
             crypto_tried = False

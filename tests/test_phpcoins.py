@@ -10,8 +10,9 @@ from unittest import mock
 import server  # noqa: F401 - first, as the app imports it
 import coinsph
 import crypto
-import onset
+import ondopeso
 import phpcoins
+import preipo
 import wise
 
 DAY = 86400
@@ -62,10 +63,6 @@ class Base(unittest.TestCase):
             self.coins, self.coins_age, self.coins_stale))
         self.usd = self.patch(crypto, "chart")
         self.kraken = self.patch(crypto, "_kraken_rows", return_value=[])
-        # The window cut reads the clock; hold it at the test's own `now`.
-        self.patch(onset, "window_now", new=lambda stamps, end,
-                   days=onset.WINDOW_DAYS, months=None: onset.window(
-                       stamps, end, self.now, days=days, months=months))
 
     def patch(self, target, name, **kwargs):
         patcher = mock.patch.object(target, name, **kwargs)
@@ -288,6 +285,56 @@ class WeeklyTests(Base):
                           {"t": day("2026-12-07"), "c": 6600.0}])
         self.assertEqual(out["fx"]["days"], {"Wise": 2})
         self.assertEqual(out["historyTail"], [])
+
+
+class AntpphpPreipoTests(Base):
+    """The CSV's equivalent dollar prices in ANTPHP, at each day's USD/PHP."""
+
+    CSV = [
+        {"day": "2026-11-06", "c": 94.29, "source": "Trade.xyz",
+         "quality": "previously reported value not independently reverified"},
+        {"day": "2026-11-18", "c": 98.33, "source": "Trade.xyz",
+         "quality": "previously reported value not independently reverified"},
+    ]
+
+    def setUp(self):
+        super().setUp()
+        self.patch(ondopeso, "ticker_of",
+                   side_effect=lambda s: "ANT" if s == "ANTPHP" else None)
+        self.patch(ondopeso, "bars", return_value=(
+            {"name": "Anthropic (Ondo Tokenized) USD", "source": "Ondo",
+             "type": "Tokenized stock", "liveLastBar": True},
+            [{"t": day("2026-11-19"), "c": 97.17, "v": 0},
+             {"t": day("2026-12-09"), "c": 100.0, "v": 0}]))
+        self.patch(preipo, "csv_rows", return_value=list(self.CSV))
+        self.market = {day(d): 60.0 for d in
+                       ("2026-11-06", "2026-11-18", "2026-11-19", "2026-12-09")}
+
+    def test_csv_bars_are_converted_and_prepended(self):
+        out = self.chart("ANTPHP")
+        expected = [round(c * 60, 8) for c in (94.29, 98.33, 97.17, 100.0)]
+        self.assertEqual([p["c"] for p in out["points"]], expected)
+        self.assertEqual(out["preipo"]["bars"], 2)
+        self.assertEqual(out["preipo"]["from"], "2026-11-06")
+        self.assertEqual(out["preipo"]["to"], "2026-11-18")
+        self.assertIn("USD/PHP rate", out["preipo"]["note"])
+        self.assertIn("Trade.xyz", out["preipo"]["note"])
+        self.assertNotIn("volumes", out)
+
+    def test_older_dollar_bars_go_in_the_history_tail(self):
+        with mock.patch.object(phpcoins.onset, "window",
+                               return_value=[2, 3]):
+            out = self.chart("ANTPHP", "1mo")
+        expected = [round(c * 60, 8) for c in (94.29, 98.33)]
+        self.assertEqual([p["c"] for p in out["points"]],
+                         [round(97.17 * 60, 8), 6000.0])
+        self.assertEqual([p["c"] for p in out["historyTail"]], expected)
+        self.assertEqual(out["preipo"]["bars"], 0)
+        self.assertEqual(out["preipo"]["tail"], 2)
+
+    def test_weekly_charts_and_other_ondo_tokens_are_untouched(self):
+        self.assertNotIn("preipo", self.chart("ANTPHP", "3mo", "1wk"))
+        self.assertIsNone(self.chart("MCDPHP"))
 
 
 if __name__ == "__main__":
