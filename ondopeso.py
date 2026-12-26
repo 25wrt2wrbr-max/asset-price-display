@@ -5,6 +5,10 @@ Every asset app.ondo.finance lists can be named ticker + `PHP`, with no dash
 the price of the Ondo token as its page shows it, daily: dividends raise the
 shares behind one token, so it sits above the share's own price.
 
+Daily stock and ETF charts for 6mo, 1y, 2y and 5y may prepend share OHLC
+scaled by Ondo's current shares-per-token ratio. They keep Ondo's published
+price from launch.
+
 The site's robots.txt asks crawlers to stay out of `/api/`. This module reads
 the asset list (at most every six hours) and the price history for a chart.
 The recent-assets scan reads every listed asset's peso chart with a longer,
@@ -20,6 +24,7 @@ import contextlib
 import datetime
 import http.client
 import json
+import math
 import re
 import threading
 import time
@@ -31,6 +36,7 @@ import crypto
 import diskcache
 import faults
 import market_days
+import ondo_quote
 import ondolist
 import onset
 import sourcestats
@@ -58,15 +64,17 @@ CHART_RESERVE = 25
 
 _local = threading.local()
 
-# Longer share histories for 2y/5y peso charts are fetched through the server's
-# Yahoo/Moli path (injected here to keep this module free of a cycle back into
-# server). None in standalone callers and tests, which keep the `us_bars` year.
+# Longer share histories for 6mo/1y/2y/5y peso charts are fetched through the
+# server's Yahoo/Moli path (injected here to keep this module free of a cycle
+# back into server).
 _share_fetcher = None
 SHARE_HISTORY_TTL = 3600
+PROXY_SPANS = ("6mo", "1y", "2y", "5y")
+PROXY_START_SLACK = 4 * DAY  # weekends and holidays, as in chart_route.coverage
 
 
 def set_share_fetcher(fn) -> None:
-    """Register `fn(ticker, span) -> (stamps, closes)` for older share bars."""
+    """Register `fn(ticker, span) -> [{t, o, h, l, c}, ...]` for share bars."""
     global _share_fetcher
     _share_fetcher = fn
 
@@ -102,6 +110,14 @@ class Unavailable(RuntimeError):
 
 class RateLimited(Unavailable):
     """The site's hourly call limit is spent until its reset."""
+
+
+class Stale(Unavailable):
+    """A series arrived, and its newest price is no longer a current price."""
+
+    def __init__(self, ticker: str, rows: list):
+        super().__init__(f"app.ondo.finance has no current {ticker} price.")
+        self.rows = rows
 
 
 def _ttl_for(ticker: str, fund: bool) -> float:
@@ -243,13 +259,36 @@ def listing() -> dict:
 
 
 def _history(ticker: str) -> list[list]:
-    """[[day stamp, dollars], ...] oldest first, one row per UTC day."""
+    """[[day stamp, dollars], ...] oldest first, one row per UTC day.
+
+    A refresh blocked by the hourly cap, or lost on the way, keeps the stored
+    series. The scan reads every listing in one pass, so the cap can run out
+    while a still-good series sits on disk. A blank answer is not a price.
+    """
     fund = ticker in FUNDS
     key = f"ondo:history:{ticker}"
     ttl = _ttl_for(ticker, fund)
     stored = diskcache.load(key)
+    cached = stored[1] if stored and stored[1] else None
     if stored and time.time() - stored[0] <= ttl:
         return stored[1]
+    try:
+        rows = _history_fetch(ticker, fund)
+    except RateLimited:
+        if cached:
+            return cached
+        raise
+    except (OSError, http.client.HTTPException, ValueError, KeyError,
+            TypeError) as exc:
+        if cached:
+            return cached
+        raise Unavailable(f"app.ondo.finance did not answer for {ticker}.") from exc
+    diskcache.store(key, rows)
+    return rows
+
+
+def _history_fetch(ticker: str, fund: bool) -> list[list]:
+    """The live daily dollar series. Raises when the site gives no rows."""
     if fund:
         path = f"assets/{ticker.lower()}/history"
     else:
@@ -257,23 +296,15 @@ def _history(ticker: str) -> list[list]:
         if entry is None:
             raise LookupError(f"app.ondo.finance has no price for {ticker}.")
         path = entry[0] + "/history?range=all"
-    try:
-        days = {}
-        for point in sorted(_get(path)["primaryMarketPrice"],
-                            key=lambda p: p["timestamp"]):
-            stamp, value = int(point["timestamp"]) // 1000, float(point["value"])
-            if value > 0:
-                days[stamp - stamp % DAY] = value
-    except RateLimited:
-        raise
-    except (OSError, http.client.HTTPException, ValueError, KeyError,
-            TypeError) as exc:
-        raise Unavailable(f"app.ondo.finance did not answer for {ticker}.") from exc
+    days = {}
+    for point in sorted(_get(path)["primaryMarketPrice"],
+                        key=lambda p: p["timestamp"]):
+        stamp, value = int(point["timestamp"]) // 1000, float(point["value"])
+        if value > 0:
+            days[stamp - stamp % DAY] = value
     if not days:
         raise Unavailable(f"app.ondo.finance listed no price for {ticker}.")
-    rows = [list(row) for row in sorted(days.items())]
-    diskcache.store(key, rows)
-    return rows
+    return [list(row) for row in sorted(days.items())]
 
 
 def _oldest_current(fund: bool, today: int) -> int:
@@ -302,18 +333,14 @@ def _trading_days(rows: list[list]) -> list[list]:
     return out
 
 
-def _share_history(ticker: str, span: str) -> tuple[list, list] | None:
-    """`(stamps, closes)` for the underlying NYSE share, long spans included.
+def _share_history(ticker: str, span: str) -> list[dict] | None:
+    """Older daily OHLC for the underlying share, via the server's Yahoo path.
 
-    The recent sweep stores one year (`us_bars`), which fills a 3mo or 6mo
-    extension but stops short of `2y` and `5y`. For those, ask the server's
-    Yahoo/Moli path for the share's own longer daily history and keep it an hour
-    (old daily closes do not change). A failed fetch falls back to the stored
-    year rather than inventing or dropping the older stretch.
+    The saved sweep year only has closes, so it cannot replace missing OHLC.
     """
-    if span not in ("2y", "5y") or _share_fetcher is None:
+    if _share_fetcher is None:
         return None
-    key = f"ondo:share-history:{ticker}:{span}"
+    key = f"ondo:share-ohlc:{ticker}:{span}"
     stored = diskcache.load(key)
     if stored and time.time() - stored[0] <= SHARE_HISTORY_TTL:
         return stored[1]
@@ -322,35 +349,67 @@ def _share_history(ticker: str, span: str) -> tuple[list, list] | None:
     except Exception as exc:
         faults.note("ondo share history", exc)
         return None
-    if not result or not result[0]:
+    if not isinstance(result, list) or not result:
         return None
-    diskcache.store(key, list(result))
+    diskcache.store(key, result)
     return result
 
 
+def _current_share_ratio(slug: str, now: float) -> float | None:
+    """Current shares per token from the public Ondo asset page."""
+    if not re.fullmatch(r"[a-z0-9.-]+on", slug):
+        return None
+    stats = ondo_quote._read(slug, now) or {}
+    ratio = stats.get("sharesPerToken")
+    if (isinstance(ratio, bool) or not isinstance(ratio, (int, float))
+            or not math.isfinite(ratio) or ratio <= 0):
+        return None
+    return float(ratio)
+
+
+def _share_proxy(ticker: str, first: int, cutoff: int, span: str,
+                 ratio: float) -> list[dict]:
+    """Price older share candles at the current Ondo shares-per-token ratio."""
+    by_day = {}
+    for bar in _share_history(ticker, span) or ():
+        if not isinstance(bar, dict):
+            continue
+        stamp = bar.get("t")
+        if not isinstance(stamp, int):
+            continue
+        day = stamp // DAY * DAY
+        if not cutoff <= day < first:
+            continue
+        prices = [bar.get(field) for field in ("o", "h", "l", "c")]
+        close = prices[-1]
+        if not isinstance(close, (int, float)) or not 0 < close * ratio < math.inf:
+            continue
+        candle = {"t": day, "c": close * ratio, "v": 0, "proxy": True}
+        if all(isinstance(price, (int, float)) for price in prices):
+            opened, high, low, closed = (price * ratio for price in prices)
+            if 0 < low <= min(opened, closed) <= max(opened, closed) <= high < math.inf:
+                candle.update(o=opened, h=high, l=low)
+        by_day[day] = candle
+    return [by_day[day] for day in sorted(by_day)]
+
+
 def _underlying_extension(ticker: str, rows: list[list],
-                          cutoff: int, span: str = "3mo") -> tuple[list[list], dict | None]:
+                          cutoff: int) -> tuple[list[list], dict | None]:
     """Daily share closes older than Ondo's own history, level-matched at the join.
 
-    Ondo publishes `primaryMarketPrice` only from a token's launch day, so a
-    newly listed token (WEN, 2026-09-09) cannot fill a six-month chart on its
-    own. The underlying NYSE listing has the earlier daily closes in the year
-    the recent sweep already stores (`us_bars`), or in Yahoo's longer history
-    for a 2y/5y chart. One ratio at the first Ondo day puts the two on one
-    scale: every move inside the earlier stretch is the share's own, and the
-    join has no step. No ratio is guessed when Yahoo has no close on the first
-    Ondo day, or when the two disagree by more than a factor of two.
+    Used only for spans outside PROXY_SPANS. The 6mo, 1y, 2y and 5y charts
+    use the official shares-per-token proxy instead. One ratio at the first
+    Ondo day puts the two series on one scale: every earlier move is the
+    share's own, and the join has no step. No ratio is guessed if Yahoo has
+    no close on the first Ondo day, or if the two disagree by more than a
+    factor of two.
     """
     if not rows:
         return rows, None
-    longer = _share_history(ticker, span)
-    if longer is not None:
-        stamps, closes = longer
-    else:
-        record = us_bars.get(ticker)
-        if record is None:
-            return rows, None
-        stamps, closes, _vols, _meta = us_bars.series(record)
+    record = us_bars.get(ticker)
+    if record is None:
+        return rows, None
+    stamps, closes, _vols, _meta = us_bars.series(record)
     yahoo: dict[int, float] = {}
     for stamp, close in zip(stamps, closes):
         day = int(stamp) // DAY * DAY
@@ -383,22 +442,46 @@ def bars(ticker: str, span: str, interval: str, now: float) -> tuple[dict, list]
     rows = _history(ticker)
     fund = ticker in FUNDS
     today = int(now) // DAY * DAY
-    share_token = bool(not fund
-                       and saved_listing().get(ticker, [""])[0].startswith("assets/"))
+    entry = None if fund else saved_listing().get(ticker)
+    share_token = bool(entry and entry[0].startswith("assets/"))
     if share_token:
         rows = _trading_days(rows)
         if not rows:
             raise Unavailable(f"app.ondo.finance listed no {ticker} trading day.")
     if rows[-1][0] < _oldest_current(fund, today):
-        raise Unavailable(f"app.ondo.finance has no current {ticker} price.")
+        raise Stale(ticker, rows)
     cover = crypto.RANGE_DAYS.get(span, crypto.RANGE_DAYS["3mo"])
     months = crypto.RANGE_MONTHS.get(span)
     cutoff = (onset.months_back(int(now), months) if months
               else today - cover * DAY)
     extended = None
+    proxy_unavailable = None
+    proxy = []
     if share_token and interval == "1d" and rows[0][0] > cutoff:
-        rows, extended = _underlying_extension(ticker, rows, cutoff, span)
-    out = [{"t": t, "c": c, "v": 0} for t, c in rows]
+        if span in PROXY_SPANS:
+            first = rows[0][0]
+            slug = entry[0].removeprefix("assets/")
+            ratio = _current_share_ratio(slug, now)
+            if ratio is not None:
+                proxy = _share_proxy(ticker, first, cutoff, span, ratio)
+            if proxy:
+                extended = {
+                    "bars": len(proxy),
+                    "from": time.strftime("%Y-%m-%d", time.gmtime(proxy[0]["t"])),
+                    "to": time.strftime("%Y-%m-%d", time.gmtime(first)),
+                    "underlying": ticker,
+                    "source": "Yahoo share price",
+                    "sharesPerToken": ratio,
+                    "ratioSource": ondo_quote.PAGE % slug,
+                }
+            if (proxy[0]["t"] if proxy else first) > cutoff + PROXY_START_SLACK:
+                proxy_unavailable = (
+                    "Ondo's current shares-per-token ratio is unavailable."
+                    if ratio is None else f"Yahoo share prices do not cover the full {span} range."
+                )
+        else:
+            rows, extended = _underlying_extension(ticker, rows, cutoff)
+    out = proxy + [{"t": t, "c": c, "v": 0} for t, c in rows]
     if interval == "1wk":
         weeks = {}                  # stamped on the Monday, priced by the last day
         for bar in out:
@@ -413,7 +496,7 @@ def bars(ticker: str, span: str, interval: str, now: float) -> tuple[dict, list]
     elif fund:
         name, kind = FUNDS[ticker], "Tokenized fund"
     else:
-        entry = saved_listing().get(ticker) or ["", ticker, "Tokenized stock"]
+        entry = entry or ["", ticker, "Tokenized stock"]
         name, kind = entry[1], entry[2]
         if not name.startswith("Ondo "):
             name += " (Ondo Tokenized)"
@@ -421,4 +504,6 @@ def bars(ticker: str, span: str, interval: str, now: float) -> tuple[dict, list]
             "liveLastBar": bool(not fund and interval != "1wk" and rows[-1][0] == today)}
     if extended:
         card["extended"] = extended
+    if proxy_unavailable:
+        card["ondoProxyUnavailable"] = proxy_unavailable
     return card, out

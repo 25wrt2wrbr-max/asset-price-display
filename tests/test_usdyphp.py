@@ -116,6 +116,24 @@ class OndoPeso(Base):
         self.assertGreater(len(set(leases.values())), 1)
         self.assertEqual(ondopeso._ttl_for("MCD", False), ondopeso.TOKEN_TTL)
 
+    def test_a_blocked_refresh_keeps_the_stored_series(self):
+        rows = [[day("2026-12-09"), 1.12]]
+        self.disk["ondo:history:MCD"] = (time.time() - 10 * 3600, rows)
+        self.patch(ondopeso, "_get", side_effect=ondopeso.RateLimited("rate limit"))
+        with ondopeso.scan_ttl():
+            got = ondopeso._history("MCD")
+        self.assertEqual(got, rows)
+
+    def test_a_stopped_series_names_its_rows(self):
+        self.points = [("2026-10-20", 1.1)]
+        self.now = day("2026-12-26") + 3600
+        with self.assertRaises(ondopeso.Stale) as caught:
+            ondopeso.bars("MCD", "3mo", "1d", self.now)
+        self.assertEqual(caught.exception.rows[-1][0], day("2026-10-20"))
+        with self.assertRaises(phpcoins.RateError) as wrapped:
+            self.chart("MCDPHP")
+        self.assertIsInstance(wrapped.exception.__cause__, ondopeso.Stale)
+
     def test_a_history_inside_its_spread_lease_is_not_refetched(self):
         now = time.time()
         with ondopeso.scan_ttl():

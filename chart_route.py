@@ -28,6 +28,7 @@ import phpcoins
 import preipo
 import probability
 import pse
+import pse_breakout
 import pse_live
 import rates
 import recent
@@ -639,6 +640,9 @@ def chart_data(symbol: str, span: str, interval: str) -> dict:
     out["range"] = span
     out["interval"] = interval
     out["coverage"] = coverage(points, span, interval, time.time())
+    if (out.get("source") == "Ondo" and span in S.ondopeso.PROXY_SPANS
+            and out["coverage"] and out["coverage"]["short"]):
+        out.setdefault("ondoProxyUnavailable", "Price history does not cover the full range.")
     # Finished PSE session volumes in pesos: close times shares traded.
     # Use the current session clock on every read. Compute before adding the
     # exchange's live price so the daily closes and volumes stay aligned.
@@ -651,6 +655,9 @@ def chart_data(symbol: str, span: str, interval: str) -> dict:
         out["tradedDay"] = traded_day
         out["tradedShares"] = traded_shares
         out["tradedTurnover"] = traded_value
+        if span == "5y" and str(out.get("type", "")).lower() == "stock":
+            out["pseFiveYearTrade"] = pse_breakout.chart_signal(
+                points, traded_day if not out.get("cached") else None, out["coverage"])
         if (volumes and any(v is not None for v in volumes)
                 and out.get("currency") == "PHP" and out.get("type") != "index"
                 and not out.get("cached") and out.get("staleDays") is None):

@@ -260,7 +260,7 @@ def _moli_run(page: str, script: str,
     if not os.path.exists(MOLI):
         raise UpstreamError(
             f"moli not found at {MOLI!r}. Install it from the latest release "
-            "(see ~/.claude/skills/moli-webfetch/SKILL.md), or set MOLI_BIN."
+            "(see https://github.com/lexmount/moli/releases/latest), or set MOLI_BIN."
         )
     global _slot_wait_ms_total, _slot_wait_ms_last
     slot_wait_start = time.monotonic()

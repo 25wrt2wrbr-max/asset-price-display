@@ -103,6 +103,7 @@ import threading
 import time
 import urllib.parse
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from itertools import zip_longest
 from zoneinfo import ZoneInfo
 
 import faults
@@ -130,11 +131,24 @@ import tv
 
 
 def _ondo_share_history(ticker: str, span: str):
-    """Older NYSE share closes for a 2y/5y Ondo peso chart, via Yahoo/Moli."""
-    url = chart_key(ticker, FETCH_SPAN.get(span, span), "1d")
-    slim = yahoo_chart(url, ticker, span, "1d")
-    points = slim.get("points") or []
-    return ([p["t"] for p in points], [p["c"] for p in points])
+    """Daily underlying share prices before token launch, via Yahoo/Moli."""
+    yahoo_ticker = ticker.replace(".", "-")
+    url = chart_key(yahoo_ticker, FETCH_SPAN.get(span, span), "1d")
+    status, body = moli_get(url)
+    if status != 200:
+        raise UpstreamError(f"Yahoo share prices returned HTTP {status}")
+    chart = json.loads(body).get("chart") or {}
+    result = (chart.get("result") or [{}])[0]
+    meta = result.get("meta") or {}
+    if (meta.get("currency") != "USD" or meta.get("symbol") != yahoo_ticker
+            or meta.get("instrumentType") not in ("EQUITY", "ETF")):
+        return []
+    quote = ((result.get("indicators") or {}).get("quote") or [{}])[0]
+    return [{"t": stamp, "c": close, "o": opening, "h": high, "l": low}
+            for stamp, close, opening, high, low in zip_longest(
+                result.get("timestamp") or [], quote.get("close") or [],
+                quote.get("open") or [], quote.get("high") or [], quote.get("low") or [])
+            if stamp is not None and close is not None]
 
 
 # The dollar side of a peso token can reach further back than Ondo's own

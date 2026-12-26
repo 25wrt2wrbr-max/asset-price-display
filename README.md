@@ -89,7 +89,7 @@ python3 check_publish.py [--history]   # before publishing: scan for the account
 | | |
 |---|---|
 | **Python** | 3.8 or newer. Nothing to install. |
-| **Moli** | Required for Yahoo price data, the PSE histories and the bond yields. Not needed for crypto (Binance, Kraken), currency fixes (ECB) or the Philippine funds — their registries answer plain HTTPS. Already at `~/.local/bin/moli` (v1.1.10) on this machine. |
+| **Moli** | Required for Yahoo price data, the PSE histories and the bond yields. Not needed for crypto (Binance, Kraken), currency fixes (ECB) or the Philippine funds — their registries answer plain HTTPS. Install it from [the latest Moli release](https://github.com/lexmount/moli/releases/latest). |
 
 Moli is the only real dependency, and it is not optional for Yahoo-sourced or
 PSE symbols — see below. (The CoinGecko/Binance/Kraken crypto path does *not* use
@@ -120,7 +120,7 @@ curl http://127.0.0.1:8000/api/health
 
 `"moliFound": false` means the path is wrong — set `MOLI_BIN`.
 
-Moli is a local browser. Point `MOLI_BIN` at it if it is not on your `PATH`.
+Moli is a local browser. Point `MOLI_BIN` at it if it is not on your `PATH`. Install it from [the latest Moli release](https://github.com/lexmount/moli/releases/latest).
 
 ## Files
 

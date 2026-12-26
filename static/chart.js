@@ -70,6 +70,21 @@ function drawPlotTrend() {
 function drawTrend() {
   const t = state.data && state.data.trend;
   const badge = el.trendBadge;
+  const tradeNote = document.getElementById("pseFiveYearNote");
+  if (tradeNote) {
+    const trade = state.data && !state.data.cached && state.data.pseFiveYearTrade;
+    tradeNote.hidden = !trade;
+    tradeNote.textContent = "";
+    if (trade?.status === "available") {
+      const message = trade.entry === "buy" ? "Three finished sessions above the 200-session high, each cleared by 0.55 of a typical day's move: entry signal for the next session."
+        : trade.exit === "sell" ? "100-session low: exit signal for the next session."
+        : trade.tighten === "sell" ? "50-session low: exit only if this trade is already up 20%."
+        : "No new entry or exit signal.";
+      tradeNote.textContent = `5-year Philippine stock strategy · ${trade.asOf} · ${message}`;
+    } else if (trade) {
+      tradeNote.textContent = `5-year Philippine stock strategy: cannot run. ${trade.reason}.`;
+    }
+  }
   // A series whose source has stopped printing carries no verdict (the server
   // withholds it, see `staleDays`), and the note has to say why: a badge that
   // simply vanished would read as "nothing to report" on a line that ends

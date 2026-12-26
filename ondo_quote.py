@@ -33,6 +33,7 @@ Rules:
 
 from __future__ import annotations
 
+import html as html_tools
 import re
 import threading
 import time
@@ -75,9 +76,10 @@ def _number(text) -> float | None:
 
 def parse(html: str, slug: str) -> dict | None:
     """Token price, shares per token and session for `slug`'s own asset."""
-    text = (html or "").replace('\\"', '"')
+    text = html_tools.unescape(html or "").replace('\\"', '"')
     sym = re.escape(slug[:-len(ondolist.TOKEN_SUFFIX)]) + "on"
-    stats = re.search(r'"symbol":"(%s)","initialStatistics":\{"primaryMarket":(\{[^{}]*\})'
+    stats = re.search(r'"symbol":"(%s)",(?:\"assetMarket\":\{[^{}]*\},)?'
+                      r'"initialStatistics":\{"primaryMarket":(\{[^{}]*\})'
                       % sym, text, re.IGNORECASE)
     if not stats:
         return None

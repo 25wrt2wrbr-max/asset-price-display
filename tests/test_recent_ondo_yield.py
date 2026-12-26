@@ -8,6 +8,7 @@ from unittest import mock
 import faults
 import ondolist
 import ondopeso
+import phpcoins
 import recent
 import recent_rows
 
@@ -62,6 +63,28 @@ class OndoPesoRowsTests(unittest.TestCase):
         self.assertEqual(stats["universe"], len(expected))
         self.assertEqual(stats["missing"], [])
         self.assertEqual(stats["verdicts"]["bullish"], len(expected))
+
+    def test_a_stopped_price_is_hidden_quietly(self):
+        old = [[int(time.time()) - 40 * 86400, 1.0]]
+
+        def chart(symbol, span, interval):
+            if symbol == "USDYPHP":
+                raise phpcoins.RateError("no current USDY price") from ondopeso.Stale(
+                    "USDY", old)
+            return {"name": "OUSG PHP", "historyTail": [],
+                    "points": _rising_points()}
+
+        with mock.patch("recent_rows.phpcoins.chart", side_effect=chart), \
+             mock.patch.object(ondolist, "saved", return_value=None), \
+             mock.patch.object(recent.faults, "note") as note:
+            rows, stats = recent.ondo_yield_rows()
+
+        self.assertEqual([row["ticker"] for row in rows], ["OUSG"])
+        self.assertEqual(stats["missing"], [])
+        self.assertEqual(stats["stale"][0]["ticker"], "USDY")
+        self.assertEqual(stats["stale"][0]["chartSymbol"], "USDYPHP")
+        self.assertGreater(stats["stale"][0]["days"], 5)
+        note.assert_not_called()
 
     def test_one_failed_fund_does_not_hide_the_other(self):
         def chart(symbol, span, interval):

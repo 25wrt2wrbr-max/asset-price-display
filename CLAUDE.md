@@ -1,5 +1,7 @@
 # asset-price-display
 
+Keep valid trades in headline results. Mark missing Ondo tests "cannot run"; label converted share prices as proxies.
+
 A local web page that charts an asset's last three months and labels the trend —
 bullish, bearish or neutral — with a volatility-scaled, rhythm-adaptive signal. Python 3 stdlib on
 the server, vanilla JS in the page, **no `pip install`, no `npm install`, no build

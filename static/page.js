@@ -63,9 +63,21 @@ function fillAssetMeta(d) {
   // Short line under the title; longer source notes sit in "About this price".
   const shortBits = [d.symbol, d.exchange, d.type ? d.type.toLowerCase() : ""].filter(Boolean);
   if (Number.isFinite(d.coinRank)) shortBits.splice(2, 0, `rank ${d.coinRank}`);
+  if (d.extended && Number.isFinite(d.extended.sharesPerToken)) {
+    shortBits.push("includes converted share history");
+  }
+  if (d.ondoProxyUnavailable) shortBits.push("full-range test: cannot run");
   el.assetMeta.textContent = shortBits.join(" · ") || "—";
 
   const more = [];
+  if (d.pseFiveYearTrade) {
+    const trade = d.pseFiveYearTrade;
+    more.push(trade.status === "available"
+      ? `Five-year Philippine stock strategy, ${trade.asOf}: ${trade.entry === "buy"
+        ? "entry" : trade.exit === "sell" ? "exit"
+        : trade.tighten === "sell" ? "tighten" : "no new"} signal.`
+      : `Five-year Philippine stock strategy: cannot run. ${trade.reason}.`);
+  }
   // Crypto rows carry the coin's market-cap rank, which is what tells the coin
   // you meant from a same-ticker collision, and always name the source, so a
   // symbol rerouted away from Yahoo is never mistaken for Yahoo's answer.
@@ -79,14 +91,16 @@ function fillAssetMeta(d) {
     more.push(d.preipo.note || (`bars before ${d.preipo.anchor} via ${d.preipo.venue},`
       + (Number.isFinite(price) ? ` scaled to the $${price.toFixed(2)} IPO price` : " rescaled")));
   }
-  // Ondo prints its own token price only from the launch day. Earlier bars are
-  // the underlying share's closes, scaled once at the join and priced in pesos
-  // with the same daily rate; name them so two feeds are never read as one.
+  // Label older share-price bars so they are not mistaken for token trades.
   if (d.extended && d.extended.bars) {
     const ext = d.extended;
-    more.push(`${ext.bars} bars before ${ext.to} are ${ext.underlying} share prices via ${ext.source},`
-      + " scaled to meet Ondo's first price");
+    const conversion = Number.isFinite(ext.sharesPerToken)
+      ? ` multiplied by Ondo's current ratio (${ext.sharesPerToken.toFixed(6)} shares per token; proxy history)`
+      : " scaled to meet Ondo's first price";
+    more.push(`${ext.bars} earlier bars are ${ext.underlying} share prices via ${ext.source},`
+      + conversion);
   }
+  if (d.ondoProxyUnavailable) more.push(`Ondo long-range test: cannot run. ${d.ondoProxyUnavailable}`);
   // A source with less history than the range asked for must say how far back
   // the line really reaches, rather than letting the range button claim more.
   if (d.coverage && d.coverage.short) {

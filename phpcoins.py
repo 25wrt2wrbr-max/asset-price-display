@@ -262,9 +262,17 @@ def chart(symbol: str, span: str, interval: str, now: float | None = None) -> di
     if closes_on[-1] not in rates:
         raise RateError(f"No current USD/PHP rate for {symbol}.")
 
-    peso = [{"t": bar["t"], "c": round(bar["c"] * rates[day][0], 8), "v": bar["v"],
-             "src": rates[day][1], "rate": rates[day][0]}
-            for bar, day in zip(bars, closes_on) if day in rates]
+    peso = []
+    for bar, day in zip(bars, closes_on):
+        if day not in rates:
+            continue
+        rate, source = rates[day]
+        row = {"t": bar["t"], "c": round(bar["c"] * rate, 8), "v": bar["v"],
+               "src": source, "rate": rate}
+        if bar.get("proxy"):
+            row["proxy"] = True
+            row.update({k: round(bar[k] * rate, 8) for k in ("o", "h", "l") if k in bar})
+        peso.append(row)
     cut = 0
     if interval != "1wk":
         months = crypto.RANGE_MONTHS.get(span)
@@ -286,7 +294,8 @@ def chart(symbol: str, span: str, interval: str, now: float | None = None) -> di
             "source": preipo_source,
             "note": preipo.csv_note(drawn_pre, preipo_before, in_pesos=True),
         }
-    points = [{"t": b["t"], "c": b["c"]} for b in shown]
+    points = [{k: b[k] for k in ("t", "c", "proxy", "o", "h", "l") if k in b}
+              for b in shown]
     volumes = [b["v"] for b in shown]
     try:
         call = trend.classify([p["c"] for p in points], volumes)
@@ -318,6 +327,8 @@ def chart(symbol: str, span: str, interval: str, now: float | None = None) -> di
     })
     if ondo:
         del out["volumes"]                      # a published price trades nothing
+        if out.get("extended", {}).get("sharesPerToken"):
+            out["extended"] = dict(out["extended"], bars=sum(bool(b.get("proxy")) for b in shown))
     if preipo_meta:
         out["preipo"] = preipo_meta
     return out

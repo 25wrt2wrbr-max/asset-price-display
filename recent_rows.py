@@ -27,6 +27,23 @@ import turnover as turnover_module
 import recent as R
 
 
+def _stopped_prices(exc: BaseException):
+    """Dollar rows from a series whose newest price is no longer current.
+
+    `phpcoins.chart` wraps the signal in its own error, so the scan follows
+    the cause chain. A rate-limit error is a different class and stays missing.
+    """
+    seen: set[int] = set()
+    cur: BaseException | None = exc
+    while cur is not None and id(cur) not in seen:
+        seen.add(id(cur))
+        rows = getattr(cur, "rows", None)
+        if isinstance(cur, ondopeso.Stale) and rows:
+            return rows
+        cur = cur.__cause__
+    return None
+
+
 def new_tally() -> dict:
     """The verdict count a leg ships as `stats["verdicts"]`: every series
     that was judged, by the label its own chart carries. The market health
@@ -291,6 +308,9 @@ def ondo_yield_rows(shelf: dict | None = None) -> tuple[list[dict], dict]:
             if not chart:
                 raise LookupError("the peso chart returned no price series")
         except Exception as exc:  # noqa: BLE001 - one failed asset must not hide the rest
+            stopped = _stopped_prices(exc)
+            if stopped:
+                return ticker, "stale", stopped
             R.faults.note("recent Ondo peso", exc)
             return ticker, None, None
 
@@ -323,6 +343,7 @@ def ondo_yield_rows(shelf: dict | None = None) -> tuple[list[dict], dict]:
 
     rows: list[dict] = []
     missing: list[str] = []
+    stale: list[dict] = []
     verdicts = new_tally()
     if not targets:
         return rows, {"universe": 0, "missing": missing, "verdicts": verdicts}
@@ -330,14 +351,29 @@ def ondo_yield_rows(shelf: dict | None = None) -> tuple[list[dict], dict]:
     with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
         results = list(pool.map(scan_one, targets))
     for ticker, side, row in results:
+        if side == "stale":
+            stamps = [item[0] for item in row if item]
+            try:
+                newest = max(int(stamp) for stamp in stamps)
+            except (TypeError, ValueError):
+                missing.append(ticker)
+                continue
+            gap = R.stale_gap(stamps)
+            if gap is None:
+                gap = (time.time() - newest) / 86_400.0
+            stale.append(R.stale_entry(ticker, stamps, gap, ticker + "PHP"))
+            continue
         if side is None:
             missing.append(ticker)
             continue
         verdicts[side] += 1
         if row is not None:
             rows.append(row)
-    return rows, {"universe": len(targets), "missing": missing,
-                  "verdicts": verdicts}
+    stats = {"universe": len(targets), "missing": sorted(missing),
+             "verdicts": verdicts}
+    if stale:
+        stats["stale"] = stale
+    return rows, stats
 
 
 def rate_rows(fetch_us_bars) -> tuple[list[dict], dict]:

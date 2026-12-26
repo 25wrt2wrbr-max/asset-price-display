@@ -36,6 +36,11 @@ class ParseTests(unittest.TestCase):
     def test_missing_asset_is_none(self):
         self.assertIsNone(ondo_quote.parse(page(), "tslaon"))
 
+    def test_reads_current_asset_page_market_block(self):
+        text = page().replace(r'\"DISon\",\"initialStatistics\"',
+                              r'\"DISon\",\"assetMarket\":{\"market\":\"US\"},\"initialStatistics\"')
+        self.assertEqual(ondo_quote.parse(text, "dison")["sharesPerToken"], 1.010066831424328193)
+
     def test_slug_for(self):
         self.assertEqual(ondo_quote.slug_for("DIS", SHELF), "dison")
         self.assertEqual(ondo_quote.slug_for("BRK-B", SHELF), "brk.bon")
