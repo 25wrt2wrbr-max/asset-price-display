@@ -519,6 +519,21 @@ def _lean_row(market: str, symbol: str, chart_symbol: str, ticker: str,
     }
 
 
+def on_shelf(row: dict, shelf: dict) -> bool:
+    """Whether the shelf lists this row's asset, for the markets it can answer.
+
+    An Ondo peso row is labelled by its chart symbol (`DISPHP`), while the
+    shelf lists the asset itself (`DIS`), so the peso suffix comes off first.
+    """
+    market = row.get("market")
+    if market not in ONDO_CHECKED_MARKETS:
+        return True
+    ticker = row.get("ticker") or ""
+    if market == "Ondo peso":
+        ticker = ticker.removesuffix("PHP")
+    return ondolist.carries(ticker, shelf)
+
+
 def actionable(leaning: list[dict], shelf: dict | None) -> list[dict]:
     """The leaning rows a reader can act on at app.ondo.finance.
 
@@ -541,8 +556,7 @@ def actionable(leaning: list[dict], shelf: dict | None) -> list[dict]:
         market = row.get("market")
         if market in ONDO_ABSENT_MARKETS:
             continue
-        if market in ONDO_CHECKED_MARKETS and not ondolist.carries(
-                row.get("ticker"), shelf):
+        if not on_shelf(row, shelf):
             continue
         kept.append(row)
     return kept

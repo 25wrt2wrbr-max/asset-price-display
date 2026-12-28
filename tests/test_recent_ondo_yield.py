@@ -121,6 +121,33 @@ class OndoPesoRowsTests(unittest.TestCase):
         self.assertEqual(len(lines), 1)
         self.assertIn("quiet failure: recent Ondo peso:", lines[0])
 
+    def test_peso_rows_match_the_shelf_by_their_asset(self):
+        shelf = _shelf("DIS", "BRK.B", portfolios=("MAG7X",))
+
+        def row(ticker):
+            return {"market": "Ondo peso", "ticker": ticker, "symbol": ticker}
+
+        listed = [row("DISPHP"), row("BRK.BPHP"), row("MAG7XPHP")]
+        self.assertEqual(
+            recent.actionable(listed + [row("GONEPHP")], shelf), listed)
+
+    def test_a_restart_keeps_the_saved_peso_rows(self):
+        import server
+        now = int(time.time())
+        shelf = _shelf("DIS")
+        rows = [{"market": "Ondo peso", "ticker": t, "symbol": t,
+                 "direction": "bullish", "last": now, "since": now}
+                for t in ("DISPHP", "GONEPHP")]
+        state = {"payload": None, "error": None, "started": 0.0,
+                 "last_attempt": 0.0, "running": False}
+        with mock.patch.dict(server._recent_state, state), \
+             mock.patch.object(server.diskcache, "load",
+                               return_value=(now, {"rows": rows, "stats": {}})), \
+             mock.patch.object(ondolist, "saved", return_value=shelf):
+            server.seed_recent()
+            kept = server._recent_state["payload"]["rows"]
+        self.assertEqual([r["symbol"] for r in kept], ["DISPHP"])
+
 
 if __name__ == "__main__":
     unittest.main()

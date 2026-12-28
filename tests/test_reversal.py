@@ -95,6 +95,25 @@ class ReplayTests(unittest.TestCase):
         self.assertGreater(len({c["label"] for c in cases}), 1)
 
 
+class RunDateTests(unittest.TestCase):
+    def test_a_moved_start_day_does_not_date_a_new_run(self):
+        """PEPPHP, 2026-12-28: the start day moved past a jump, an old low no
+        longer reached the sell point, and the row said "since" that day."""
+        import onset
+        days, closes = series(0, n=560, drift=0.001, vol=0.012)
+        days, closes = days[:472 + 1], closes[:472 + 1]
+        rule, back = reversal.rule_for("ONDO:OUSG", "3mo")
+        last = len(days) - 1
+        now = reversal.replay(days, closes, last, "3mo", rule, back)
+        before = reversal.replay(days, closes, last - 1, "3mo", rule, back)
+        self.assertEqual(now["label"], "bullish")
+        self.assertNotEqual(before["label"], "bullish")
+        self.assertLess(now["changed"], days[last])     # nothing turned today
+        run = onset.onset(days, closes, [0.0] * len(days),
+                          judge=reversal.judge_for(days, "ONDO:OUSG"))
+        self.assertLessEqual(run["since"], now["changed"])
+
+
 class RuleTableTests(unittest.TestCase):
     def test_every_market_and_range_has_a_rule(self):
         self.assertEqual(set(reversal.RULES),

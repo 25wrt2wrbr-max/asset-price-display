@@ -561,9 +561,7 @@ def seed_recent() -> None:
         shelf = ondolist.saved()
         if shelf:
             def _on_shelf(row):
-                if row.get("market") not in recent.ONDO_CHECKED_MARKETS:
-                    return True
-                return bool(ondolist.carries(row.get("ticker"), shelf))
+                return recent.on_shelf(row, shelf)
 
             seeded["rows"] = [row for row in seeded["rows"] if _on_shelf(row)]
             if isinstance(seeded.get("bearish"), list):

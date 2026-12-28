@@ -102,9 +102,12 @@ def rule_for(symbol: str, span: str):
     return rule, (PSE_LOOKBACK if market == "pse" else LOOKBACK)[span]
 
 
-def replay(stamps, closes, end: int, span: str, rule: Rule, lookback: int) -> dict | None:
-    """The label on bar `end`, or None when there is too little history."""
-    start = bisect_left(stamps, stamps[end] - lookback * DAY, 0, end + 1)
+def replay(stamps, closes, end: int, span: str, rule: Rule, lookback: int,
+           first: int | None = None) -> dict | None:
+    """The label on bar `end`, or None when there is too little history.
+    `first` fixes the bar the replay starts from, in place of the look-back."""
+    start = (bisect_left(stamps, stamps[end] - lookback * DAY, 0, end + 1)
+             if first is None else first)
     if end - start < WARMUP + 1:
         return None
     logs = [math.log(c) for c in closes[start:end + 1]]
@@ -165,7 +168,7 @@ def replay(stamps, closes, end: int, span: str, rule: Rule, lookback: int) -> di
 
 
 def apply(call: dict | None, stamps, closes, symbol: str, span: str,
-          end: int | None = None) -> dict | None:
+          end: int | None = None, first: int | None = None) -> dict | None:
     """`call` with this label in place of the shared one, where a rule covers it."""
     rule, lookback = rule_for(symbol, span)
     if rule is None or not call:
@@ -173,7 +176,7 @@ def apply(call: dict | None, stamps, closes, symbol: str, span: str,
     end = len(closes) - 1 if end is None else end
     if not 0 <= end < min(len(stamps), len(closes)) or any(not c > 0 for c in closes[:end + 1]):
         return call
-    got = replay(stamps, closes, end, span, rule, lookback)
+    got = replay(stamps, closes, end, span, rule, lookback, first)
     out = dict(call, driftScore=call.get("score"), held=False, lean=None,
                progress=None, pullback=False)
     if got is None:
@@ -190,23 +193,42 @@ def apply(call: dict | None, stamps, closes, symbol: str, span: str,
 
 def judge_for(stamps, symbol: str, span: str = "3mo"):
     """A judge for `onset`: the same replay on each earlier day. None when the
-    shared classifier should judge."""
+    shared classifier should judge.
+
+    Days inside the newest label's run are read from the newest day's own
+    replay. With a start day of their own they can disagree with it about an
+    old price, and the run would then be dated to a day nothing turned."""
     rule, lookback = rule_for(symbol, span)
     if rule is None:
         return None
     memo: dict = {}
+    runs: dict = {}
+
+    def newest_run(closes):
+        """(first bar of the newest label's run, first bar of its replay)."""
+        last = len(stamps) - 1
+        key = closes[last]
+        if key not in runs:
+            got = (replay(stamps, closes, last, span, rule, lookback)
+                   if all(c > 0 for c in closes[:last + 1]) else None)
+            runs[key] = ((bisect_left(stamps, got["changed"]),
+                          bisect_left(stamps, stamps[last] - lookback * DAY))
+                         if got else (last, None))
+        return runs[key]
 
     def judge(closes, volumes, idx):
         import onset
         if len(idx or ()) < 2:
             return None
         end = idx[-1]
-        key = (end, closes[end])
+        key = (end, closes[end], closes[-1])
         if key not in memo:
+            run, first = newest_run(closes)
             # The shared readings are shown only for the newest day.
             call = (onset.window_call(closes, volumes, idx) if end == len(stamps) - 1
                     else {"label": "neutral", "score": 0.0, "bars": len(idx)})
-            memo[key] = apply(call, stamps, closes, symbol, span, end=end)
+            memo[key] = apply(call, stamps, closes, symbol, span, end=end,
+                              first=first if end >= run else None)
         return memo[key]
 
     return judge
