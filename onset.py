@@ -239,8 +239,8 @@ def window_call(closes: list[float], volumes: list, idx: list[int]) -> dict | No
         return None
 
 
-def label(closes, volumes, idx):
-    call = window_call(closes, volumes, idx)
+def label(closes, volumes, idx, judge=None):
+    call = (judge or window_call)(closes, volumes, idx)
     return call["label"] if call else None
 
 
@@ -515,7 +515,7 @@ def spark_volumes(volumes, used) -> list[float] | None:
 
 def onset(stamps: list[int], closes: list[float], volumes: list,
           want: str = "bullish", days: int = WINDOW_DAYS,
-          months: int | None = None) -> dict | None:
+          months: int | None = None, judge=None) -> dict | None:
     """When the current run of `want` labels began, or None if it is not running.
 
     `want` is the label the run is made of: "bullish" for a price that is
@@ -571,14 +571,16 @@ def onset(stamps: list[int], closes: list[float], volumes: list,
     last = n - 1
     # Inclusion is the badge's window (see the module docstring).
     if label(closes, volumes,
-             window_now(stamps, last, days=days, months=months)) != want:
+             window_now(stamps, last, days=days, months=months),
+             judge=judge) != want:
         return None
 
     # The walk's first step reads the latest bar through the anchored window,
     # which is the same question the badge answers from the other window.
     anchored = label(closes, volumes,
                      window_at(stamps, last, days=days,
-                               months=months)) == want
+                               months=months),
+                     judge=judge) == want
 
     def _covered(end: int) -> bool:
         # Same rule as `history_windows`: a bar whose 90-day cutoff is before
@@ -597,20 +599,20 @@ def onset(stamps: list[int], closes: list[float], volumes: list,
             hit_floor = True
             break
         if label(closes, volumes,
-                 window_at(stamps, start - 1, days=days, months=months)) != want:
+                 window_at(stamps, start - 1, days=days, months=months),
+                 judge=judge) != want:
             break
         start -= 1
 
     used = window_now(stamps, last, days=days, months=months)
     try:
-        now_call = trend.classify([closes[i] for i in used],
-                                  [volumes[i] for i in used])
+        now_call = (judge or window_call)(closes, volumes, used)
         score = now_call["score"]
         # The badge's own tag for a label whose last two weeks ran against it
         # (`trend.pullback`), so a row and its chart say it together.
         pulling = now_call["pullback"]
         drift_t = now_call.get("significance")
-    except (ValueError, IndexError):
+    except (ValueError, IndexError, TypeError):
         score = None
         pulling = None
         drift_t = None
@@ -672,7 +674,7 @@ def onset(stamps: list[int], closes: list[float], volumes: list,
 
 def history_windows(stamps: list[int], closes: list[float], volumes: list,
             first: int = 0, days: int = WINDOW_DAYS,
-            months: int | None = None):
+            months: int | None = None, judge=None):
     """The label each bar from `first` to the newest carried, read the way
     `onset` reads them: every earlier bar through the window the chart would
     have drawn on its own day (`window_at`), the newest bar through the badge's
@@ -696,7 +698,7 @@ def history_windows(stamps: list[int], closes: list[float], volumes: list,
             continue
         idx = (window_now(stamps, end, days=days, months=months) if end == last
                else window_at(stamps, end, days=days, months=months))
-        yield idx[0], window_call(closes, volumes, idx)
+        yield idx[0], (judge or window_call)(closes, volumes, idx)
 
 
 def history(stamps, closes, volumes, first=0, days=WINDOW_DAYS, months=None):

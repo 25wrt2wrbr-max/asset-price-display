@@ -11,9 +11,10 @@ dated to the bar its current run began on.
 
 The label is the badge's, not a lookalike
 -----------------------------------------
-"Bullish" here means what `trend.classify` says, on the same window the chart
-draws -- there is no second definition of bullish in the project and there is no
-second one here. Two things follow, and both are deliberate:
+"Bullish" here means the Philippine three-month label: `trend.classify` on the
+same window the chart draws, and a bullish reading only when the score is at
+least 0.34. A weaker bullish reading is neutral, the same rule the chart badge
+uses. Two things follow, and both are deliberate:
 
 * A row is included if the label on the window **the chart would draw right now**
   is bullish (see `window_now`). That is the badge on the page for that symbol,
@@ -80,6 +81,7 @@ import pse_edge
 import faults
 import interesting
 import pse
+import reversal
 
 # The window the chart trims to, in calendar days: `pse.chart` uses
 # RANGE_DAYS["3mo"], and the page's own chart is drawn at RANGE = "3mo". The
@@ -205,7 +207,8 @@ def onset(rows: list) -> dict | None:
     # The walk itself is `onset`'s -- one definition of "since when", shared with
     # every other table that asks. What this module adds is the PSE cleaning of
     # the rows and the wording of what the run means for a Philippine stock.
-    call = onset_module.onset(stamps, closes, volumes, want="bullish")
+    call = onset_module.onset(stamps, closes, volumes, want="bullish",
+                              judge=reversal.judge_for(stamps, "PSE:PSEI"))
     if call is None:
         return None
     return call
@@ -342,7 +345,9 @@ def scan(count: int = pse.BATCH_BARS) -> dict:
         if call is None:
             # Same bars, the other run. Asked only when the name is not
             # bullish, so one name cannot land on both lists.
-            down = onset_module.onset(*_series(series), want="bearish")
+            swept = _series(series)
+            down = onset_module.onset(*swept, want="bearish",
+                                      judge=reversal.judge_for(swept[0], symbol))
             if down is not None:
                 bearish.append(_swept_row(symbol, record, series, down, is_index))
                 continue

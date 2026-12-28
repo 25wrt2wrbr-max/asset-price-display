@@ -1,0 +1,102 @@
+{
+  "built_at": "2026-12-28T01:58:27.723342+08:00",
+  "method": {
+    "span": "3mo",
+    "spec": {
+      "window": 63,
+      "step": 5,
+      "eff_q": 0.9,
+      "gap_sigma": 1.0,
+      "hold": 126,
+      "stop_r": 1.5,
+      "target_r": 3.2,
+      "eff_min_history": 12
+    },
+    "round_trip_cost": 0.012,
+    "fill": "Signal close, next session open; close-confirmed barriers fill next open.",
+    "status": "Historical backtest on split-adjusted PSE daily bars; not a forecast."
+  },
+  "sources": {
+    "symbols": 244,
+    "source": "TradingView PSE daily bars, split adjusted",
+    "collected_at": "2026-12-25T19:38:22.126743+08:00",
+    "enough_bars": {
+      "1mo": 244,
+      "3mo": 242,
+      "6mo": 241,
+      "1y": 238,
+      "2y": 235,
+      "5y": 208
+    }
+  },
+  "traded_symbols": 138,
+  "all_trades": {
+    "trades": 214,
+    "mean_net_pct": 5.4945,
+    "win_rate": 0.4112,
+    "payoff": 2.1974,
+    "profit_factor": 1.5347,
+    "mean_net_pct_without_best_1pct": 3.0741,
+    "by_year": {
+      "2012": {
+        "trades": 2,
+        "mean_net_pct": 30.9611
+      },
+      "2014": {
+        "trades": 3,
+        "mean_net_pct": -41.0956
+      },
+      "2016": {
+        "trades": 2,
+        "mean_net_pct": -13.076
+      },
+      "2017": {
+        "trades": 4,
+        "mean_net_pct": 18.3511
+      },
+      "2018": {
+        "trades": 3,
+        "mean_net_pct": 3.5159
+      },
+      "2019": {
+        "trades": 12,
+        "mean_net_pct": -0.4915
+      },
+      "2020": {
+        "trades": 55,
+        "mean_net_pct": 20.6488
+      },
+      "2021": {
+        "trades": 26,
+        "mean_net_pct": -5.7317
+      },
+      "2022": {
+        "trades": 9,
+        "mean_net_pct": -0.5012
+      },
+      "2023": {
+        "trades": 20,
+        "mean_net_pct": -2.5529
+      },
+      "2024": {
+        "trades": 37,
+        "mean_net_pct": 4.7128
+      },
+      "2025": {
+        "trades": 28,
+        "mean_net_pct": 1.0911
+      },
+      "2026": {
+        "trades": 13,
+        "mean_net_pct": 3.7904
+      }
+    },
+    "exit_reasons": {
+      "stop": 63,
+      "stop-gap": 29,
+      "target": 25,
+      "target-gap": 8,
+      "time": 89
+    }
+  }
+}

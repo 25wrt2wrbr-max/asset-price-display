@@ -42,9 +42,8 @@ measured from the supplied price series. Version 1 remains frozen in
   realized volatility instead of a fixed 30% window move.
 - **Whole window**: every drawn bar counts. Fewer than 3 returns cannot carry
   a drift test; short samples face a Student-t correction. Version 6 has no
-  holdout audit yet; on the 74-asset saved history, labelled rates were 1mo
-  6.22%, 3mo 5.55%, 1yr 5.76%, 2y 6.15%, 5y 8.12%.
-- **Cache version**: sweep caches end in `:t6`; previous verdicts cannot seed
+  holdout audit yet.
+- **Cache version**: sweep caches end in `:t7`; previous verdicts cannot seed
   the current label.
 - **Real time**: Binance keeps the forming day as its newest bar
   (`liveLastBar` → `lastBarBasis: "live"`, never from a disk copy); the page
@@ -62,11 +61,11 @@ measured from the supplied price series. Version 1 remains frozen in
   (`forecast_validation`, `market_forecasts`, `pse_backtest`,
   `pse_bull_fund_bear_research`, `research_judgment`), whose fitted bins are
   on its score scale. Never use it for a label.
-- Sweep cache keys gained `:t2`, so a version-1 table on disk is never
-  served as a current verdict.
-- Measured v1 → v2 on `research/market-history.json`: label changes per 100
-  bars 8.1 → 0.8; a one-sigma nudge to the newest close flips 9.3% → 0.4%.
-  The cost is strictness: ~5% of real windows carry a label.
+- **One label, moving points (2026-12-28, `reversal.py`)**: PSE, Ondo shelf
+  and coin charts use `reversal.apply`, not the version 6 label; others keep
+  `trend.classify`. Buy on bullish, sell at the first other label. Rules per
+  market and range in `RULES`; every label site and `static/reversal.js` share
+  one replay. No second signal line. Test: `lab/reversal_backtest.py`. Cache `:t7`.
 - **Never delete `docs/long-term-test.md`** (holdout check due after 2026-12-30).
 - `export/trend.js` mirrors it; `python3 export/verify_parity.py` → 411
   cases, 0 mismatches.
@@ -214,7 +213,7 @@ port it is on.
 
 ## Invariants — do not break these
 
-1. **One definition of "bullish".** It is `trend.classify` on the window the chart
+1. **One definition of "bullish".** `reversal.py` for PSE/Ondo/coins, else `trend.classify`, on the window the chart
    draws (90 days / ~63 daily bars). There is no second classifier. A table row
    and the chart its click opens must be the same series and the same verdict.
    The chart's newest bar carries the extended-hours price where the source has

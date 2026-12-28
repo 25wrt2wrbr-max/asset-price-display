@@ -1,0 +1,93 @@
+{
+  "built_at": "2026-12-28T05:37:59.713930+08:00",
+  "method": {
+    "span": "3mo",
+    "spec": {
+      "on": 1,
+      "off": 14,
+      "min_sig": 1.96,
+      "eff_q": 0.95,
+      "above_ma": 252,
+      "eff_min_history": 12,
+      "eff_lookback": 152
+    },
+    "round_trip_cost": 0.012,
+    "fill": "Signal close, next session open; open marks pay entry cost only.",
+    "status": "Historical backtest on split-adjusted PSE daily bars; not a forecast."
+  },
+  "sources": {
+    "symbols": 244,
+    "source": "TradingView PSE daily bars, split adjusted",
+    "collected_at": "2026-12-25T19:38:22.126743+08:00",
+    "enough_bars": {
+      "1mo": 244,
+      "3mo": 242,
+      "6mo": 241,
+      "1y": 238,
+      "2y": 235,
+      "5y": 208
+    }
+  },
+  "traded_symbols": 134,
+  "all_trades": {
+    "trades": 234,
+    "mean_net_pct": 5.2879,
+    "win_rate": 0.4359,
+    "payoff": 2.3057,
+    "profit_factor": 1.7816,
+    "mean_net_pct_without_best_1pct": 0.6119,
+    "by_year": {
+      "2014": {
+        "trades": 2,
+        "mean_net_pct": -23.9702
+      },
+      "2016": {
+        "trades": 2,
+        "mean_net_pct": -18.3253
+      },
+      "2017": {
+        "trades": 1,
+        "mean_net_pct": 4.4701
+      },
+      "2018": {
+        "trades": 2,
+        "mean_net_pct": 6.9476
+      },
+      "2019": {
+        "trades": 10,
+        "mean_net_pct": -7.6169
+      },
+      "2020": {
+        "trades": 60,
+        "mean_net_pct": 26.8443
+      },
+      "2021": {
+        "trades": 25,
+        "mean_net_pct": 2.5281
+      },
+      "2022": {
+        "trades": 15,
+        "mean_net_pct": -3.3029
+      },
+      "2023": {
+        "trades": 19,
+        "mean_net_pct": -6.1527
+      },
+      "2024": {
+        "trades": 42,
+        "mean_net_pct": 2.5136
+      },
+      "2025": {
+        "trades": 27,
+        "mean_net_pct": -0.4196
+      },
+      "2026": {
+        "trades": 29,
+        "mean_net_pct": -7.6513
+      }
+    },
+    "exit_reasons": {
+      "label": 234
+    }
+  }
+}

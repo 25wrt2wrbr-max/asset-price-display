@@ -1,0 +1,109 @@
+{
+  "built_at": "2026-12-28T06:04:10.812783+08:00",
+  "method": {
+    "span": "6mo",
+    "spec": {
+      "on": 3,
+      "off": 4,
+      "min_sig": 1.96,
+      "decide": 63,
+      "min_ret_bars": [
+        63,
+        0.2
+      ]
+    },
+    "round_trip_cost": 0.002,
+    "fill": "Signal close, next close. Open marks pay entry cost only.",
+    "native_basis": "cached app.ondo.finance primaryMarketPrice (USD)",
+    "ondophp_basis": "native marks x saved BSP daily USD/PHP rate",
+    "status": "Historical backtest; not a forecast."
+  },
+  "sources": {
+    "symbols": 485,
+    "cached_series": 491,
+    "median_bars": 232,
+    "max_bars": 1427,
+    "enough_bars": {
+      "1mo": 485,
+      "3mo": 452,
+      "6mo": 278,
+      "1y": 111,
+      "2y": 2,
+      "5y": 1
+    },
+    "source": "cached app.ondo.finance primaryMarketPrice",
+    "peso_series": 485
+  },
+  "all_trades": {
+    "trades": 36,
+    "closed": 35,
+    "mean_net_pct": 7.1993,
+    "win_rate": 0.5278,
+    "payoff": 3.1756,
+    "profit_factor": 3.5492,
+    "mean_net_pct_without_best_1pct": 4.382,
+    "mean_net_pct_without_top_3": 1.4374,
+    "by_year": {
+      "2025": {
+        "trades": 5,
+        "mean_net_pct": 4.1133
+      },
+      "2026": {
+        "trades": 31,
+        "mean_net_pct": 7.697
+      }
+    },
+    "exit_reasons": {
+      "label": 35,
+      "mark": 1
+    }
+  },
+  "ondophp_trades": {
+    "trades": 40,
+    "closed": 39,
+    "mean_net_pct": 9.1058,
+    "win_rate": 0.475,
+    "payoff": 4.2023,
+    "profit_factor": 3.8021,
+    "mean_net_pct_without_best_1pct": 6.0939,
+    "mean_net_pct_without_top_3": 3.0279,
+    "by_year": {
+      "2025": {
+        "trades": 5,
+        "mean_net_pct": 6.3758
+      },
+      "2026": {
+        "trades": 35,
+        "mean_net_pct": 9.4958
+      }
+    },
+    "exit_reasons": {
+      "label": 39,
+      "mark": 1
+    }
+  },
+  "combined_trades": {
+    "trades": 76,
+    "closed": 74,
+    "mean_net_pct": 8.2027,
+    "win_rate": 0.5,
+    "payoff": 3.6911,
+    "profit_factor": 3.6911,
+    "mean_net_pct_without_best_1pct": 6.6245,
+    "mean_net_pct_without_top_3": 4.3969,
+    "by_year": {
+      "2025": {
+        "trades": 10,
+        "mean_net_pct": 5.2445
+      },
+      "2026": {
+        "trades": 66,
+        "mean_net_pct": 8.6509
+      }
+    },
+    "exit_reasons": {
+      "label": 74,
+      "mark": 2
+    }
+  }
+}

@@ -39,6 +39,7 @@ import market_days
 import ondo_quote
 import ondolist
 import onset
+import reversal
 import sourcestats
 import us_bars
 
@@ -457,24 +458,28 @@ def bars(ticker: str, span: str, interval: str, now: float) -> tuple[dict, list]
     extended = None
     proxy_unavailable = None
     proxy = []
-    if share_token and interval == "1d" and rows[0][0] > cutoff:
+    # The label replays bars from before the drawn ones (`reversal.LOOKBACK`).
+    back = max(cover + 100, reversal.LOOKBACK.get(span, 0) + 5)
+    deep = min(cutoff, today - back * DAY) if span in PROXY_SPANS else cutoff
+    if share_token and interval == "1d" and rows[0][0] > deep:
         if span in PROXY_SPANS:
             first = rows[0][0]
             slug = entry[0].removeprefix("assets/")
             ratio = _current_share_ratio(slug, now)
             if ratio is not None:
-                proxy = _share_proxy(ticker, first, cutoff, span, ratio)
-            if proxy:
+                proxy = _share_proxy(ticker, first, deep, span, ratio)
+            drawn = [bar for bar in proxy if bar["t"] >= cutoff]
+            if drawn:
                 extended = {
-                    "bars": len(proxy),
-                    "from": time.strftime("%Y-%m-%d", time.gmtime(proxy[0]["t"])),
+                    "bars": len(drawn),
+                    "from": time.strftime("%Y-%m-%d", time.gmtime(drawn[0]["t"])),
                     "to": time.strftime("%Y-%m-%d", time.gmtime(first)),
                     "underlying": ticker,
                     "source": "Yahoo share price",
                     "sharesPerToken": ratio,
                     "ratioSource": ondo_quote.PAGE % slug,
                 }
-            if (proxy[0]["t"] if proxy else first) > cutoff + PROXY_START_SLACK:
+            if (drawn[0]["t"] if drawn else first) > cutoff + PROXY_START_SLACK:
                 proxy_unavailable = (
                     "Ondo's current shares-per-token ratio is unavailable."
                     if ratio is None else f"Yahoo share prices do not cover the full {span} range."
@@ -489,8 +494,8 @@ def bars(ticker: str, span: str, interval: str, now: float) -> tuple[dict, list]
             weeks[monday] = dict(bar, t=monday)
         out = list(weeks.values())
     else:
-        # The drawn window plus the bars the steadiness reading looks back over.
-        out = out[-(cover + 100):]
+        # The drawn window plus the bars the label looks back over.
+        out = out[-back:]
     if ticker == "USDY":
         name, kind = FUNDS[ticker], "CRYPTOCURRENCY"
     elif fund:

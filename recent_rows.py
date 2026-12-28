@@ -14,6 +14,7 @@ import cryptobull
 import interesting
 import nasdaq_bars
 import ondo
+import reversal
 import ondolist
 import ondopeso
 import onset as onset_module
@@ -150,7 +151,8 @@ def us_rows(fetch_us_bars, shelf: dict | None = None) -> tuple[list[dict], dict]
             stale.append(R.stale_entry(ticker, stamps, gap, symbol))
             continue
         side, call = labeled_onset(stamps, closes, volumes,
-                                   months=onset_module.WINDOW_MONTHS)
+                                   months=onset_module.WINDOW_MONTHS,
+                                   judge=reversal.judge_for(stamps, symbol))
         verdicts[side or "neutral"] += 1
         name = meta.get("name") or record.get("name") or ticker
         kind = meta.get("kind") or record.get("kind") or "Common stock"
@@ -241,7 +243,8 @@ def ondo_portfolio_rows(shelf: dict | None = None) -> tuple[list[dict], dict]:
             missing.append(ticker)
             continue
         judged += 1
-        side, call = labeled_onset(stamps, closes, volumes)
+        side, call = labeled_onset(stamps, closes, volumes,
+                                   judge=reversal.judge_for(stamps, ondo.symbol_for(ticker)))
         verdicts[side or "neutral"] += 1
         symbol = ondo.symbol_for(ticker)
         hint = ondo.price_hint(bars)
@@ -319,7 +322,8 @@ def ondo_yield_rows(shelf: dict | None = None) -> tuple[list[dict], dict]:
         if not closes:
             return ticker, None, None
         side, call = labeled_onset(stamps, closes, volumes,
-                                   months=onset_module.WINDOW_MONTHS)
+                                   months=onset_module.WINDOW_MONTHS,
+                                   judge=reversal.judge_for(stamps, symbol))
         market = "Ondo yield fund" if is_fund else "Ondo peso"
         kind = ("Tokenized yield fund" if is_fund
                 else chart.get("type") or "Tokenized stock")
@@ -538,7 +542,8 @@ def crypto_rows() -> tuple[list[dict], dict]:
         if match:
             patterns.append(match)
         side, call = labeled_onset(stamps, closes, volumes,
-                                   months=R.CRYPTO_WINDOW_MONTHS)
+                                   months=R.CRYPTO_WINDOW_MONTHS,
+                                   judge=reversal.judge_for(stamps, chart["symbol"]))
         verdicts[side or "neutral"] += 1
         if call is not None:
             row = R._price_row(

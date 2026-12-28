@@ -76,7 +76,7 @@ function drawTrend() {
     tradeNote.hidden = !trade;
     tradeNote.textContent = "";
     if (trade?.status === "available") {
-      const message = trade.entry === "buy" ? "Three finished sessions above the 200-session high, each cleared by 0.55 of a typical day's move: entry signal for the next session."
+      const message = trade.entry === "buy" ? "Four finished sessions above the 200-session high, each cleared by 0.55 of a typical day's move: entry signal for the next session."
         : trade.exit === "sell" ? "100-session low: exit signal for the next session."
         : trade.tighten === "sell" ? "50-session low: exit only if this trade is already up 20%."
         : "No new entry or exit signal.";
@@ -136,7 +136,15 @@ function drawTrend() {
   el.trendScore.textContent = t.label === "neutral" ? "no clear trend"
     : t.held ? "strength: holding"
     : "strength: " + (mag >= 0.4 ? "strong" : "medium");
-  el.trendScore.title = "Signal number " + scoreText + " (a clear label needs about ±0.25)";
+  const turn = t.reversal;
+  const flipDown = state.data.flip && state.data.flip.down;
+  if (turn && t.label === "bullish") {
+    el.trendScore.textContent = "neutral below "
+      + formatPrice(flipDown ? flipDown.price : turn.sellPoint, state.data);
+  }
+  el.trendScore.title = turn
+    ? "The point rises when the price makes a new high. It never drops while the label is bullish."
+    : "Signal number " + scoreText + " (a clear label needs about ±0.25)";
   badge.hidden = false;
 
   // Technical signal breakdown stays on the note's title attribute; the
@@ -153,7 +161,8 @@ function drawTrend() {
   const techDetail = parts.length
     ? `Signals: ${parts.join(", ")}${fit}${sig ? " · " + sig : ""}. Score strength is not a probability.`
     : "";
-  const evidence = t.label === "neutral"
+  const evidence = turn ? turnSentence(t, state.data.flip, (p) => formatPrice(p, state.data)) + " "
+    : t.label === "neutral"
     ? neutralExplanation(t) + " "
     : t.held
       ? `This ${TREND_WORD[t.label].toLowerCase()} trend has weakened but is holding: it stays until the move softens further. `

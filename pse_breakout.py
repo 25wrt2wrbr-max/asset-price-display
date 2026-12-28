@@ -8,12 +8,13 @@ from statistics import median
 
 BREAKOUT_BARS = 200
 EXIT_BARS = 100
-TIGHT_EXIT_BARS = 50
 VOLATILITY_BARS = 63
 SHOCK_MULTIPLIER = 4
 SHOCK_FLOOR = 0.015
 BREAKOUT_MARGIN = 0.55
-TRAIL_GAIN = 0.20
+ENTRY_CONFIRM = 4
+STOP_PCT = 0.10
+TARGET_PCT = 0.45
 
 
 def _entry_ok(closes, moves, end):
@@ -28,18 +29,26 @@ def _entry_ok(closes, moves, end):
     return moves[end] <= maximum
 
 
-def trade_signal(closes, moves, end, holding, entry_open=None, peak=None):
-    """Read the completed session at index end."""
+def trade_signal(closes, moves, end, holding, entry_open=None):
+    """Read the completed session at index end.
+
+    A buy needs four consecutive closes above the volatility-adjusted
+    200-session hurdle, with no single-day shock. A held position exits on a
+    close through the 10 percent stop, a close through the 45 percent target,
+    or a close under the 100-session low. The caller fills the next open.
+    """
     price = closes[end]
     if holding:
+        if entry_open is not None and entry_open > 0:
+            if price <= entry_open * (1.0 - STOP_PCT):
+                return "sell"
+            if price >= entry_open * (1.0 + TARGET_PCT):
+                return "sell"
         if price < min(closes[end - EXIT_BARS:end]):
             return "sell"
-        if (entry_open and peak and peak >= entry_open * (1.0 + TRAIL_GAIN)
-                and price < min(closes[end - TIGHT_EXIT_BARS:end])):
-            return "sell"
         return "wait"
-    if (_entry_ok(closes, moves, end) and _entry_ok(closes, moves, end - 1)
-            and _entry_ok(closes, moves, end - 2)):
+    if all(_entry_ok(closes, moves, end - back)
+           for back in range(ENTRY_CONFIRM)):
         return "buy"
     return "wait"
 
@@ -51,8 +60,8 @@ def chart_signal(points, completed_stamp, coverage):
     if completed_stamp is None:
         return {"status": "unavailable", "reason": "No completed session price"}
     closes = [p["c"] for p in points if p["t"] <= completed_stamp]
-    closes = closes[-(BREAKOUT_BARS + 3):]
-    if len(closes) < BREAKOUT_BARS + 3 or any(
+    closes = closes[-(BREAKOUT_BARS + ENTRY_CONFIRM + 3):]
+    if len(closes) < BREAKOUT_BARS + ENTRY_CONFIRM + 3 or any(
             not isinstance(c, (int, float)) or not math.isfinite(c) or c <= 0 for c in closes):
         return {"status": "unavailable", "reason": "Too few usable completed closes"}
     moves = [0.0] + [abs(math.log(c / p)) for p, c in zip(closes, closes[1:])]
@@ -63,5 +72,5 @@ def chart_signal(points, completed_stamp, coverage):
         "asOf": time.strftime("%Y-%m-%d", time.gmtime(completed_stamp)),
         "entry": trade_signal(closes, moves, end, False),
         "exit": trade_signal(closes, moves, end, True),
-        "tighten": "sell" if price < min(closes[end - TIGHT_EXIT_BARS:end]) else "wait",
+        "tighten": "sell" if price < min(closes[end - EXIT_BARS:end]) else "wait",
     }

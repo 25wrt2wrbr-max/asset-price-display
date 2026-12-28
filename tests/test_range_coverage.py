@@ -92,6 +92,8 @@ class OndoExtensionTests(unittest.TestCase):
                             ("2y", "2024-12-24"), ("5y", "2021-12-27")):
             with self.subTest(span=span):
                 card, bars = ondopeso.bars("WEN", span, "1d", NOW)
+                # Older bars than the drawn ones are for the label's look-back.
+                bars = [bar for bar in bars if bar["t"] >= day(first)]
                 self.assertEqual(bars[0], {"t": day(first), "o": 10, "h": 15, "l": 7.5,
                                            "c": 12.5, "v": 0, "proxy": True})
                 native = [bar for bar in bars if bar["t"] >= native_start]

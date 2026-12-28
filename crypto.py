@@ -78,6 +78,7 @@ import diskcache
 import sourcestats
 
 import onset
+import reversal
 import trend
 
 COINGECKO_MARKETS = (
@@ -604,7 +605,8 @@ def chart(symbol: str, span: str, interval: str) -> dict:
         # drawn one: a calendar month runs to 31 days, and the window is cut by
         # month further down, not by this number.
         cover = (months or 0) * 31 if months else days
-        limit = cover + onset.LEAN_HOLD_BARS
+        limit = max(cover + onset.LEAN_HOLD_BARS,
+                    reversal.LOOKBACK.get(span, 0) + 5)
     rows, venue = _bars(resolved, source_interval, limit)
 
     if not _is_trading(rows):

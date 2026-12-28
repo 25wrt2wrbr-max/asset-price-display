@@ -1,0 +1,237 @@
+{
+  "built_at": "2026-12-28T04:37:13.552755+08:00",
+  "method": {
+    "spans": [
+      "3mo",
+      "2y",
+      "5y"
+    ],
+    "plans": {
+      "3mo": {
+        "span": 63,
+        "hold": 30,
+        "stop_r": 1.0,
+        "target_r": 3.0
+      },
+      "2y": {
+        "span": 504,
+        "hold": 80,
+        "stop_r": 1.0,
+        "target_r": 3.5
+      },
+      "5y": {
+        "span": 1260,
+        "hold": 120,
+        "stop_r": 1.5,
+        "target_r": 3.0
+      }
+    },
+    "round_trip_cost": 0.002,
+    "trade_logic": "Frozen regime book from adaptive_payoff: bullish label entries and exits where LABEL_RULES apply, otherwise the regime variant with drift_look 21. No new classifier.",
+    "fill": "Signal bar close, next bar open; Ondo marks have no open, so next close is the fill.",
+    "min_trades": 30,
+    "status_rule": "A span with fewer than 30 completed trades reads 'cannot run' with a reason; valid trade statistics stay in valid_trades.",
+    "native_basis": "native Ondo token prices",
+    "proxy_basis": "Converted share-price proxy: underlying USD share price times the current shares-per-token ratio, held constant. The fixed positive ratio cancels in returns and scale-free signals. Excludes historical ratio changes, reinvested dividends, token spreads, fills and liquidity.",
+    "limits": [
+      "Present-day shelf only; no historical listing or delisting filter.",
+      "Ondo marks are reference prices, not executable quotes.",
+      "Proxy results are not native token trades.",
+      "Shared market days make trade outcomes dependent."
+    ]
+  },
+  "sources": {
+    "native": {
+      "source": "cached app.ondo.finance primaryMarketPrice",
+      "cached_series": 491,
+      "series_long_enough": 485,
+      "median_bars": 232,
+      "max_bars": 1427
+    },
+    "proxy": {
+      "source": "Yahoo USD share bars at the current shares-per-token rate",
+      "extended_yahoo": "Yahoo Finance daily chart via Moli; close, not dividend-adjusted",
+      "extended_collected_at": "2026-10-30T08:53:48.383731+00:00",
+      "shelf_yahoo_file": "ondo-shelf-yahoo-history.json.gz",
+      "shelf_fetched_utc": "2026-12-27T08:36:26.541049+00:00",
+      "matched_shelf_assets": 480,
+      "series_long_enough": 475
+    }
+  },
+  "bases": {
+    "native": {
+      "label": "native Ondo token prices",
+      "converted_share_price_proxy": false,
+      "spans": {
+        "3mo": {
+          "basis": "native Ondo token prices",
+          "converted_share_price_proxy": false,
+          "status": "tested",
+          "reason": null,
+          "eligible_assets": 452,
+          "traded_assets": 50,
+          "trade_count": 55,
+          "win_rate": 0.5091,
+          "payoff": 2.5906,
+          "profit_factor": 2.6865,
+          "mean_net_pct": 6.4045,
+          "expectancy_R": 0.064,
+          "valid_trades": {
+            "n": 55,
+            "win_rate": 0.5091,
+            "wins": 28,
+            "losses": 27,
+            "ties": 0,
+            "mean_win_R": 0.2004,
+            "mean_loss_R": -0.0774,
+            "payoff": 2.5906,
+            "expectancy_R": 0.064,
+            "profit_factor": 2.6865,
+            "trade_count": 55,
+            "mean_net_pct": 6.4045,
+            "eligible_assets": 452,
+            "traded_assets": 50
+          }
+        },
+        "2y": {
+          "basis": "native Ondo token prices",
+          "converted_share_price_proxy": false,
+          "status": "cannot run",
+          "reason": "fewer than 30 completed trades on native Ondo token prices (0 valid trades from 2 eligible assets)",
+          "eligible_assets": 2,
+          "traded_assets": 0,
+          "trade_count": 0,
+          "win_rate": null,
+          "payoff": null,
+          "profit_factor": null,
+          "mean_net_pct": null,
+          "expectancy_R": null,
+          "valid_trades": {
+            "n": 0,
+            "trade_count": 0,
+            "mean_net_pct": null,
+            "eligible_assets": 2,
+            "traded_assets": 0
+          }
+        },
+        "5y": {
+          "basis": "native Ondo token prices",
+          "converted_share_price_proxy": false,
+          "status": "cannot run",
+          "reason": "fewer than 30 completed trades on native Ondo token prices (0 valid trades from 1 eligible assets)",
+          "eligible_assets": 1,
+          "traded_assets": 0,
+          "trade_count": 0,
+          "win_rate": null,
+          "payoff": null,
+          "profit_factor": null,
+          "mean_net_pct": null,
+          "expectancy_R": null,
+          "valid_trades": {
+            "n": 0,
+            "trade_count": 0,
+            "mean_net_pct": null,
+            "eligible_assets": 1,
+            "traded_assets": 0
+          }
+        }
+      }
+    },
+    "converted_share_price_proxy": {
+      "label": "converted share-price proxy",
+      "converted_share_price_proxy": true,
+      "spans": {
+        "3mo": {
+          "basis": "converted share-price proxy",
+          "converted_share_price_proxy": true,
+          "status": "tested",
+          "reason": null,
+          "eligible_assets": 475,
+          "traded_assets": 352,
+          "trade_count": 1282,
+          "win_rate": 0.4563,
+          "payoff": 2.39,
+          "profit_factor": 2.0059,
+          "mean_net_pct": 4.96,
+          "expectancy_R": 0.0496,
+          "valid_trades": {
+            "n": 1282,
+            "win_rate": 0.4563,
+            "wins": 585,
+            "losses": 697,
+            "ties": 0,
+            "mean_win_R": 0.2168,
+            "mean_loss_R": -0.0907,
+            "payoff": 2.39,
+            "expectancy_R": 0.0496,
+            "profit_factor": 2.0059,
+            "trade_count": 1282,
+            "mean_net_pct": 4.96,
+            "eligible_assets": 475,
+            "traded_assets": 352
+          }
+        },
+        "2y": {
+          "basis": "converted share-price proxy",
+          "converted_share_price_proxy": true,
+          "status": "cannot run",
+          "reason": "fewer than 30 completed trades on converted share-price proxy (28 valid trades from 432 eligible assets)",
+          "eligible_assets": 432,
+          "traded_assets": 26,
+          "trade_count": 28,
+          "win_rate": 0.2857,
+          "payoff": 2.5384,
+          "profit_factor": 1.0154,
+          "mean_net_pct": 3.1874,
+          "expectancy_R": 0.0138,
+          "valid_trades": {
+            "n": 28,
+            "win_rate": 0.2857,
+            "wins": 8,
+            "losses": 20,
+            "ties": 0,
+            "mean_win_R": 3.1987,
+            "mean_loss_R": -1.2601,
+            "payoff": 2.5384,
+            "expectancy_R": 0.0138,
+            "profit_factor": 1.0154,
+            "trade_count": 28,
+            "mean_net_pct": 3.1874,
+            "eligible_assets": 432,
+            "traded_assets": 26
+          }
+        },
+        "5y": {
+          "basis": "converted share-price proxy",
+          "converted_share_price_proxy": true,
+          "status": "cannot run",
+          "reason": "fewer than 30 completed trades on converted share-price proxy (22 valid trades from 380 eligible assets)",
+          "eligible_assets": 380,
+          "traded_assets": 17,
+          "trade_count": 22,
+          "win_rate": 0.4091,
+          "payoff": 3.0345,
+          "profit_factor": 2.1008,
+          "mean_net_pct": 4.3488,
+          "expectancy_R": 0.7703,
+          "valid_trades": {
+            "n": 22,
+            "win_rate": 0.4091,
+            "wins": 9,
+            "losses": 13,
+            "ties": 0,
+            "mean_win_R": 3.5934,
+            "mean_loss_R": -1.1842,
+            "payoff": 3.0345,
+            "expectancy_R": 0.7703,
+            "profit_factor": 2.1008,
+            "trade_count": 22,
+            "mean_net_pct": 4.3488,
+            "eligible_assets": 380,
+            "traded_assets": 17
+          }
+        }
+      }
+    }
+  }
+}

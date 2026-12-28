@@ -7,6 +7,7 @@ from statistics import median
 from zoneinfo import ZoneInfo
 
 import onset
+import reversal
 import trend
 
 SWING_RADIUS = 2
@@ -189,6 +190,7 @@ def price_row(stamps, closes, volumes, market, symbol, ticker, name, currency,
     window = [closes[i] for i in indices]
     try:
         badge = trend.classify(window, [volumes[i] for i in indices])
+        badge = reversal.apply(badge, stamps, closes, symbol, "3mo")
         badge = onset.decorate(badge, stamps, closes, volumes, months=months)
     except (TypeError, ValueError, IndexError, ArithmeticError):
         badge = {}

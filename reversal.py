@@ -1,0 +1,237 @@
+"""The label whose neutral and bearish points follow the price (2026-12-28).
+
+One label, one rule: buy when it turns bullish, sell on the first day it is
+neutral or bearish.
+
+* **Bullish.** The sell (neutral) point sits `trail` typical daily moves under
+  the highest close of the run. A pump lifts it. It never comes down.
+* **Not bullish.** The buy point sits `rise` typical daily moves over the lowest
+  close since the run ended. A dump lowers it. It never goes up, so a bounce
+  off a low can turn the label early.
+* **Bearish** is a neutral series that fell half a trail further than its
+  neutral point. It ends when the price is back at the buy point.
+
+A "typical daily move" is the mean absolute log return over the chart's own
+range, measured on each day from that day backwards, so every asset sets its
+own distances. A bullish turn also needs the checks in `Rule`.
+
+A day's label is replayed from `LOOKBACK` days before it, from closes up to
+that day only. The chart, the tables, the alarms and `lab/reversal_backtest.py`
+all call `replay`, so they cannot disagree. Standard library only.
+"""
+
+from __future__ import annotations
+
+import math
+from bisect import bisect_left
+from typing import NamedTuple
+
+DAY = 86400
+WARMUP = 10           # bars before the first judged close
+MIN_MOVE = 1e-4       # floor for the typical daily move
+STABLE = {"USDT", "USDC", "DAI", "FDUSD", "TUSD", "USDE", "USD1", "PYUSD",
+          "USDS", "USDG", "RLUSD", "USDP", "GUSD", "FRAX", "USDY"}
+BEAR_FACTOR = 1.5     # bearish point: this many trails under the peak
+
+
+class Rule(NamedTuple):
+    rise: float            # buy point: typical moves over the low
+    trail: float           # sell point: typical moves under the peak
+    strength: float | None  # least range move, in typical moves x sqrt(bars)
+    high: int              # close must be the highest of this many bars (0: off)
+    confirm: int           # closes in a row at or over the buy point
+    spike: float | None    # largest move allowed on the turning day
+
+
+SPAN_DAYS = {"1mo": 30, "3mo": 90, "6mo": 180, "1y": 365, "2y": 730, "5y": 1825}
+LOOKBACK = {"1mo": 365, "3mo": 365, "6mo": 730, "1y": 1825, "2y": 1825, "5y": 3650}
+# TradingView gives 1,300 daily bars in one call, about 5.2 years.
+PSE_LOOKBACK = dict(LOOKBACK, **{"5y": 1880})
+
+# Tuned per market and range; see docs/trend-call.md for how and how far to trust it.
+RULES: dict[tuple[str, str], Rule] = {
+    ("pse", "1mo"): Rule(4, 10, 2, 126, 5, 1.5),
+    ("pse", "3mo"): Rule(14, 18, 3, 0, 5, 1.5),
+    ("pse", "6mo"): Rule(2, 16, 0.7, 63, 5, 1.5),
+    ("pse", "1y"): Rule(14, 10, 2, 126, 5, 1.5),
+    ("pse", "2y"): Rule(2, 12, 1.3, 200, 5, 1.5),
+    ("pse", "5y"): Rule(14, 12, 0.7, 200, 1, 1.5),
+    ("ondo", "1mo"): Rule(2, 10, 0, 200, 5, 1.5),
+    ("ondo", "3mo"): Rule(4, 20, 2.6, 200, 5, 3),
+    ("ondo", "6mo"): Rule(14, 8, 2, 200, 3, None),
+    ("ondo", "1y"): Rule(4, 8, None, 0, 5, 3),
+    ("ondo", "2y"): Rule(14, 16, None, 200, 5, 1.5),
+    ("ondo", "5y"): Rule(14, 16, None, 200, 5, 1.5),
+    ("crypto", "1mo"): Rule(14, 4, 2, 200, 5, 3),
+    ("crypto", "3mo"): Rule(14, 8, 1.3, 200, 3, None),
+    ("crypto", "6mo"): Rule(8, 12, 1.3, 200, 3, None),
+    ("crypto", "1y"): Rule(4, 12, 1.3, 63, 3, 3),
+    ("crypto", "2y"): Rule(8, 12, 0.7, 63, 3, 1.5),
+    ("crypto", "5y"): Rule(8, 12, 0, 0, 3, 1.5),
+}
+
+
+def market_of(symbol: str) -> str | None:
+    """"pse", "ondo" or "crypto"; None keeps the shared classifier."""
+    import ondo
+    import ondolist
+    import ondopeso
+    import pse
+    import pse_edge
+    text = (symbol or "").strip().upper()
+    if not text:
+        return None
+    if pse.is_pse_symbol(text) or pse_edge.is_edge_symbol(text):
+        return "pse"
+    if ondo.is_ondo_symbol(text) or ondopeso.ticker_of(text) is not None:
+        return "ondo"
+    if text.endswith(("-USD", "-PHP")):
+        return None if text[:-4] in STABLE else "crypto"
+    # The share behind an Ondo token: the prices its rules were tested on.
+    if text.replace("-", ".") in ondolist.tickers(ondolist.saved()):
+        return "ondo"
+    return None
+
+
+def rule_for(symbol: str, span: str):
+    """(rule, look-back days), or (None, None)."""
+    market = market_of(symbol)
+    rule = RULES.get((market, span)) if market else None
+    if rule is None:
+        return None, None
+    return rule, (PSE_LOOKBACK if market == "pse" else LOOKBACK)[span]
+
+
+def replay(stamps, closes, end: int, span: str, rule: Rule, lookback: int) -> dict | None:
+    """The label on bar `end`, or None when there is too little history."""
+    start = bisect_left(stamps, stamps[end] - lookback * DAY, 0, end + 1)
+    if end - start < WARMUP + 1:
+        return None
+    logs = [math.log(c) for c in closes[start:end + 1]]
+    days = stamps[start:end + 1]
+    total = [0.0]
+    for i in range(1, len(logs)):
+        total.append(total[-1] + abs(logs[i] - logs[i - 1]))
+    window = SPAN_DAYS[span] * DAY
+    label = "neutral"
+    low = high = logs[WARMUP]
+    buy, sell, streak, since = math.inf, -math.inf, 0, WARMUP
+    base = move = 0
+    for i in range(WARMUP, len(logs)):
+        price = logs[i]
+        while days[base] < days[i] - window:
+            base += 1
+        bars = max(1, i - base)
+        move = max(MIN_MOVE, (total[i] - total[base]) / bars)
+        before = label
+        if label == "bullish":
+            high = max(high, price)
+            if price < sell:
+                label, low, streak = "neutral", price, 0
+                buy = price + rule.rise * move
+            else:
+                sell = max(sell, price - rule.trail * move)
+        else:
+            low = min(low, price)
+            high = max(high, price)
+            buy = min(buy, low + rule.rise * move)
+            streak = streak + 1 if price >= buy else 0
+            if (streak >= rule.confirm
+                    and (rule.strength is None
+                         or price - logs[base] >= rule.strength * move * math.sqrt(bars))
+                    and (rule.spike is None or abs(price - logs[i - 1]) <= rule.spike * move)
+                    and (not rule.high
+                         or price >= max(logs[max(0, i - rule.high + 1):i + 1]) - 1e-12)):
+                label, high, sell = "bullish", price, price - rule.trail * move
+            elif label == "bearish" and price >= buy:
+                label, high = "neutral", price
+        if label == "neutral" and price < high - BEAR_FACTOR * rule.trail * move:
+            label = "bearish"
+        if label != before:
+            since = i
+    price = logs[-1]
+    out = {"label": label, "changed": days[since], "move": math.expm1(move)}
+    if label == "bullish":
+        out["sellPoint"] = math.exp(sell)
+        room = (price - sell) / (rule.trail * move)
+        out["score"] = round(max(0.01, min(1.0, room)), 4)
+    else:
+        out["buyPoint"] = math.exp(buy)
+        depth = (high - price) / (BEAR_FACTOR * rule.trail * move)
+        out["score"] = (round(-max(0.01, min(1.0, depth)), 4) if label == "bearish" else 0.0)
+        if label == "neutral":
+            out["bearPoint"] = math.exp(high - BEAR_FACTOR * rule.trail * move)
+    return out
+
+
+def apply(call: dict | None, stamps, closes, symbol: str, span: str,
+          end: int | None = None) -> dict | None:
+    """`call` with this label in place of the shared one, where a rule covers it."""
+    rule, lookback = rule_for(symbol, span)
+    if rule is None or not call:
+        return call
+    end = len(closes) - 1 if end is None else end
+    if not 0 <= end < min(len(stamps), len(closes)) or any(not c > 0 for c in closes[:end + 1]):
+        return call
+    got = replay(stamps, closes, end, span, rule, lookback)
+    out = dict(call, driftScore=call.get("score"), held=False, lean=None,
+               progress=None, pullback=False)
+    if got is None:
+        out.update(label="neutral", score=0.0, confidence="flat", reversal=None)
+        return out
+    out.update(label=got["label"], score=got["score"],
+               confidence="moderate" if got["label"] != "neutral" else "flat",
+               reversal={k: got[k] for k in ("changed", "move", "sellPoint", "buyPoint",
+                                             "bearPoint") if k in got}
+               | {"rule": dict(rule._asdict(), window=SPAN_DAYS[span],
+                               lookback=lookback)})
+    return out
+
+
+def judge_for(stamps, symbol: str, span: str = "3mo"):
+    """A judge for `onset`: the same replay on each earlier day. None when the
+    shared classifier should judge."""
+    rule, lookback = rule_for(symbol, span)
+    if rule is None:
+        return None
+    memo: dict = {}
+
+    def judge(closes, volumes, idx):
+        import onset
+        if len(idx or ()) < 2:
+            return None
+        end = idx[-1]
+        key = (end, closes[end])
+        if key not in memo:
+            # The shared readings are shown only for the newest day.
+            call = (onset.window_call(closes, volumes, idx) if end == len(stamps) - 1
+                    else {"label": "neutral", "score": 0.0, "bars": len(idx)})
+            memo[key] = apply(call, stamps, closes, symbol, span, end=end)
+        return memo[key]
+
+    return judge
+
+
+def read_for(points, tail, symbol: str, span: str):
+    """Reader for `flip`: only the newest drawn close moves. None if uncovered."""
+    rule, lookback = rule_for(symbol, span)
+    if rule is None:
+        return None
+    stamps, closes = series(points, tail)
+
+    def read(drawn):
+        if not closes or not drawn:
+            return None
+        got = replay(stamps, closes[:-1] + [float(drawn[-1])], len(closes) - 1,
+                     span, rule, lookback)
+        return got["label"] if got else "neutral"
+
+    return read
+
+
+def series(points, tail=None):
+    """Stamps and closes of the bars behind the chart plus the drawn ones."""
+    rows = [p for p in list(tail or []) + list(points or [])
+            if isinstance(p, dict) and p.get("t") is not None
+            and isinstance(p.get("c"), (int, float))]
+    return [int(p["t"]) for p in rows], [float(p["c"]) for p in rows]

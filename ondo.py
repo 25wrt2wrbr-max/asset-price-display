@@ -74,6 +74,7 @@ import time
 import urllib.request
 import sourcestats
 
+import reversal
 import onset as onset_module
 import pse
 import trend
@@ -345,7 +346,8 @@ def bars_for(token: dict, span: str) -> list[dict]:
     # the points just behind the window (`onset.decorate`).
     days = min(MAX_SPAN_DAYS,
                RANGE_DAYS.get(span, RANGE_DAYS["3mo"])
-               + onset_module.LEAN_HOLD_BARS)
+               + max(onset_module.LEAN_HOLD_BARS,
+                     reversal.LOOKBACK.get(span, 0) - RANGE_DAYS.get(span, 0) + 5))
     coin = coin_id(token)
     return _parse(_get_json(CHART_URL % (coin, days)), coin)
 
@@ -415,13 +417,17 @@ def _chart_payload(token: dict, bars: list[dict], span: str, interval: str,
         # The points before the window, for `onset.decorate`'s steadiness
         # reading. `bars_for` asks for a few days more than the chart draws so
         # there is something to look back over.
-        tail = points[:keep[0]][-100:]
+        tail = points[:keep[0]]
         points = [points[i] for i in keep]
     if not points:
         raise OndoNotFound("No price data for %s in this window." % token["name"])
 
     try:
-        call = trend.classify([p["c"] for p in points])
+        closes = [p["c"] for p in points]
+        call = trend.classify(closes)
+        if interval == "1d":
+            call = reversal.apply(call, *reversal.series(points, tail),
+                                  symbol_for(token["ticker"]), span)
     except ValueError:
         call = None      # an unscorable series still draws; it just has no badge
 

@@ -661,7 +661,7 @@ def chart(symbol: str, span: str, interval: str) -> dict:
         count = min(P.MAX_BARS, max(60, days // 7 + 8))
     else:
         timeframe = P.TIMEFRAME_DAILY
-        count = max(P.OUTLOOK_BARS, P.BAR_COUNT.get(span, P.BAR_COUNT["3mo"]))
+        count = P.HISTORY_BARS.get(span, P.OUTLOOK_BARS)
 
     source = "TradingView"
     if from_edge:
@@ -748,7 +748,7 @@ def chart(symbol: str, span: str, interval: str) -> dict:
     # reading is exact rather than approximate.
     tail = [{"t": point["t"], "c": point["c"], "v": volumes[i]}
             for i, point in list(enumerate(points))[:start]
-            [-100:]]
+            [-P.MAX_BARS:]]
 
     # The board lot times the last close: the smallest cheque that buys this
     # stock, which the page shows under the price. Imported here rather than at
@@ -894,7 +894,7 @@ def _bar_count_for(span: str, interval: str) -> int:
     days = P.RANGE_DAYS.get(span, P.RANGE_DAYS["3mo"])
     if interval == "1wk":
         return min(P.MAX_BARS, max(60, days // 7 + 8))
-    return max(P.OUTLOOK_BARS, P.BAR_COUNT.get(span, P.BAR_COUNT["3mo"]))
+    return P.HISTORY_BARS.get(span, P.OUTLOOK_BARS)
 
 
 def _build_chart(symbol: str, rows, meta: dict, span: str, interval: str) -> dict:

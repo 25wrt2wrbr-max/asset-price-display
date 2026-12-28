@@ -50,7 +50,7 @@ class TrendConsistencyTests(unittest.TestCase):
         self.assertNotEqual(server.CRYPTO_KEY, "crypto:bullish")
         # Earlier sweeps must not be served.
         for key in (server.BULLISH_KEY, server.RECENT_KEY, server.CRYPTO_KEY):
-            self.assertTrue(key.endswith(":t6"), key)
+            self.assertTrue(key.endswith(":t7"), key)
 
 
 class DriftWeightTests(unittest.TestCase):

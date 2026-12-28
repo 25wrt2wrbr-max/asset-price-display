@@ -30,6 +30,7 @@ import diskcache
 import faults
 import flip
 import market_days
+import reversal
 import trend
 import tv
 
@@ -89,7 +90,7 @@ def pse_session_status(now: float | None = None) -> dict:
 
 ALARMS_KEY = "alarms:v1"
 HISTORY_KEY = "alarms:history:v1"
-WATCH_STATE_KEY = "notify:watch_state:v1:t6"
+WATCH_STATE_KEY = "notify:watch_state:v1:t7"
 TREND_CHANGE_NOTIFY_INTERVAL = 24 * 60 * 60
 
 _APPLESCRIPT = (
@@ -501,7 +502,10 @@ def check_close_alarms(symbol: str, payload: dict) -> list[dict]:
                     closes = [float(q["c"]) for q in pts if q["t"] <= p["t"]]
                     lvl = None
                     try:
-                        lvl = flip.stop_level(closes, base)
+                        read = reversal.read_for(
+                            [q for q in pts if q["t"] <= p["t"]],
+                            payload.get("historyTail"), symbol, payload.get("range"))
+                        lvl = flip.stop_level(closes, base, read)
                     except Exception as exc:      # noqa: BLE001
                         faults.note("notify.flip_stop", exc)
                     if lvl is not None:
@@ -669,7 +673,11 @@ def build_digest(server_mod, netwatch_mod) -> dict:
         pts = (chart.get("points") or []) if chart else []
         try:
             if pts and chart.get("staleDays") is None:
-                trend_call = trend.classify([point["c"] for point in pts])
+                closes = [point["c"] for point in pts]
+                trend_call = trend.classify(closes)
+                trend_call = reversal.apply(
+                    trend_call, *reversal.series(pts, chart.get("historyTail")),
+                    sym, server_mod.WARM_SPAN)
             else:
                 trend_call = None
         except (KeyError, TypeError, ValueError) as exc:

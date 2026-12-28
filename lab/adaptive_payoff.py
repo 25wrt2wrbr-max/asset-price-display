@@ -580,9 +580,12 @@ def _selected(books, plan, n):
 
 # One buy rule and one sell rule per Philippine time frame. Not one shared rule.
 PSE_LABEL = {
-    21: {"on": 3, "off": 2, "min_sig": None},
-    63: {"on": 1, "off": 1, "min_sig": None},
-    126: {"on": 4, "off": 2, "min_sig": None},
+    21: {"on": 3, "off": 18, "min_sig": 1.96, "above_ma": 252},
+    63: {"on": 1, "off": 14, "min_sig": 1.96,
+         "eff_q": 0.95, "above_ma": 252,
+         "eff_min_history": 12, "eff_lookback": 152},
+    126: {"on": 4, "off": 20, "min_sig": 1.96,
+          "max_jump_sig": 1.5, "near_high": -0.05},
     252: {"on": 1, "off": 1, "min_sig": 1.96},
     504: {"on": 1, "off": 2, "min_sig": None},
     # A 5-year trend call was a losing buy. The 5-year chart still shows
@@ -591,16 +594,38 @@ PSE_LABEL = {
 }
 
 
+# Three-month PSE bracket rule from pse-strategy-research-v13.
+# Entry: fresh bullish 63-bar trend transition, own-series path efficiency
+# above its q90, and an overnight gap within one trailing daily sigma.
+# Exit: 1.5-sigma stop, 3.2R target, 126-session time stop.
+PSE_3MO_BRACKET = {
+    "window": 63, "step": 5, "eff_q": 0.90, "gap_sigma": 1.0,
+    "hold": 126, "stop_r": 1.5, "target_r": 3.2,
+    "eff_min_history": 12,
+}
+
+
 # Ranges where a plain bullish turn lost money. Each one has its own fix.
-ONDO_1MO = {"on": 3, "off": 2, "min_sig": None}
-ONDO_6MO = {"on": 3, "off": 2, "min_sig": None, "decide": 63}
-ONDO_1Y = {"on": 3, "off": 2, "min_sig": None, "decide": 21}
-CRYPTO_6MO = {"on": 4, "off": 2, "min_sig": None}
+ONDO_1MO = {"on": 3, "off": 6, "min_sig": None,
+            "min_ret_days": (30, 0.35)}
+ONDO_3MO = {"on": 1, "off": 6, "min_sig": 1.96,
+            "min_ret_days": (30, 0.15)}
+ONDO_6MO = {"on": 3, "off": 4, "min_sig": 1.96, "decide": 63,
+            "min_ret_bars": (63, 0.20)}
+# Picked on converted share prices closed before 2024, checked on 2024 onward.
+ONDO_1Y = {"on": 3, "off": 20, "min_sig": None, "decide": 63,
+           "min_ret_bars": (63, 0.20), "near_high": -0.05}
+CRYPTO_3MO = {"on": 2, "off": 4, "min_sig": 1.96,
+              "near_high": -0.05, "start_full": True}
+CRYPTO_6MO = {"on": 1, "off": 4, "min_sig": 1.96,
+              "min_ret_bars": (126, 0.60), "near_high": -0.05}
 CRYPTO_2Y = {"on": 1, "off": 2, "min_sig": 1.96, "decide": 63}
 LABEL_RULES = {
     ("ondo", "1mo"): ONDO_1MO,
+    ("ondo", "3mo"): ONDO_3MO,
     ("ondo", "6mo"): ONDO_6MO,
     ("ondo", "1y"): ONDO_1Y,
+    ("crypto", "3mo"): CRYPTO_3MO,
     ("crypto", "6mo"): CRYPTO_6MO,
     ("crypto", "2y"): CRYPTO_2Y,
 }
@@ -617,9 +642,40 @@ def _pse_label_trades(closes, opens, stamps, plan, cost, spec=None):
     decide = spec.get("decide") or span
     on, off_need = spec["on"], spec["off"]
     min_sig = spec["min_sig"]
+    ret_days, min_ret = spec.get("min_ret_days") or (None, None)
+    ret_bars, min_bar_ret = spec.get("min_ret_bars") or (None, None)
+    stop_pct = spec.get("stop_pct")
+    stop_sigma = spec.get("stop_sigma")
+    max_jump_sig = spec.get("max_jump_sig")
+    hold_bars = spec.get("hold")
+    target_pct = spec.get("target_pct")
+    _lr, _ps_all, _pq_all = (
+        _prefix(closes)
+        if stop_sigma is not None or max_jump_sig is not None
+        else (None, None, None))
+    eff_q = spec.get("eff_q")
+    above_ma = spec.get("above_ma")
+    eff_min = spec.get("eff_min_history", 12)
+    eff_lookback = spec.get("eff_lookback", 152)
+    near_high = spec.get("near_high")
     n = len(closes)
     labels = [None] * n
     sigs = [None] * n
+    effs = [None] * n
+    if eff_q is not None:
+        import pse_strategy as ps
+        for i in range(decide - 1, n):
+            effs[i] = ps.path_efficiency(closes[i - decide + 1:i + 1])
+
+    def ret_ok(t):
+        if ret_days is None:
+            return True
+        import bisect
+        cutoff = int(stamps[t]) - int(ret_days) * 86400
+        idx = bisect.bisect_right(stamps, cutoff) - 1
+        if idx < 0 or closes[idx] <= 0:
+            return False
+        return closes[t] / closes[idx] - 1.0 >= min_ret
 
     def read(i):
         if i < decide:
@@ -632,24 +688,78 @@ def _pse_label_trades(closes, opens, stamps, plan, cost, spec=None):
         return labels[i]
 
     out = []
-    t = max(span, decide) + on
+    past_eff = []
+    t = (max(span - 1, decide - 1) + on
+         if eff_q is not None or spec.get("start_full")
+         else max(span, decide) + on)
     while t < n - 2:
+        if eff_q is not None and effs[t] is not None:
+            past_eff.append(effs[t])
         ready = all(read(t - k) == "bullish" for k in range(on))
         ready = ready and read(t - on) != "bullish"
         if min_sig is not None and sigs[t] < min_sig:
             ready = False
+        if ready and max_jump_sig is not None:
+            sigma_t = _sigma(_ps_all, _pq_all, t, 20)
+            if sigma_t is None or abs(_lr[t]) > max_jump_sig * sigma_t:
+                ready = False
+        if ready and not ret_ok(t):
+            ready = False
+        if ready and ret_bars is not None:
+            if t < ret_bars or closes[t - ret_bars] <= 0:
+                ready = False
+            elif closes[t] / closes[t - ret_bars] - 1.0 < min_bar_ret:
+                ready = False
+        if ready and eff_q is not None:
+            if len(past_eff) < eff_min:
+                ready = False
+            else:
+                threshold = ps.percentile(past_eff[-eff_lookback:], eff_q)
+                if threshold is None or effs[t] < threshold:
+                    ready = False
+        if ready and above_ma is not None:
+            if t + 1 < above_ma or closes[t] <= (
+                    sum(closes[t - above_ma + 1:t + 1]) / above_ma):
+                ready = False
+        if ready and near_high is not None:
+            recent_high = max(closes[max(0, t - 199):t + 1])
+            if recent_high <= 0 or closes[t] / recent_high - 1.0 < near_high:
+                ready = False
         if not ready:
             t += 1
             continue
-        entry = opens[t + 1]
+        entry_i = t + 1
+        entry = opens[entry_i]
         if entry <= 0:
             t += 1
             continue
+        stop_px = None
+        if stop_sigma is not None:
+            sigma_t = _sigma(_ps_all, _pq_all, t, 20)
+            if sigma_t is not None:
+                stop_px = entry * (1.0 - stop_sigma * sigma_t)
         j = t + 1
         off = 0
         exit_i = None
+        reason = "label"
         need_off = off_need
         while j < n - 1:
+            if stop_pct is not None and opens[j] <= entry * (1.0 - stop_pct):
+                reason = "stop"
+                exit_i = j + 1 if j + 1 < n else j
+                break
+            if target_pct is not None and opens[j] >= entry * (1.0 + target_pct):
+                reason = "target"
+                exit_i = j + 1 if j + 1 < n else j
+                break
+            if stop_px is not None and closes[j] <= stop_px:
+                reason = "stop"
+                exit_i = j + 1 if j + 1 < n else j
+                break
+            if hold_bars is not None and j - entry_i >= hold_bars:
+                reason = "time"
+                exit_i = j + 1 if j + 1 < n else j
+                break
             if read(j) != "bullish":
                 off += 1
                 if off >= need_off:
@@ -659,6 +769,15 @@ def _pse_label_trades(closes, opens, stamps, plan, cost, spec=None):
                 off = 0
             j += 1
         if exit_i is None:
+            out.append({
+                "net_r": closes[-1] / entry - 1.0 - cost / 2,
+                "vol_type": "calm",
+                "reason": "mark",
+                "stamp": stamps[t],
+                "jump": False,
+                "signal_index": t,
+                "exit_index": n - 1,
+            })
             break
         exit_px = opens[exit_i]
         if exit_px <= 0:
@@ -667,7 +786,7 @@ def _pse_label_trades(closes, opens, stamps, plan, cost, spec=None):
         out.append({
             "net_r": exit_px / entry - 1.0 - cost,
             "vol_type": "calm",
-            "reason": "label",
+            "reason": reason,
             "stamp": stamps[t],
             "jump": False,
             "signal_index": t,
@@ -675,6 +794,72 @@ def _pse_label_trades(closes, opens, stamps, plan, cost, spec=None):
         })
         t = max(exit_i, t + 1)
     return out
+
+
+def _pse_bracket_trades(closes, opens, stamps, cost):
+    """Three-month PSE bracket rule: bullish turn, own q90, volatility stop."""
+    import pse_strategy as ps
+    spec = PSE_3MO_BRACKET
+    window, step = spec["window"], spec["step"]
+    hold = spec["hold"]
+    n = len(closes)
+    if n < window + hold + 2:
+        return []
+    eff_lookback = math.ceil(36 * 21 / step)
+    trades = []
+    past_eff = []
+    next_free = -1
+    previous_label = None
+    for signal_i in range(window - 1, n - hold - 1, step):
+        if not _pse_window_clean(opens, closes, signal_i - window + 1, signal_i):
+            previous_label = "unknown"
+            continue
+        window_closes = closes[signal_i - window + 1:signal_i + 1]
+        eff = ps.path_efficiency(window_closes)
+        label = trend.classify(window_closes)["label"]
+        new_bull = ps.new_bullish_transition(label, previous_label)
+        previous_label = label
+        allowed = ps.entry_allowed(
+            "bullish" if new_bull else "neutral", eff,
+            past_eff[-eff_lookback:], "own_efficiency",
+            threshold_q=spec["eff_q"], min_history=spec["eff_min_history"])
+        past_eff.append(eff)
+        if not allowed or signal_i <= next_free:
+            continue
+        sigma = ps.realized_vol(closes, signal_i, 20)
+        entry_i = signal_i + 1
+        if not ps.entry_gap_ok(closes[signal_i], opens[entry_i], sigma,
+                               spec["gap_sigma"]):
+            continue
+        result = ps.simulate_trade(
+            opens, closes, entry_i, hold, sigma, cost,
+            stop_r=spec["stop_r"], target_r=spec["target_r"])
+        if result is None:
+            continue
+        next_free = result["exit_index"]
+        trades.append({
+            "net_r": result["net_return"],
+            "vol_type": "calm",
+            "reason": result["reason"],
+            "stamp": int(stamps[signal_i]),
+            "jump": False,
+            "signal_index": signal_i,
+            "exit_index": result["exit_index"],
+        })
+    return trades
+
+
+def _pse_window_clean(opens, closes, start, end):
+    """Reject doubled or split artifacts inside a completed chart window."""
+    for i in range(max(1, start), min(end, len(closes) - 1) + 1):
+        prev = closes[i - 1]
+        if prev <= 0 or closes[i] <= 0 or opens[i] <= 0:
+            return False
+        if closes[i] / prev >= 2.0 or prev / closes[i] >= 2.0:
+            return False
+        if opens[i] / prev >= 2.0 or prev / opens[i] >= 2.0:
+            return False
+    return True
 
 
 def run_one(job):
@@ -692,8 +877,12 @@ def run_one(job):
         books = {}
         drift_look = 21 if _market == "ondo" else None
         if _market == "pse":
-            books["regime"] = _pse_label_trades(
-                closes, opens, stamps, plan, cost)
+            if name == "3mo":
+                books["regime"] = _pse_bracket_trades(
+                    closes, opens, stamps, cost)
+            else:
+                books["regime"] = _pse_label_trades(
+                    closes, opens, stamps, plan, cost)
         elif (_market, name) in LABEL_RULES:
             books["regime"] = _pse_label_trades(
                 closes, opens, stamps, plan, cost, spec=LABEL_RULES[(_market, name)])

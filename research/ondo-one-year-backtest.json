@@ -1,0 +1,545 @@
+{
+  "built_at": "2026-12-28T10:40:16.570403+08:00",
+  "method": {
+    "span": "1y",
+    "spec": {
+      "on": 3,
+      "off": 20,
+      "min_sig": null,
+      "decide": 63,
+      "min_ret_bars": [
+        63,
+        0.2
+      ],
+      "near_high": -0.05
+    },
+    "round_trip_cost": 0.002,
+    "share_basis": "Proxy: saved Yahoo share prices, next-open fill.",
+    "token_basis": "Native Ondo marks, next-close fill.",
+    "peso_basis": "Same prices x saved BSP daily USD/PHP rate.",
+    "selection": "Best of 256 rules on trades closed before 2024.",
+    "limits": "Uses today's shelf, so past failures and delistings are missing. Dollar and peso trades overlap.",
+    "status": "Historical backtest; not a forecast."
+  },
+  "sources": {
+    "share_series": 480,
+    "share_peso_series": 480,
+    "token_series": 485
+  },
+  "share_usd": {
+    "all_trades": {
+      "trades": 1595,
+      "closed": 1592,
+      "mean_net_pct": 5.5688,
+      "win_rate": 0.5248,
+      "payoff": 2.1334,
+      "profit_factor": 2.3557,
+      "mean_net_pct_without_best_1pct": 3.4799,
+      "mean_net_pct_without_top_3": 4.9032,
+      "by_year": {
+        "1991": {
+          "trades": 31,
+          "mean_net_pct": 7.0493
+        },
+        "1992": {
+          "trades": 30,
+          "mean_net_pct": 2.5829
+        },
+        "1993": {
+          "trades": 20,
+          "mean_net_pct": 5.7928
+        },
+        "1994": {
+          "trades": 9,
+          "mean_net_pct": -5.5017
+        },
+        "1995": {
+          "trades": 38,
+          "mean_net_pct": 12.1094
+        },
+        "1996": {
+          "trades": 31,
+          "mean_net_pct": 7.9753
+        },
+        "1997": {
+          "trades": 33,
+          "mean_net_pct": -0.467
+        },
+        "1998": {
+          "trades": 36,
+          "mean_net_pct": 4.9692
+        },
+        "1999": {
+          "trades": 25,
+          "mean_net_pct": 17.0518
+        },
+        "2000": {
+          "trades": 18,
+          "mean_net_pct": -1.5383
+        },
+        "2001": {
+          "trades": 9,
+          "mean_net_pct": -9.9251
+        },
+        "2002": {
+          "trades": 4,
+          "mean_net_pct": 1.2743
+        },
+        "2003": {
+          "trades": 32,
+          "mean_net_pct": 2.8161
+        },
+        "2004": {
+          "trades": 24,
+          "mean_net_pct": 0.6413
+        },
+        "2005": {
+          "trades": 29,
+          "mean_net_pct": 1.3375
+        },
+        "2006": {
+          "trades": 37,
+          "mean_net_pct": -0.5375
+        },
+        "2007": {
+          "trades": 26,
+          "mean_net_pct": 2.238
+        },
+        "2008": {
+          "trades": 10,
+          "mean_net_pct": -5.4432
+        },
+        "2009": {
+          "trades": 21,
+          "mean_net_pct": -2.4239
+        },
+        "2010": {
+          "trades": 39,
+          "mean_net_pct": 1.9441
+        },
+        "2011": {
+          "trades": 17,
+          "mean_net_pct": 1.1048
+        },
+        "2012": {
+          "trades": 25,
+          "mean_net_pct": 1.0931
+        },
+        "2013": {
+          "trades": 37,
+          "mean_net_pct": 1.7326
+        },
+        "2014": {
+          "trades": 12,
+          "mean_net_pct": 0.4119
+        },
+        "2015": {
+          "trades": 12,
+          "mean_net_pct": -2.587
+        },
+        "2016": {
+          "trades": 23,
+          "mean_net_pct": 4.6838
+        },
+        "2017": {
+          "trades": 28,
+          "mean_net_pct": 1.7693
+        },
+        "2018": {
+          "trades": 43,
+          "mean_net_pct": -1.9798
+        },
+        "2019": {
+          "trades": 73,
+          "mean_net_pct": 2.5094
+        },
+        "2020": {
+          "trades": 122,
+          "mean_net_pct": 26.1392
+        },
+        "2021": {
+          "trades": 118,
+          "mean_net_pct": -0.129
+        },
+        "2022": {
+          "trades": 40,
+          "mean_net_pct": 1.2567
+        },
+        "2023": {
+          "trades": 97,
+          "mean_net_pct": 1.5183
+        },
+        "2024": {
+          "trades": 148,
+          "mean_net_pct": 10.4184
+        },
+        "2025": {
+          "trades": 152,
+          "mean_net_pct": 11.5524
+        },
+        "2026": {
+          "trades": 146,
+          "mean_net_pct": 1.1848
+        }
+      },
+      "exit_reasons": {
+        "label": 1592,
+        "mark": 3
+      }
+    },
+    "picked_on_closed_before_2024": {
+      "trades": 1126,
+      "closed": 1126,
+      "mean_net_pct": 4.731,
+      "win_rate": 0.5204,
+      "payoff": 2.0472,
+      "profit_factor": 2.2216,
+      "mean_net_pct_without_best_1pct": 2.685,
+      "mean_net_pct_without_top_3": 3.8247,
+      "by_year": {
+        "1991": {
+          "trades": 31,
+          "mean_net_pct": 7.0493
+        },
+        "1992": {
+          "trades": 30,
+          "mean_net_pct": 2.5829
+        },
+        "1993": {
+          "trades": 20,
+          "mean_net_pct": 5.7928
+        },
+        "1994": {
+          "trades": 9,
+          "mean_net_pct": -5.5017
+        },
+        "1995": {
+          "trades": 38,
+          "mean_net_pct": 12.1094
+        },
+        "1996": {
+          "trades": 31,
+          "mean_net_pct": 7.9753
+        },
+        "1997": {
+          "trades": 33,
+          "mean_net_pct": -0.467
+        },
+        "1998": {
+          "trades": 36,
+          "mean_net_pct": 4.9692
+        },
+        "1999": {
+          "trades": 25,
+          "mean_net_pct": 17.0518
+        },
+        "2000": {
+          "trades": 18,
+          "mean_net_pct": -1.5383
+        },
+        "2001": {
+          "trades": 9,
+          "mean_net_pct": -9.9251
+        },
+        "2002": {
+          "trades": 4,
+          "mean_net_pct": 1.2743
+        },
+        "2003": {
+          "trades": 32,
+          "mean_net_pct": 2.8161
+        },
+        "2004": {
+          "trades": 24,
+          "mean_net_pct": 0.6413
+        },
+        "2005": {
+          "trades": 29,
+          "mean_net_pct": 1.3375
+        },
+        "2006": {
+          "trades": 37,
+          "mean_net_pct": -0.5375
+        },
+        "2007": {
+          "trades": 26,
+          "mean_net_pct": 2.238
+        },
+        "2008": {
+          "trades": 10,
+          "mean_net_pct": -5.4432
+        },
+        "2009": {
+          "trades": 21,
+          "mean_net_pct": -2.4239
+        },
+        "2010": {
+          "trades": 39,
+          "mean_net_pct": 1.9441
+        },
+        "2011": {
+          "trades": 17,
+          "mean_net_pct": 1.1048
+        },
+        "2012": {
+          "trades": 25,
+          "mean_net_pct": 1.0931
+        },
+        "2013": {
+          "trades": 37,
+          "mean_net_pct": 1.7326
+        },
+        "2014": {
+          "trades": 12,
+          "mean_net_pct": 0.4119
+        },
+        "2015": {
+          "trades": 12,
+          "mean_net_pct": -2.587
+        },
+        "2016": {
+          "trades": 23,
+          "mean_net_pct": 4.6838
+        },
+        "2017": {
+          "trades": 28,
+          "mean_net_pct": 1.7693
+        },
+        "2018": {
+          "trades": 43,
+          "mean_net_pct": -1.9798
+        },
+        "2019": {
+          "trades": 73,
+          "mean_net_pct": 2.5094
+        },
+        "2020": {
+          "trades": 122,
+          "mean_net_pct": 26.1392
+        },
+        "2021": {
+          "trades": 118,
+          "mean_net_pct": -0.129
+        },
+        "2022": {
+          "trades": 40,
+          "mean_net_pct": 1.2567
+        },
+        "2023": {
+          "trades": 74,
+          "mean_net_pct": 0.8505
+        }
+      },
+      "exit_reasons": {
+        "label": 1126
+      }
+    },
+    "holdout_opened_from_2024": {
+      "trades": 446,
+      "closed": 443,
+      "mean_net_pct": 7.7822,
+      "win_rate": 0.5314,
+      "payoff": 2.3488,
+      "profit_factor": 2.6635,
+      "mean_net_pct_without_best_1pct": 5.4877,
+      "mean_net_pct_without_top_3": 6.2217,
+      "by_year": {
+        "2024": {
+          "trades": 148,
+          "mean_net_pct": 10.4184
+        },
+        "2025": {
+          "trades": 152,
+          "mean_net_pct": 11.5524
+        },
+        "2026": {
+          "trades": 146,
+          "mean_net_pct": 1.1848
+        }
+      },
+      "exit_reasons": {
+        "label": 443,
+        "mark": 3
+      }
+    }
+  },
+  "share_php": {
+    "all_trades": {
+      "trades": 667,
+      "closed": 663,
+      "mean_net_pct": 7.7949,
+      "win_rate": 0.5757,
+      "payoff": 2.0903,
+      "profit_factor": 2.8363,
+      "mean_net_pct_without_best_1pct": 5.5371,
+      "mean_net_pct_without_top_3": 6.5754,
+      "by_year": {
+        "2022": {
+          "trades": 37,
+          "mean_net_pct": 3.1687
+        },
+        "2023": {
+          "trades": 100,
+          "mean_net_pct": 3.1504
+        },
+        "2024": {
+          "trades": 190,
+          "mean_net_pct": 10.5017
+        },
+        "2025": {
+          "trades": 174,
+          "mean_net_pct": 14.7365
+        },
+        "2026": {
+          "trades": 166,
+          "mean_net_pct": 1.2497
+        }
+      },
+      "exit_reasons": {
+        "label": 663,
+        "mark": 4
+      }
+    },
+    "picked_on_closed_before_2024": {
+      "trades": 116,
+      "closed": 116,
+      "mean_net_pct": 3.4615,
+      "win_rate": 0.5603,
+      "payoff": 1.516,
+      "profit_factor": 1.9322,
+      "mean_net_pct_without_best_1pct": 2.2551,
+      "mean_net_pct_without_top_3": 1.8153,
+      "by_year": {
+        "2022": {
+          "trades": 37,
+          "mean_net_pct": 3.1687
+        },
+        "2023": {
+          "trades": 79,
+          "mean_net_pct": 3.5987
+        }
+      },
+      "exit_reasons": {
+        "label": 116
+      }
+    },
+    "holdout_opened_from_2024": {
+      "trades": 530,
+      "closed": 526,
+      "mean_net_pct": 8.9942,
+      "win_rate": 0.583,
+      "payoff": 2.2139,
+      "profit_factor": 3.0954,
+      "mean_net_pct_without_best_1pct": 6.4589,
+      "mean_net_pct_without_top_3": 7.4644,
+      "by_year": {
+        "2024": {
+          "trades": 190,
+          "mean_net_pct": 10.5017
+        },
+        "2025": {
+          "trades": 174,
+          "mean_net_pct": 14.7365
+        },
+        "2026": {
+          "trades": 166,
+          "mean_net_pct": 1.2497
+        }
+      },
+      "exit_reasons": {
+        "label": 526,
+        "mark": 4
+      }
+    }
+  },
+  "token_usd": {
+    "all_trades": {
+      "trades": 5,
+      "closed": 3,
+      "mean_net_pct": -2.9777,
+      "win_rate": 0.4,
+      "payoff": 0.6249,
+      "profit_factor": 0.4166,
+      "mean_net_pct_without_best_1pct": -5.0634,
+      "mean_net_pct_without_top_3": -12.7323,
+      "by_year": {
+        "2026": {
+          "trades": 5,
+          "mean_net_pct": -2.9777
+        }
+      },
+      "exit_reasons": {
+        "label": 3,
+        "mark": 2
+      }
+    },
+    "picked_on_closed_before_2024": {
+      "trades": 0
+    },
+    "holdout_opened_from_2024": {
+      "trades": 5,
+      "closed": 3,
+      "mean_net_pct": -2.9777,
+      "win_rate": 0.4,
+      "payoff": 0.6249,
+      "profit_factor": 0.4166,
+      "mean_net_pct_without_best_1pct": -5.0634,
+      "mean_net_pct_without_top_3": -12.7323,
+      "by_year": {
+        "2026": {
+          "trades": 5,
+          "mean_net_pct": -2.9777
+        }
+      },
+      "exit_reasons": {
+        "label": 3,
+        "mark": 2
+      }
+    }
+  },
+  "token_php": {
+    "all_trades": {
+      "trades": 12,
+      "closed": 10,
+      "mean_net_pct": -6.9754,
+      "win_rate": 0.25,
+      "payoff": 0.4596,
+      "profit_factor": 0.1532,
+      "mean_net_pct_without_best_1pct": -8.3296,
+      "mean_net_pct_without_top_3": -10.9831,
+      "by_year": {
+        "2026": {
+          "trades": 12,
+          "mean_net_pct": -6.9754
+        }
+      },
+      "exit_reasons": {
+        "label": 10,
+        "mark": 2
+      }
+    },
+    "picked_on_closed_before_2024": {
+      "trades": 0
+    },
+    "holdout_opened_from_2024": {
+      "trades": 12,
+      "closed": 10,
+      "mean_net_pct": -6.9754,
+      "win_rate": 0.25,
+      "payoff": 0.4596,
+      "profit_factor": 0.1532,
+      "mean_net_pct_without_best_1pct": -8.3296,
+      "mean_net_pct_without_top_3": -10.9831,
+      "by_year": {
+        "2026": {
+          "trades": 12,
+          "mean_net_pct": -6.9754
+        }
+      },
+      "exit_reasons": {
+        "label": 10,
+        "mark": 2
+      }
+    }
+  }
+}

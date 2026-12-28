@@ -361,12 +361,25 @@ const NEUTRAL_REACH = 2;
 const NEUTRAL_STEPS = 48;
 const NEUTRAL_GRID = 96;
 
-function neutralStopLevel(closes, base) {
+/* The label the server gave this chart, read again on other closes: the replay
+   whose points follow the price where the payload carries its rule, else the
+   shared classifier. `closes` line up with the first drawn bars. */
+function chartLabel(closes, data) {
+  const rule = data && data.trend && data.trend.reversal && data.trend.reversal.rule;
+  if (!rule) return Trend.classify(closes).label;
+  const clean = (rows) => (rows || []).filter((p) => p && p.t != null && Number.isFinite(p.c));
+  const tail = clean(data.historyTail), drawn = clean(data.points).slice(0, closes.length);
+  const call = Reversal.replay(tail.concat(drawn).map((p) => p.t),
+    tail.map((p) => p.c).concat(closes.slice(0, drawn.length)), rule);
+  return call ? call.label : "neutral";
+}
+
+function neutralStopLevel(closes, base, data) {
   if (typeof Trend === "undefined" || !Trend.classify || !closes || closes.length < 4) return null;
   if (base !== "bullish" && base !== "bearish") return null;
   const head = closes.slice(0, -1), last = closes[closes.length - 1];
   if (!(last > 0) || closes.some((c) => !(c > 0))) return null;
-  const labelAt = (x) => Trend.classify(head.concat([x])).label;
+  const labelAt = (x) => chartLabel(head.concat([x]), data);
   let near, far;
   if (labelAt(last) === base) {
     // The newest close still carries the label: the edge is the one nearest
@@ -643,7 +656,7 @@ function checkCloseAlarm(a, data, labelNow) {
       for (const q of pts) { closes.push(q.c); if (q.t === p.t) break; }
       let lvl = null;
       try {
-        lvl = neutralStopLevel(closes, a.flipTrail);
+        lvl = neutralStopLevel(closes, a.flipTrail, data);
       } catch {}
       if (lvl !== null) a.target = lvl;
       met = gateOk && closeMeets(a.side, p.c, a.target);

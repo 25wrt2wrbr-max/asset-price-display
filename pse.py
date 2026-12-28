@@ -106,6 +106,8 @@ BAR_COUNT = {"1mo": 30, "3mo": 70, "6mo": 130, "1y": 270, "2y": 560, "5y": 1300}
 MAX_BARS = 1300
 # Fetch enough hidden history for the calendar-year context and 252-bar gate.
 OUTLOOK_BARS = 400
+# Bars asked for a daily chart: the look-back its label replays (`reversal.py`).
+HISTORY_BARS = {"1mo": 400, "3mo": 400, "6mo": 560, "1y": 1300, "2y": 1300, "5y": 1300}
 
 # Type ids the socket accepts. "1w" hangs; "1W" works.
 TIMEFRAME_DAILY = "1D"

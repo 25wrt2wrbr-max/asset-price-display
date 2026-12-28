@@ -4,6 +4,14 @@ A local web page that charts the last three months of an asset's price and
 labels its trend — bullish, bearish, or neutral — with a volatility-scaled drift
 signal and an autocorrelation correction derived from the asset's own price series.
 
+**Philippine stocks, Ondo-listed assets and coins use a label whose points follow
+the price.** The sell point rises with each new high and never drops while the
+label is bullish. The buy point falls with each new low. The rule tested is: buy
+when the label turns bullish, sell on the first day it is neutral or bearish.
+[Past results and their limits](docs/trend-call.md#the-label-whose-points-follow-the-price-2026-12-28)
+are in the docs. The settings were picked on the same history, so the results are
+not a forecast and this is not investment advice.
+
 Search any symbol Yahoo Finance knows: equities (`AAPL`), ETFs (`SPY`), crypto
 (`BTC-USD`), currencies (`EURUSD=X`), indices (`^GSPC`), futures (`GC=F`, and
 the Treasury curve — `ZB` or "30-year treasury bond").
@@ -89,7 +97,7 @@ python3 check_publish.py [--history]   # before publishing: scan for the account
 | | |
 |---|---|
 | **Python** | 3.8 or newer. Nothing to install. |
-| **Moli** | Required for Yahoo price data, the PSE histories and the bond yields. Not needed for crypto (Binance, Kraken), currency fixes (ECB) or the Philippine funds — their registries answer plain HTTPS. Install it from [the latest Moli release](https://github.com/lexmount/moli/releases/latest). |
+| **Moli** | Required for Yahoo price data, the PSE histories and the bond yields. Not needed for crypto (Binance, Kraken), currency fixes (ECB) or the Philippine funds — their registries answer plain HTTPS. Already at `~/.local/bin/moli` (v1.1.10) on this machine. |
 
 Moli is the only real dependency, and it is not optional for Yahoo-sourced or
 PSE symbols — see below. (The CoinGecko/Binance/Kraken crypto path does *not* use
@@ -114,13 +122,13 @@ Check with the health route:
 
 ```sh
 curl http://127.0.0.1:8000/api/health
-# {"ok": true, "moli": "moli", "moliFound": true,
+# {"ok": true, "moli": "/Users/.../moli", "moliFound": true,
 #  "online": true, "reconnections": 0, "watchlist": ["AAPL", "BTC-USD"]}
 ```
 
 `"moliFound": false` means the path is wrong — set `MOLI_BIN`.
 
-Moli is a local browser. Point `MOLI_BIN` at it if it is not on your `PATH`. Install it from [the latest Moli release](https://github.com/lexmount/moli/releases/latest).
+To install Moli, see `~/.claude/skills/moli-webfetch/SKILL.md`.
 
 ## Files
 

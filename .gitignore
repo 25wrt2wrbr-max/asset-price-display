@@ -9,3 +9,6 @@ research/market-history.json
 research/market-history-extended.json
 research/market-history.json.gz
 research/market-history-extended.json.gz
+
+# Raw share prices, rebuilt by lab/collect_shelf_history.py
+research/ondo-shelf-yahoo-history.json.gz

@@ -1,0 +1,118 @@
+{
+  "built_at": "2026-12-28T05:54:26.220401+08:00",
+  "method": {
+    "span": "1mo",
+    "spec": {
+      "on": 3,
+      "off": 18,
+      "min_sig": 1.96,
+      "above_ma": 252
+    },
+    "round_trip_cost": 0.012,
+    "fill": "Signal close, next session open; open marks pay entry cost only.",
+    "status": "Historical backtest on split-adjusted PSE daily bars; not a forecast."
+  },
+  "sources": {
+    "symbols": 244,
+    "source": "TradingView PSE daily bars, split adjusted",
+    "collected_at": "2026-12-25T19:38:22.126743+08:00",
+    "enough_bars": {
+      "1mo": 244,
+      "3mo": 242,
+      "6mo": 241,
+      "1y": 238,
+      "2y": 235,
+      "5y": 208
+    }
+  },
+  "traded_symbols": 144,
+  "all_trades": {
+    "trades": 282,
+    "mean_net_pct": 6.2625,
+    "win_rate": 0.5355,
+    "payoff": 2.0548,
+    "profit_factor": 2.3685,
+    "mean_net_pct_without_best_1pct": 2.6964,
+    "by_year": {
+      "2007": {
+        "trades": 1,
+        "mean_net_pct": -2.2638
+      },
+      "2008": {
+        "trades": 1,
+        "mean_net_pct": -1.2
+      },
+      "2010": {
+        "trades": 1,
+        "mean_net_pct": 1.3
+      },
+      "2011": {
+        "trades": 1,
+        "mean_net_pct": 37.6235
+      },
+      "2012": {
+        "trades": 1,
+        "mean_net_pct": 11.5143
+      },
+      "2013": {
+        "trades": 1,
+        "mean_net_pct": -1.6292
+      },
+      "2014": {
+        "trades": 1,
+        "mean_net_pct": 2.7007
+      },
+      "2015": {
+        "trades": 1,
+        "mean_net_pct": -3.4581
+      },
+      "2016": {
+        "trades": 1,
+        "mean_net_pct": -7.8667
+      },
+      "2017": {
+        "trades": 3,
+        "mean_net_pct": -10.1844
+      },
+      "2018": {
+        "trades": 3,
+        "mean_net_pct": 5.2538
+      },
+      "2019": {
+        "trades": 6,
+        "mean_net_pct": -3.6381
+      },
+      "2020": {
+        "trades": 45,
+        "mean_net_pct": 35.0063
+      },
+      "2021": {
+        "trades": 38,
+        "mean_net_pct": 0.21
+      },
+      "2022": {
+        "trades": 26,
+        "mean_net_pct": -2.9004
+      },
+      "2023": {
+        "trades": 33,
+        "mean_net_pct": -2.4924
+      },
+      "2024": {
+        "trades": 35,
+        "mean_net_pct": 2.6931
+      },
+      "2025": {
+        "trades": 38,
+        "mean_net_pct": -0.8511
+      },
+      "2026": {
+        "trades": 46,
+        "mean_net_pct": 6.0523
+      }
+    },
+    "exit_reasons": {
+      "label": 282
+    }
+  }
+}

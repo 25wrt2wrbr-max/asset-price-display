@@ -23,6 +23,7 @@ import trend
 import phfunds
 import phpcoins
 import pse
+import reversal
 import recent
 import tv
 import datetime as dt
@@ -196,6 +197,14 @@ def due_rows(bull: dict | None, watch: list[str] | None, now: float,
 WARM_LANDED, WARM_OUTAGE = "landed", "outage"
 
 
+def _span_from_warm_key(key: str) -> str | None:
+    """The chart span stored in a warm cache key, or None."""
+    parts = str(key or "").split(":")
+    if len(parts) >= 3 and parts[-2] in ("1mo", "3mo", "6mo", "1y", "2y", "5y"):
+        return parts[-2]
+    return None
+
+
 def _store_chart(key: str, payload: dict) -> None:
     """Write a warm result straight to the disk copy a route would have written.
 
@@ -221,13 +230,26 @@ def _store_chart(key: str, payload: dict) -> None:
             # the chart route does, so label gates and notifications match the
             # page.
             live = S.live_point(payload)
-            if live is not payload and isinstance(live, dict):
+            span = None
+            if isinstance(live, dict):
+                span = (live.get("range") or (payload or {}).get("range")
+                        or _span_from_warm_key(key) or S.WARM_SPAN)
+            # A covered card is re-scored even with no live print, so a saved
+            # copy cannot notify on an older label.
+            covered = isinstance(live, dict) and reversal.rule_for(symbol, span)[0]
+            if isinstance(live, dict) and (live is not payload or covered):
                 live = dict(live)
                 try:
-                    call = trend.classify([p["c"] for p in (live.get("points") or [])])
+                    closes = [p["c"] for p in (live.get("points") or [])]
+                    call = trend.classify(closes)
+                    call = reversal.apply(
+                        call, *reversal.series(live.get("points"), live.get("historyTail")),
+                        symbol, span)
                     if live.get("yieldSeries"):
                         call = tv.bond_price_call(call)
                     live["trend"] = call
+                    if span:
+                        live["range"] = span
                 except Exception as exc:
                     faults.note("warm: live trend", exc)
             notify.observe_chart(symbol, live, watched)

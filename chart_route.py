@@ -33,6 +33,7 @@ import pse_live
 import rates
 import recent
 import research_judgment
+import reversal
 import trend
 import turnover
 import tv
@@ -143,14 +144,15 @@ def coverage(points: list, span: str, interval: str, now: float) -> dict | None:
     }
 
 
-def turn_evidence(stamps, closes, volumes, since, days, months, want):
+def turn_evidence(stamps, closes, volumes, since, days, months, want, judge=None):
     """Read the first labelled bar with its own historical window."""
     if since not in stamps:
         return None
     end = stamps.index(since)
     _, result = next(onset_module.history_windows(
-        stamps, closes, volumes, first=end, days=days, months=months), (None, None))
-    if not result or result.get("label") != want:
+        stamps, closes, volumes, first=end, days=days, months=months,
+        judge=judge), (None, None))
+    if not result or result.get("label") != want or "reversal" in result:
         return None
     side = 1 if want == "bullish" else -1
     return {"score": result["score"], "drift": result["significance"],
@@ -526,15 +528,27 @@ def chart_data(symbol: str, span: str, interval: str) -> dict:
             out["priceHint"] = max(old, crypto.price_hint(last_c),
                                    FX_EXTRA_DECIMALS.get(symbol.strip().upper(), 0))
     try:
-        call = trend.classify([p["c"] for p in points])
+        drawn_closes = [p["c"] for p in points]
+        call = trend.classify(drawn_closes)
     except (KeyError, TypeError, ValueError):
         call = None
+        drawn_closes = []
+    # Philippine stocks, Ondo assets and coins carry the label whose neutral and
+    # bearish points follow the price (`reversal.py`). Others keep the shared one.
+    label_read = label_judge = None
+    if call is not None and interval == "1d" and reversal.rule_for(symbol, span)[0]:
+        full_stamps, full_closes = reversal.series(points, out.get("historyTail"))
+        call = reversal.apply(call, full_stamps, full_closes, symbol, span)
+        label_read = reversal.read_for(points, out.get("historyTail"), symbol, span)
+        label_judge = reversal.judge_for(full_stamps, symbol, span)
     # Where the newest price would turn the label (see flip.py). Same closes,
     # same classifier; only daily charts with a label to read.
     flip_levels = None
     if call is not None and interval == "1d":
         try:
-            flip_levels = flip.flips([p["c"] for p in points])
+            flip_levels = flip.flips(
+                [p["c"] for p in points],
+                read=label_read)
         except Exception as exc:
             faults.note("chart_route.flip", exc)
     # ... and then the one place the steady-lean rule is applied to a badge, so
@@ -574,7 +588,8 @@ def chart_data(symbol: str, span: str, interval: str) -> dict:
             if interval == "1d" and call.get("label") in ("bullish", "bearish"):
                 onset_res = onset_module.onset(
                     stamps, closes, volumes,
-                    want=call["label"], months=yahoo_months, days=span_days)
+                    want=call["label"], months=yahoo_months, days=span_days,
+                    judge=label_judge)
                 if onset_res is not None:
                     out["onset"] = {
                         "since": onset_res["since"],
@@ -631,7 +646,8 @@ def chart_data(symbol: str, span: str, interval: str) -> dict:
             and drawn and len(drawn) == len(points) and turn.get("since") >= drawn[0]["t"]):
         direction = (out.get("yieldTrend") or call).get("label")
         evidence = turn_evidence(stamps, closes, volumes, turn["since"], span_days,
-                                 yahoo_months, direction)
+                                 yahoo_months, direction,
+                                 judge=label_judge)
         if evidence:
             out["onset"] = {**turn, "evidence": evidence}
     out["trend"] = call

@@ -16,10 +16,11 @@ import math
 from pathlib import Path
 from statistics import mean, median
 
-from pse_breakout import BREAKOUT_BARS, trade_signal
+from pse_breakout import ENTRY_CONFIRM, trade_signal
 
 
 HISTORY = Path(__file__).resolve().parent.parent / "research" / "pse-history-extended-3000.json"
+FIVE_YEAR_BARS = 1260
 PERIOD_STARTS = (date.min, date(2020, 1, 1), date(2023, 1, 1))
 PERIOD_NAMES = ("through 2019", "2020–2022", "2023 onward")
 COST = 0.012
@@ -31,11 +32,11 @@ def five_year_cutoff(day):
 
 
 def replay(rows):
-    """Start flat each period. Return realized and end-of-period marks separately."""
+    """Start flat each period. Keep end-of-period marks; never drop a trade."""
     bars = sorted((int(stamp), float(opening), float(close))
                   for stamp, opening, close, *_ in rows
                   if all(math.isfinite(v) and v > 0 for v in (opening, close)))
-    if len(bars) <= BREAKOUT_BARS + 2:
+    if len(bars) <= FIVE_YEAR_BARS + ENTRY_CONFIRM + 1:
         return []
     stamps, opens, closes = zip(*bars)
     days = [datetime.fromtimestamp(t, timezone.utc).date() for t in stamps]
@@ -43,38 +44,35 @@ def replay(rows):
     outcomes = []
     period = None
     entry = None
-    peak = None
-    for i in range(BREAKOUT_BARS + 2, len(bars)):
+    start = FIVE_YEAR_BARS
+    for i in range(start, len(bars) - 1):
         day = days[i]
         if days[0] > five_year_cutoff(day):
             continue
-        next_period = next(start for start in reversed(PERIOD_STARTS) if start <= day)
+        next_period = next(s for s in reversed(PERIOD_STARTS) if s <= day)
         if next_period != period:
-            period, entry, peak = next_period, None, None
-        if i == len(bars) - 1 or any(
-                day < start <= days[i + 1] for start in PERIOD_STARTS):
             if entry is not None:
-                outcomes.append((period, closes[i] / opens[entry] - 1, False))
-            continue
-        if entry is not None:
-            peak = max(peak, closes[i])
+                outcomes.append((period, closes[i - 1] / opens[entry] - 1, False))
+            period, entry = next_period, None
         signal = trade_signal(
             closes, moves, i, entry is not None,
-            None if entry is None else opens[entry], peak)
+            None if entry is None else opens[entry])
         if signal == "buy":
             entry = i + 1
-            peak = closes[i]
         elif signal == "sell":
             outcomes.append((period, opens[i + 1] / opens[entry] - 1, True))
             entry = None
-            peak = None
+    if entry is not None:
+        outcomes.append((period, closes[-1] / opens[entry] - 1, False))
     return outcomes
 
 
-def stats(gross):
+def stats(gross, marks=None):
     if not gross:
         return {"trades": 0}
-    net = [value - COST for value in gross]
+    marks = marks or [False] * len(gross)
+    net = [value - (COST if closed else COST / 2)
+           for value, closed in zip(gross, marks)]
     gains = [value for value in net if value > 0]
     losses = [-value for value in net if value < 0]
     without_best = sorted(net)[:-max(1, math.ceil(len(net) * 0.01))]
@@ -111,7 +109,9 @@ def main():
         report["periods"][name] = {
             "symbols": len({symbol for symbol, _, _ in trades}),
             "closed": stats([gross for _, gross, closed in trades if closed]),
-            "including_open_marks": stats([gross for _, gross, _ in trades]),
+            "including_open_marks": stats(
+                [gross for _, gross, _ in trades],
+                [closed for _, _, closed in trades]),
         }
     print(json.dumps(report, indent=2))
 

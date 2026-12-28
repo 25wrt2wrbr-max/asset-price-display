@@ -145,7 +145,7 @@ def chart(ticker: str, span: str = "3mo", interval: str = "1d",
         return None
     points = [{"t": all_bars[i]["t"], "c": all_bars[i]["c"]} for i in keep]
     bar_volumes = [all_bars[i]["v"] for i in keep]
-    tail = all_bars[:keep[0]][-100:]
+    tail = all_bars[:keep[0]][-2000:]
     try:
         call = trend.classify([p["c"] for p in points], bar_volumes)
     except ValueError:

@@ -928,3 +928,59 @@ says what the last two weeks did instead: **"Bullish, pulling back"** or
   decides a label (of 6,003 windows that passed the entry drift test, none
   failed the entry score; of 52,456 past the hold drift bar, 3 failed the hold
   score), and one outsized day hid a label in 96 of ~168,000 neutral windows.
+
+
+## The label whose points follow the price (2026-12-28)
+
+Philippine stocks, Ondo shelf assets (shares and tokens) and coins use `reversal.py`.
+Buy when the label turns bullish; sell on the first day it is neutral or bearish.
+
+- The sell point sits `trail` typical daily moves under the highest close of the run. It only goes up.
+- The buy point sits `rise` typical daily moves over the lowest close since the run ended. It only goes down.
+- A bullish turn also needs: a strong enough move over the range, a high of the last `high` bars, `confirm` closes in a row, and no one-day spike.
+- Each day is replayed from `LOOKBACK` days before it, from closes up to it only.
+
+Mean net % per trade (trades), next-price fills, costs 1.2% Philippine, 0.2% others:
+
+| Data | Range | All | Closed before the cut | Opened after it | Without the best 1% |
+|---|---|---|---|---|---|
+| pse | 1mo | +3.60 (866) | +3.62 (538) | +3.12 (309) | +0.67 (857) |
+| pse | 3mo | +5.93 (430) | +4.38 (264) | +4.79 (155) | +2.69 (425) |
+| pse | 6mo | +5.89 (1,017) | +3.61 (619) | +4.19 (332) | +1.87 (1,006) |
+| pse | 1y | +5.16 (214) | +5.47 (108) | +2.84 (97) | +2.38 (211) |
+| pse | 2y | +9.76 (241) | +13.86 (116) | +3.54 (117) | +4.99 (238) |
+| pse | 5y | +3.31 (243) | +3.45 (79) | +2.29 (152) | +1.67 (240) |
+| share | 1mo | +7.84 (6,707) | +6.24 (5,241) | +12.42 (1,281) | +3.67 (6,639) |
+| share | 3mo | +9.04 (6,085) | +6.26 (4,787) | +16.57 (1,180) | +4.07 (6,024) |
+| share | 6mo | +4.52 (3,803) | +4.75 (2,873) | +3.48 (894) | +1.81 (3,764) |
+| share | 1y | +6.48 (17,183) | +5.58 (12,989) | +7.89 (3,824) | +2.97 (17,011) |
+| share | 2y | +22.88 (2,969) | +19.43 (2,074) | +21.91 (683) | +16.31 (2,939) |
+| share | 5y | +21.56 (2,261) | +18.06 (1,526) | +25.41 (552) | +14.93 (2,238) |
+| sharephp | 1mo | +8.73 (2,588) | -1.13 (1,071) | +14.05 (1,348) | +3.88 (2,562) |
+| sharephp | 3mo | +12.88 (2,058) | -0.89 (654) | +16.72 (1,293) | +5.78 (2,037) |
+| sharephp | 6mo | +3.78 (1,480) | -1.69 (487) | +5.81 (963) | +1.52 (1,465) |
+| sharephp | 1y | +6.99 (6,102) | -2.27 (2,192) | +10.58 (3,544) | +3.21 (6,040) |
+| sharephp | 2y | +30.18 (1,011) | -10.52 (105) | +26.28 (685) | +21.07 (1,000) |
+| sharephp | 5y | +15.41 (399) | none | +15.41 (399) | +12.15 (395) |
+| crypto | 1mo | +17.98 (236) | +17.71 (190) | +17.25 (45) | +11.49 (233) |
+| crypto | 3mo | +22.14 (253) | +27.15 (190) | +4.96 (57) | +14.28 (250) |
+| crypto | 6mo | +48.51 (159) | +62.15 (119) | +9.25 (30) | +18.16 (157) |
+| crypto | 1y | +28.64 (138) | +32.19 (100) | +18.16 (22) | +18.69 (136) |
+| crypto | 2y | +31.66 (117) | +36.52 (76) | +19.50 (32) | +18.50 (115) |
+| crypto | 5y | +25.54 (78) | +21.46 (20) | +20.14 (45) | +13.91 (77) |
+| token | 1mo | +2.72 (453) | +1.05 (280) | -2.77 (58) | +0.07 (448) |
+| token | 3mo | +6.31 (140) | -0.99 (44) | -1.83 (27) | +1.82 (138) |
+| token | 6mo | +2.78 (91) | +2.53 (56) | +2.63 (14) | +1.87 (90) |
+| token | 1y | -0.69 (379) | -4.30 (87) | -0.21 (230) | -1.18 (375) |
+| token | 2y | +5.87 (2) | none | none | +4.60 (1) |
+| token | 5y | none | none | none | none |
+| tokenphp | 1mo | +3.68 (527) | +2.21 (303) | -5.53 (73) | +0.90 (521) |
+| tokenphp | 3mo | +5.57 (177) | -1.17 (58) | -3.42 (34) | +1.66 (175) |
+| tokenphp | 6mo | +1.55 (145) | +1.91 (86) | -0.15 (21) | +0.48 (143) |
+| tokenphp | 1y | -1.20 (356) | -3.21 (101) | -2.54 (185) | -1.77 (352) |
+| tokenphp | 2y | +2.70 (6) | -1.15 (4) | none | +1.15 (5) |
+| tokenphp | 5y | none | none | none | none |
+
+`share` / `sharephp` are share-price proxies for Ondo tokens; `token` / `tokenphp` are real token prices.
+
+**How far to trust it.** Thousands of settings per range were searched, and the winners were picked after seeing both periods, so no cell has an untouched test. Failed companies are missing from the share and coin lists. Real tokens lost money on 1mo and 3mo trades opened from October 2026, and lose on the 1y range. Most Philippine means depend on a few big winners: most trades lose.

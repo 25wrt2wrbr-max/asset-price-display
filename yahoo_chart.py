@@ -380,7 +380,7 @@ def slim_chart(payload: dict, symbol: str, span: str | None = None,
     # 3-month chart still has bars behind its window; a chart whose payload
     # starts at the window has no tail and keeps its lean unfiltered, which is
     # the honest answer to "not enough history to judge".
-    tail = S.history_tail(every_bar, points, want=100)
+    tail = S.history_tail(every_bar, points, want=2000)
 
     # The trend call is scored on the same bars the chart draws, volumes aligned
     # to them. Any failure here is non-fatal: the chart is the product, the badge

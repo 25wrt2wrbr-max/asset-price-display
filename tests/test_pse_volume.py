@@ -292,12 +292,12 @@ class PayloadRouteTests(unittest.TestCase):
 
     def test_five_year_strategy_ignores_a_forming_close(self):
         payload = self.payload()
-        bar_rows = rows([100.0] * 199 + [101.4, 102.8, 104.2, 80.0], [250.0] * 203,
-                        self.now, offset=0)
+        bar_rows = rows([100.0] * 202 + [101.4, 102.0, 102.8, 104.2, 80.0],
+                        [250.0] * 207, self.now, offset=0)
         bar_rows[0][0] = session_open(1827, self.now)
         payload.update(type="stock", points=[{"t": r[0], "c": r[4]} for r in bar_rows],
                        volumes=[r[5] for r in bar_rows])
-        # One additional settled bar makes the three-session entry lookback complete.
+        # One additional settled bar makes the four-session entry lookback complete.
         payload["points"].insert(1, {"t": session_open(220, self.now), "c": 100.0})
         payload["volumes"].insert(1, 250.0)
         before = self.chart_at(payload, self.mid_session, span="5y")

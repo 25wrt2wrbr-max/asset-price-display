@@ -133,7 +133,7 @@ class PortfolioTests(unittest.TestCase):
     def _bars(self, days=70):
         end = time.time() - 60
         return [{"t": int(end - (days - 1 - i) * 86_400),
-                 "c": round(5.0 + i * 0.01, 6)} for i in range(days)]
+                 "c": round(5.0 * (1.012 ** i), 6)} for i in range(days)]
 
     def test_every_portfolio_on_the_shelf_is_judged(self):
         tokens = ondo.portfolio_tokens()

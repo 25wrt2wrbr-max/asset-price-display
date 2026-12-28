@@ -17,6 +17,7 @@ from unittest import mock
 
 import ondo
 import onset
+import reversal
 import probability
 
 
@@ -166,10 +167,10 @@ class ChartTests(unittest.TestCase):
             with mock.patch.object(ondo, "_get_json",
                                    return_value=_document(days=days)) as get:
                 ondo.chart("ONDO:OUSG", span, "1d")
-            # A few days more than the chart draws: the badge's steadiness reading
-        # looks back over the sessions behind the window (`onset.decorate`).
-        self.assertIn("span=%d" % (days + onset.LEAN_HOLD_BARS),
-                      get.call_args[0][0], span)
+            # More days than the chart draws, for the label's look-back, up to
+            # the 500 the source serves.
+            want = min(500, max(days + onset.LEAN_HOLD_BARS, reversal.LOOKBACK[span] + 5))
+            self.assertIn("span=%d" % want, get.call_args[0][0], span)
 
     def test_a_fresh_point_is_the_price_trading_now(self):
         payload = self.chart()

@@ -18,6 +18,7 @@ import holdout
 import nasdaq_bars
 import onset
 import pse
+import reversal
 import tv
 
 import server as S
@@ -45,8 +46,9 @@ def build(symbol: str) -> dict:
               if (data.get("source") in ("Yahoo", nasdaq_bars.SOURCE, "Ondo")
                   or data.get("type") == "CRYPTOCURRENCY") else None)
     days = pse.RANGE_DAYS[WINDOW_SPAN]
+    judge = reversal.judge_for(stamps, symbol, WINDOW_SPAN)
     windows = list(onset.history_windows(stamps, closes, volumes, first=len(tail),
-                           days=days, months=months))
+                           days=days, months=months, judge=judge))
     labels = [call["label"] if call else None for _, call in windows]
     inverted = tv.is_bond_symbol(symbol) or bool(data.get("yieldSeries"))
     if inverted:
@@ -83,7 +85,7 @@ def history(symbol: str, fresh: bool = False) -> dict:
     """`build`, memoised for an hour under its own key. `fresh` drops the
     memo first: the page asks for that when its badge no longer matches the
     strip's newest label."""
-    key = f"labelhistory:windows-v6:{symbol.strip().upper()}"
+    key = f"labelhistory:windows-v7:{symbol.strip().upper()}"
     if fresh:
         with S._cache_lock:
             S._cache.pop(key, None)

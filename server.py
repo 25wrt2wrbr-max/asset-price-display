@@ -205,7 +205,7 @@ LEADERS_KEY = "markets:top"
 # pass, the row warmer and the route must all spell the crypto table's answer
 # this one way.
 # The suffix keeps sweeps scored by earlier classifiers out of current results.
-CRYPTO_KEY = "crypto:bullish:v3:t6"
+CRYPTO_KEY = "crypto:bullish:v3:t7"
 
 # The declared-record key (`diskcache.store_plain`) behind the browser's
 # watchlist, same naming reasoning: the warmer, the route, and the startup
@@ -323,7 +323,8 @@ SPAN_MONTHS = {"1mo": 1, "3mo": 3, "6mo": 6, "1y": 12, "2y": 24, "5y": 60}
 # beyond 10 years is asked for -- a longer chart keeps its lean unfiltered,
 # which is the honest answer to "not enough history to judge" rather than a
 # guess.
-FETCH_SPAN = {"1mo": "3mo", "3mo": "6mo", "6mo": "1y", "1y": "2y",
+# Wide enough for the label's look-back too (`reversal.LOOKBACK`).
+FETCH_SPAN = {"1mo": "1y", "3mo": "1y", "6mo": "2y", "1y": "5y",
               "2y": "5y", "5y": "10y"}
 KEEP_QUOTE_TYPES = {
     "EQUITY", "ETF", "CRYPTOCURRENCY", "CURRENCY",

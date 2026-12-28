@@ -28,6 +28,7 @@ from pathlib import Path
 import coinsph
 import crypto
 import faults
+import reversal
 import ondopeso
 import onset
 import trend
@@ -298,7 +299,10 @@ def chart(symbol: str, span: str, interval: str, now: float | None = None) -> di
               for b in shown]
     volumes = [b["v"] for b in shown]
     try:
-        call = trend.classify([p["c"] for p in points], volumes)
+        closes = [p["c"] for p in points]
+        call = trend.classify(closes, volumes)
+        if interval == "1d":
+            call = reversal.apply(call, *reversal.series(points, tail), symbol, span)
     except ValueError:
         call = None
     last = points[-1]["c"]

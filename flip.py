@@ -21,24 +21,27 @@ STEPS = 48           # bisection steps; far finer than any price tick
 GRID_STEPS = 96      # coarse geometric scan when the close is outside `base`
 
 
-def _label(head, x):
-    return trend.classify(head + [x])["label"]
+def _label(head, x, read=None):
+    closes = head + [x]
+    if read is not None:
+        return read(closes)
+    return trend.classify(closes)["label"]
 
 
-def _edge(head, last, base, far):
+def _edge(head, last, base, far, read=None):
     """The level nearest `last` where the label leaves `base`, toward `far`.
 
     Bisection between the newest close (label `base`) and `far`. Returns
     {"price", "to"} with the first price past the edge, or None when `far`
     still reads `base`.
     """
-    to = _label(head, far)
+    to = _label(head, far, read)
     if to == base:
         return None
     near = last
     for _ in range(STEPS):
         mid = (near * far) ** 0.5          # geometric: prices are log-scaled
-        got = _label(head, mid)
+        got = _label(head, mid, read)
         if got == base:
             near = mid
         else:
@@ -48,7 +51,7 @@ def _edge(head, last, base, far):
     return {"price": far, "to": to}
 
 
-def flips(closes):
+def flips(closes, read=None):
     """{"label", "down", "up"} for the drawn closes, oldest first.
 
     `down` / `up` are {"price", "to"} or None. None for the whole answer when
@@ -61,16 +64,16 @@ def flips(closes):
     if len(closes) < 4 or any(not c > 0 for c in closes):
         return None
     head, last = closes[:-1], closes[-1]
-    base = trend.classify(closes)["label"]
+    base = read(closes) if read is not None else trend.classify(closes)["label"]
     down = up = None
     if base in ("bullish", "neutral"):
-        down = _edge(head, last, base, last / REACH)
+        down = _edge(head, last, base, last / REACH, read)
     if base in ("bearish", "neutral"):
-        up = _edge(head, last, base, last * REACH)
+        up = _edge(head, last, base, last * REACH, read)
     return {"label": base, "down": down, "up": up}
 
 
-def stop_level(closes, base):
+def stop_level(closes, base, read=None):
     """Where the newest close leaves a label `base` for neutral (or beyond).
 
     The trailing neutral stop (notify.py / static/alarms.js) asks this even
@@ -85,11 +88,11 @@ def stop_level(closes, base):
     if len(closes) < 4 or any(not c > 0 for c in closes) or base not in ("bullish", "bearish"):
         return None
     head, last = closes[:-1], closes[-1]
-    if _label(head, last) == base:
+    if _label(head, last, read) == base:
         # The newest close still carries the label: use it as the base-side
         # anchor so a non-monotonic classifier cannot hide an edge near it.
         near, far = last, (last / REACH if base == "bullish" else last * REACH)
-        if _label(head, far) == base:
+        if _label(head, far, read) == base:
             return None
     else:
         # Already outside `base`: look for the nearest edge inside the reach
@@ -103,7 +106,7 @@ def stop_level(closes, base):
         points = []
         for x in grid:
             if not points or x != points[-1][0]:
-                points.append((x, _label(head, x)))
+                points.append((x, _label(head, x, read)))
         best = None
         for (x0, l0), (x1, l1) in zip(points, points[1:]):
             if (l0 == base) == (l1 == base):
@@ -117,7 +120,7 @@ def stop_level(closes, base):
         near, far = best[1], best[2]
     for _ in range(STEPS):
         mid = (near * far) ** 0.5
-        if _label(head, mid) == base:
+        if _label(head, mid, read) == base:
             near = mid
         else:
             far = mid

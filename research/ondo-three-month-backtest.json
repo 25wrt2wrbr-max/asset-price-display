@@ -1,0 +1,58 @@
+{
+  "built_at": "2026-12-28T05:38:32.151235+08:00",
+  "method": {
+    "span": "3mo",
+    "spec": {
+      "on": 1,
+      "off": 6,
+      "min_sig": 1.96,
+      "min_ret_days": [
+        30,
+        0.15
+      ]
+    },
+    "round_trip_cost": 0.002,
+    "fill": "Signal close, next close. Open marks pay entry cost only.",
+    "status": "Historical backtest on cached native Ondo marks; not a forecast."
+  },
+  "sources": {
+    "symbols": 485,
+    "cached_series": 491,
+    "median_bars": 232,
+    "max_bars": 1427,
+    "enough_bars": {
+      "1mo": 485,
+      "3mo": 452,
+      "6mo": 278,
+      "1y": 111,
+      "2y": 2,
+      "5y": 1
+    },
+    "source": "cached app.ondo.finance primaryMarketPrice"
+  },
+  "traded_symbols": 50,
+  "all_trades": {
+    "trades": 55,
+    "closed": 54,
+    "mean_net_pct": 6.4045,
+    "win_rate": 0.5091,
+    "payoff": 2.5906,
+    "profit_factor": 2.6865,
+    "mean_net_pct_without_best_1pct": 4.5894,
+    "mean_net_pct_without_top_3": 2.2199,
+    "by_year": {
+      "2025": {
+        "trades": 6,
+        "mean_net_pct": 2.8282
+      },
+      "2026": {
+        "trades": 49,
+        "mean_net_pct": 6.8425
+      }
+    },
+    "exit_reasons": {
+      "label": 54,
+      "mark": 1
+    }
+  }
+}

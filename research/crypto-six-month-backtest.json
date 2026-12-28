@@ -1,0 +1,61 @@
+{
+  "built_at": "2026-12-28T06:35:36.275511+08:00",
+  "method": {
+    "span": "6mo",
+    "spec": {
+      "on": 1,
+      "off": 4,
+      "min_sig": 1.96,
+      "min_ret_bars": [
+        126,
+        0.6
+      ],
+      "near_high": -0.05
+    },
+    "round_trip_cost": 0.002,
+    "fill": "Signal close, next session open; open marks pay entry cost only.",
+    "status": "Historical backtest on CoinGecko top-100 Binance daily bars; not a forecast."
+  },
+  "sources": {
+    "symbols": 52,
+    "source": "Binance daily bars"
+  },
+  "traded_symbols": 26,
+  "all_trades": {
+    "trades": 41,
+    "mean_net_pct": 2.4537,
+    "win_rate": 0.3659,
+    "payoff": 2.1752,
+    "profit_factor": 1.2549,
+    "mean_net_pct_without_best_1pct": 0.5122,
+    "by_year": {
+      "2021": {
+        "trades": 1,
+        "mean_net_pct": 10.8701
+      },
+      "2022": {
+        "trades": 1,
+        "mean_net_pct": -6.1111
+      },
+      "2023": {
+        "trades": 9,
+        "mean_net_pct": 18.141
+      },
+      "2024": {
+        "trades": 20,
+        "mean_net_pct": -2.2003
+      },
+      "2025": {
+        "trades": 3,
+        "mean_net_pct": 14.7021
+      },
+      "2026": {
+        "trades": 7,
+        "mean_net_pct": -9.6468
+      }
+    },
+    "exit_reasons": {
+      "label": 41
+    }
+  }
+}
