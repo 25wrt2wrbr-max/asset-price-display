@@ -79,8 +79,8 @@ def market_of(symbol: str) -> str | None:
     import pse
     import pse_edge
     text = (symbol or "").strip().upper()
-    if not text:
-        return None
+    if not text or text.startswith("FUND:"):
+        return None        # `FUND:ALFM-USD` is a fund priced in dollars, not a coin
     if pse.is_pse_symbol(text) or pse_edge.is_edge_symbol(text):
         return "pse"
     if ondo.is_ondo_symbol(text) or ondopeso.ticker_of(text) is not None:

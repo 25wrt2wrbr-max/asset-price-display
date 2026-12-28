@@ -122,7 +122,8 @@ class RuleTableTests(unittest.TestCase):
     def test_markets(self):
         for symbol, want in (("PSE:GLO", "pse"), ("EDGE:GLO", "pse"), ("ONDO:OUSG", "ondo"),
                              ("BTC-USD", "crypto"), ("BTC-PHP", "crypto"), ("USDT-USD", None),
-                             ("EURUSD=X", None), ("ZN=F", None), ("", None)):
+                             ("EURUSD=X", None), ("ZN=F", None), ("", None),
+                             ("FUND:ALFM-USD", None), ("FUND:ALFM-GMAI-USD", None)):
             self.assertEqual(reversal.market_of(symbol), want, symbol)
 
 
