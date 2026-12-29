@@ -310,6 +310,9 @@ _recent_state = {
     "started": 0.0,
     "last_attempt": 0.0,
     "running": False,
+    "queued": False,     # a page load asked for a scan and it has not begun yet
+    "next_at": None,     # when the next scan is due; None before the first ends
+    "ph_waiting": False, # the last scan ran ahead of a fresh Philippine sweep
 }
 _recent_lock = threading.Lock()
 # Set by a page load (`request_recent_scan`): the sweep starts now, not at the
@@ -633,7 +636,11 @@ def recent_state() -> dict:
         error = S._recent_state["error"]
         started = S._recent_state["started"]
         attempted = max(S._recent_state["last_attempt"], started)
-        running = S._recent_state["running"]
+        # A scan asked for a moment ago counts as running: the page must not
+        # read "finished" in the gap before the sweeper wakes.
+        running = S._recent_state["running"] or S._recent_state.get("queued", False)
+        next_at = None if running else S._recent_state.get("next_at")
+        ph_waiting = bool(S._recent_state.get("ph_waiting"))
 
     if payload is None:
         return {
@@ -645,10 +652,16 @@ def recent_state() -> dict:
             "errors": {},
             "pending": True,
             "error": error,
+            "nextScanAt": next_at,
         }
 
     out = dict(payload)
     out["pending"] = running
+    # When the table may change next, so the page can say so beside "finished".
+    out["nextScanAt"] = int(next_at) if next_at else None
+    # True while the Philippine rows are missing or from a saved copy because
+    # their own sweep is still going: the table is not final yet.
+    out["phWaiting"] = ph_waiting
     # A failed refresh does not invalidate the rows -- they are still a true
     # statement about when the sweep ran -- so its error travels beside them.
     out["staleError"] = error if error and attempted > started else None
@@ -667,11 +680,12 @@ def recent_loop() -> None:
     saying so are more useful than an empty section.
     """
     while True:
-        ph_unlanded = False
+        ph_waiting = False
         epoch = S._refresh_epoch
         started = time.time()
         with S._recent_lock:
             S._recent_state["running"] = True
+            S._recent_state["queued"] = False
             S._recent_state["last_attempt"] = started
         payload = None
         error = None
@@ -689,10 +703,13 @@ def recent_loop() -> None:
                 time.sleep(5)
                 waited += 5
                 ph_state = S.bullish_state()
-            ph_unlanded = bool(
+            # Still sweeping with nothing to show, or with only the copy saved
+            # by an earlier run: this scan's Philippine rows will be replaced.
+            ph_waiting = bool(
                 ph_state.get("pending")
-                and not (ph_state.get("rows") or ph_state.get("leaning")
-                         or "interesting" in ph_state))
+                and (ph_state.get("cached")
+                     or not (ph_state.get("rows") or ph_state.get("leaning")
+                             or "interesting" in ph_state)))
             # Built under its own name and published only once every step
             # below succeeded, so a failure never ships a half-built table.
             built = recent.scan(
@@ -735,15 +752,18 @@ def recent_loop() -> None:
                 notify.observe_recent(payload, S.union_watchlist())
             except Exception as exc:
                 faults.note("notify.observe_recent", exc)
+        # Scanned ahead of the Philippine sweep: look again soon, not in 15 min.
+        pause = 60 if ph_waiting else S.RECENT_TTL
         with S._recent_lock:
             S._recent_state["running"] = False
             S._recent_state["error"] = error
+            S._recent_state["next_at"] = time.time() + pause
+            S._recent_state["ph_waiting"] = ph_waiting
             if payload is not None:
                 S._recent_state["payload"] = payload
                 S._recent_state["started"] = time.time()
         S.note_refetch_done("recent sweep", epoch, landed=payload is not None)
-        # Scanned without the Philippine sweep: look again soon, not in 15 min.
-        _recent_sleep(60 if ph_unlanded else S.RECENT_TTL, epoch)
+        _recent_sleep(pause, epoch)
 
 
 def request_recent_scan(now: float | None = None) -> bool:
@@ -758,6 +778,7 @@ def request_recent_scan(now: float | None = None) -> bool:
             return False
         if now - S._recent_state["last_attempt"] < RECENT_WAKE_GAP:
             return False
+        S._recent_state["queued"] = True
     S._recent_wake.set()
     return True
 

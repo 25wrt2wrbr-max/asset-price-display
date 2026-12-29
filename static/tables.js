@@ -802,13 +802,22 @@ function scanCoverageText(payload) {
   const judged = health.reduce((n, m) => n + m.judged, 0);
   const total = markets.reduce((n, m) => n + (m.scanned || 0), 0);
   const complete = markets.length && markets.every(m => m.scanned > 0) && total >= judged;
+  // Names read but left out because their prices stopped updating. Without
+  // them the count ends short of the total and looks like a stuck scan.
+  const old = Object.values(payload.stats || {}).flatMap(s => (s && s.stale) || []);
+  const oldNames = [...new Set(old.map(s => s.ticker).filter(Boolean))];
+  const silent = markets.reduce((n, m) => n + (m.missing || 0), 0);
+  const allRead = complete && old.length > 0 && judged + old.length + silent === total;
   if (!health.length && !(markets.length && markets.every(m => m.state === "offline"))) {
     return "Scan coverage unavailable";
   }
   const listed = (payload.rows || []).length;
   const offline = markets.filter(m => m.state === "offline").length;
-  return listed + " bullish listed · " + judged + (complete ? " of " + total : "") +
-    " checked" + (offline ? " · " + offline + (offline === 1 ? " market offline" : " markets offline") : "") +
+  return listed + " bullish listed · " +
+    (allRead ? (silent ? (total - silent) + " of " : "all ") + total + " checked · " +
+      (silent ? silent + " did not answer · " : "") + old.length + " skipped, prices stopped updating" +
+      (oldNames.length ? " (" + oldNames.slice(0, 4).join(", ") + (oldNames.length > 4 ? ", …" : "") + ")" : "")
+      : judged + (complete ? " of " + total : "") + " checked") + (offline ? " · " + offline + (offline === 1 ? " market offline" : " markets offline") : "") +
     (payload.cached || payload.staleError ? " · previous scan" : "");
 }
 
@@ -828,7 +837,7 @@ function drawRecentNote(payload) {
     // The table is a sweep read off disk, not one this server ran. The rows
     // and their dates are real either way; what changes is that the sweep
     // itself stopped arriving at `fetchedAt`, and the note says so.
-    parts.push("Swept " + retrievedAt(payload.fetchedAt) + " — source offline");
+    parts.push("Swept " + retrievedAt(payload.fetchedAt) + (payload.pending ? " — saved copy, new scan running" : " — source offline"));
   } else if (payload.checkedAt) {
     parts.push("Swept " + new Date(payload.checkedAt * 1000).toLocaleTimeString());
   }

@@ -551,3 +551,19 @@ follow the price rule — a bearish fund is simply not a row.
 A row whose ticker did not answer is left out and counted in `missing` —
 treating a fetch failure as "not bullish" would put an outage in the table as a
 fact about the stock.
+
+## Scan badge (2026-12-29)
+
+A badge sits above the table (`static/scanbadge.js`). Blue with a moving bar:
+a scan is running and rows may still change. Green tick: the scan finished,
+with its time and the time of the next one. Amber: it finished with missing
+prices, failed, or the server cannot be reached.
+
+- `/api/recent` ships `nextScanAt` and `phWaiting`. A scan asked for by a page
+  load reads as `pending` at once, before the sweeper wakes.
+- The first scan after a start can run on a saved Philippine copy. It is then
+  marked not final and runs again after 60 seconds.
+- The page follows a running scan to its end, then reads again just after
+  `nextScanAt`.
+- The count line names what it left out, such as series whose prices stopped
+  updating, instead of ending short of the total.

@@ -454,6 +454,13 @@
     <div class="market-status" id="recentStatus" aria-label="Data status by market" hidden></div>
       <a href="status.html">Source status</a>
     </details>
+    <!-- Is the table still filling, or finished? See static/scanbadge.js. -->
+    <div class="scan-badge is-scanning" id="scanBadge" role="status">
+      <span class="scan-badge-icon" id="scanBadgeIcon" aria-hidden="true"></span>
+      <span class="scan-badge-words"><strong id="scanBadgeTitle">Checking the scan…</strong>
+        <span id="scanBadgeText"></span></span>
+      <span class="scan-badge-bar" aria-hidden="true"></span>
+    </div>
     <div id="recentGrid"></div>
   </section>
 
@@ -536,6 +543,7 @@
 <script src="static/rates.js"></script>
 <script src="static/deskbackup.js"></script>
 <script src="static/events.js"></script>
+<script src="static/scanbadge.js"></script>
 <script src="static/tables.js"></script>
 <script src="static/tables-leaning.js"></script>
 <script src="static/wika.js"></script>

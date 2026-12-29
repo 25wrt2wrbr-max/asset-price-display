@@ -534,6 +534,19 @@ async function loadSectors() {
   }
 }
 
+/* The next read when no scan is running: just after the server's own next
+ * scan is due, so the badge turns to "scanning" before any row changes. A
+ * hidden tab waits and reads once when it comes back. */
+function recentOnShow() {
+  if (document.hidden) return;
+  document.removeEventListener("visibilitychange", recentOnShow);
+  loadRecent();
+}
+function recentDue() {
+  if (document.hidden) document.addEventListener("visibilitychange", recentOnShow);
+  else loadRecent();
+}
+
 async function loadRecent() {
   const scanNow = !loadRecent.asked;
   if (scanNow) {
@@ -569,8 +582,13 @@ async function loadRecent() {
       retry = true;
       loadRecent.sameWait -= 1;
     }
-    if (retry && withinWindow) {
-      loadRecent.retry = setTimeout(loadRecent, 4000);
+    if (retry) {
+      // A running scan is followed to its end, however long it takes, or the
+      // badge would sit on "scanning" after the scan had finished.
+      loadRecent.retry = setTimeout(loadRecent, withinWindow ? 4000 : 8000);
+    } else if (payload.nextScanAt) {
+      const wait = payload.nextScanAt * 1000 - Date.now() + 1500;
+      loadRecent.retry = setTimeout(recentDue, Math.max(wait, 5000));
     }
     // The sweep runs every fifteen minutes; a poll that brings the same rows
     // back leaves the three tables (and any filter being typed) alone. The
@@ -590,6 +608,7 @@ async function loadRecent() {
       }
     }
     drawRecentNote(payload);
+    drawScanBadge(payload);
     drawMarketStatus(payload);
     drawHealth(payload);
     if (typeof deskOnRecent === "function") deskOnRecent(payload);
@@ -626,7 +645,8 @@ async function loadRecent() {
     drawLeaningNote(payload);
   } catch (err) {
     clearTimeout(loadRecent.retry);
-    if (Date.now() < loadRecent.waitUntil) loadRecent.retry = setTimeout(loadRecent, 4000);
+    loadRecent.retry = setTimeout(recentDue, Date.now() < loadRecent.waitUntil ? 4000 : 15000);
+    drawScanBadge(null, true);
     // Same rule as the leaderboards: a failed refresh must not clear a table
     // already on screen.
     el.recentNote.textContent = "Recently bullish table unavailable — " + err.message;
