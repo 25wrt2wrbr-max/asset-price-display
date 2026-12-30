@@ -43,6 +43,23 @@ class ReplayTests(unittest.TestCase):
         self.assertEqual(dip["label"], "bullish")
         self.assertGreaterEqual(dip["sellPoint"], first["sellPoint"] - 1e-9)
 
+    def test_the_first_day_line_is_the_neutral_point(self):
+        for side, point, key in (("bullish", 90.0, "sellPoint"), ("bearish", 110.0, "buyPoint")):
+            edge = "down" if side == "bullish" else "up"
+            call = {"label": side, "reversal": {"changed": 5, key: point}}
+            levels = {"label": side, "down": None, "up": None, edge: {"price": 99.0, "to": "neutral"}}
+            self.assertEqual(reversal.settle(levels, call, 5)[edge]["price"], point)
+            self.assertEqual(reversal.settle(levels, call, 6), levels)   # later days
+
+        days, closes = self.ramp()
+        turn = next(n for n in range(20, len(days)) if label(days[:n], closes[:n])["label"] == "bullish")
+        first = label(days[:turn], closes[:turn])
+        read = lambda c: label(days[:turn], c)["label"]
+        shown = reversal.settle(flip.flips(closes[:turn], read),
+                                {"label": "bullish", "reversal": first}, days[turn - 1])
+        later = flip.flips(closes[:turn + 1], lambda c: label(days[:turn + 1], c)["label"])
+        self.assertGreaterEqual(later["down"]["price"], shown["down"]["price"] * 0.9999)
+
     def test_one_close_under_the_sell_point_ends_bullish(self):
         days, closes = self.ramp()
         point = label(days, closes)["sellPoint"]

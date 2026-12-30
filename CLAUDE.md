@@ -65,8 +65,9 @@ measured from the supplied price series. Version 1 remains frozen in
   and coin charts use `reversal.apply`, not the version 6 label; others keep
   `trend.classify`. Buy on bullish, sell at the first other label. Rules per
   market and range in `RULES`; every label site and `static/reversal.js` share
-  one replay. No second signal line. Test: `lab/reversal_backtest.py`. Cache `:t7`.
-- **Never delete `docs/long-term-test.md`** (holdout check due after 2026-12-30).
+  one replay. No 2nd signal line. User rule: bullish, the neutral point
+  may rise, never fall; bearish, fall, never rise (`reversal.settle`). Test: `lab/reversal_backtest.py`. Cache `:t7`.
+- **Never delete `docs/long-term-test.md`** (holdout due after 2026-12-30).
 - `export/trend.js` mirrors it; `python3 export/verify_parity.py` → 411
   cases, 0 mismatches.
 
@@ -321,8 +322,7 @@ the usual price movement of an existing fixed-rate bond:
   (the note then reads "— source offline").
 - A failed refresh leaves the previous rows on screen with the failure in the note;
   it never clears the table. Same contract as the Philippine sweep.
-- The front end polls at the same 900 s (`RECENT_TTL` in `index.html`) — polling
-  faster than the sweep runs just re-renders the same payload.
+- The front end polls at the same 900 s (`RECENT_TTL` in `index.html`).
 
 ## Data-source gotchas (hard-won — re-read before changing any fetch)
 

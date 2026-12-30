@@ -549,6 +549,8 @@ def chart_data(symbol: str, span: str, interval: str) -> dict:
             flip_levels = flip.flips(
                 [p["c"] for p in points],
                 read=label_read)
+            if label_read:
+                flip_levels = reversal.settle(flip_levels, call, int(points[-1]["t"]))
         except Exception as exc:
             faults.note("chart_route.flip", exc)
     # ... and then the one place the steady-lean rule is applied to a badge, so

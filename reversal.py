@@ -251,6 +251,22 @@ def read_for(points, tail, symbol: str, span: str):
     return read
 
 
+def settle(levels, call, newest):
+    """On the day a run starts, show the run's own neutral point.
+
+    That day `flip` finds the price which would undo the turn. It sits close to
+    the newest price, so the next day's line would fall in a bullish run, or
+    rise in a bearish one."""
+    turn = (call or {}).get("reversal")
+    if not levels or not turn or turn.get("changed") != newest:
+        return levels
+    side, point = {"bullish": ("down", "sellPoint"),
+                   "bearish": ("up", "buyPoint")}.get(call.get("label"), (None, None))
+    if side is None:
+        return levels
+    return dict(levels, **{side: {"price": turn[point], "to": "neutral"}})
+
+
 def series(points, tail=None):
     """Stamps and closes of the bars behind the chart plus the drawn ones."""
     rows = [p for p in list(tail or []) + list(points or [])
