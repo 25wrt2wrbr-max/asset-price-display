@@ -669,6 +669,7 @@ def recent_state() -> dict:
     return out
 
 
+RECENT_PH_COPY_WAIT = 20   # the same wait when a saved copy could stand in
 RECENT_PH_WAIT = 240  # seconds the first scan waits for the Philippine sweep
 
 
@@ -695,13 +696,18 @@ def recent_loop() -> None:
             ph_state = S.bullish_state()
             # Do not scan past a Philippine sweep that has not landed: the
             # table would hold "Philippines: 0" for a full RECENT_TTL.
+            # With only a saved copy in hand the wait is short: the sweep takes
+            # a few seconds, and scanning past it means a second full scan.
             waited = 0
-            while (ph_state.get("pending")
-                   and not (ph_state.get("rows") or ph_state.get("leaning")
-                            or "interesting" in ph_state)
-                   and waited < S.RECENT_PH_WAIT):
-                time.sleep(5)
-                waited += 5
+            while ph_state.get("pending"):
+                empty = not (ph_state.get("rows") or ph_state.get("leaning")
+                             or "interesting" in ph_state)
+                limit = (S.RECENT_PH_WAIT if empty
+                         else RECENT_PH_COPY_WAIT if ph_state.get("cached") else 0)
+                if waited >= limit:
+                    break
+                time.sleep(1)
+                waited += 1
                 ph_state = S.bullish_state()
             # Still sweeping with nothing to show, or with only the copy saved
             # by an earlier run: this scan's Philippine rows will be replaced.
@@ -712,9 +718,17 @@ def recent_loop() -> None:
                              or "interesting" in ph_state)))
             # Built under its own name and published only once every step
             # below succeeded, so a failure never ships a half-built table.
+            shelf = ondolist.shelf()
+            us_year: dict = {}
+
+            def us_bars_kept(tickers):
+                got = S.fetch_us_bars(tickers)
+                us_year.update(got or {})    # the other ranges read these too
+                return got
+
             built = recent.scan(
                 ph_sweep_rows=ph_state.get("rows") or [],
-                fetch_us_bars=S.fetch_us_bars,
+                fetch_us_bars=us_bars_kept,
                 ph_sweep_leaning=ph_state.get("leaning") or [],
                 ph_sweep_interesting=(
                     ph_state.get("interesting")
@@ -726,7 +740,7 @@ def recent_loop() -> None:
                 # judged bearish when that pass never asked.
                 ph_sweep_bearish=(ph_state["bearish"]
                                   if "bearish" in ph_state else None),
-                ondo_shelf=ondolist.shelf(),
+                ondo_shelf=shelf,
                 # What the Philippine sweep looked at, so the note can say
                 # "263 scanned (249 common shares, 11 preferred shares, ...)"
                 # instead of only counting the rows that turned bullish.
@@ -763,6 +777,9 @@ def recent_loop() -> None:
                 S._recent_state["payload"] = payload
                 S._recent_state["started"] = time.time()
         S.note_refetch_done("recent sweep", epoch, landed=payload is not None)
+        if payload is not None:
+            import ranges
+            ranges.request(us_year, shelf)
         _recent_sleep(pause, epoch)
 
 

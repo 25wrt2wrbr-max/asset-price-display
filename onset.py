@@ -182,6 +182,21 @@ def months_back(ts: int, months: int) -> int:
                                   tzinfo=datetime.timezone.utc).timestamp())
 
 
+SPAN_MONTHS = {"1mo": 1, "3mo": 3, "6mo": 6, "1y": 12, "2y": 24, "5y": 60}
+SHORT_SLACK = 4 * DAY     # weekends and holidays, as in `chart_route.coverage`
+
+
+def too_short(stamps, span: str) -> bool:
+    """True when the history starts after the range does.
+
+    A stock listed four months ago has no one-year trend. Without this it would
+    carry one verdict on every longer list. The three-month table never asks,
+    so its rows are what they always were."""
+    if span == "3mo" or not stamps:
+        return False
+    return stamps[0] > months_back(int(time.time()), SPAN_MONTHS[span]) + SHORT_SLACK
+
+
 def window(stamps: list[int], end: int, anchor: int,
            days: int = WINDOW_DAYS, months: int | None = None) -> list[int]:
     """Bar indices of the window that ends at bar `end`, measured back from `anchor`.
@@ -594,6 +609,14 @@ def onset(stamps: list[int], closes: list[float], volumes: list,
 
     start = last
     hit_floor = False
+    # A judge may already know how far back the newest label reaches
+    # (`reversal.judge_for`). Skip those days, but never past the first day
+    # with a full window behind it.
+    known = getattr(judge, "run_start", None)
+    if known is not None:
+        reach = known(closes)
+        if reach is not None and reach < last:
+            start = next((i for i in range(max(0, reach), last) if _covered(i)), last)
     while start - 1 >= 0:
         if not _covered(start - 1):
             hit_floor = True

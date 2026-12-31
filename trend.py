@@ -44,6 +44,7 @@ Standard library only. Arrays are usually 60-260 points; the hold band costs
 from __future__ import annotations
 
 import math
+from operator import mul
 
 # The bar count a chart falls back to when its window holds fewer than two
 # bars (`onset.window`, `pse.chart`). Not a scoring threshold any more.
@@ -175,10 +176,9 @@ def _stats(closes):
     base_variance = var * sum(x * x for x in w)
     variance_sum = base_variance
     for lag in range(1, max_lag + 1):
-        cov = sum(residuals[i] * residuals[i - lag]
-                  for i in range(lag, m)) / (m - 1)
+        cov = sum(map(mul, residuals[lag:], residuals)) / (m - 1)
         bartlett = 1.0 - lag / (max_lag + 1.0)
-        weight_products = sum(w[i] * w[i - lag] for i in range(lag, m))
+        weight_products = sum(map(mul, w[lag:], w))
         variance_sum += 2.0 * bartlett * cov * weight_products
     variance_sum = max(variance_sum, base_variance)
     z = sum(wi * r for wi, r in zip(w, lr)) / math.sqrt(variance_sum)

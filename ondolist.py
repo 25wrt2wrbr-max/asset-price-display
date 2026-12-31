@@ -52,6 +52,7 @@ this module never asks for).
 
 from __future__ import annotations
 
+import functools
 import re
 import time
 import urllib.request
@@ -117,6 +118,7 @@ def parse_portfolios(text: str) -> set[str]:
     return {slug.lower() for slug in _PORTFOLIO.findall(text or "")}
 
 
+@functools.lru_cache(maxsize=8192)
 def token_ticker(slug: str) -> str | None:
     """The instrument a slug names (`nvdaon` -> `NVDA`), or None.
 

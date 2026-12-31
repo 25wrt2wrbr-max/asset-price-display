@@ -1680,6 +1680,7 @@ main.card {
 .layout-controls, .watch-col-presets, .range-chips {
   display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center;
 }
+.list-ranges { margin: 0 0 8px; }
 .range-chips .ghost-btn[aria-pressed="true"],
 .watch-col-presets .ghost-btn[aria-pressed="true"] {
   border-color: var(--axis); font-weight: 600;

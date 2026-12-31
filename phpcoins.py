@@ -209,8 +209,11 @@ def _rate_day(stamp: int, interval: str, today: int) -> int:
     return day
 
 
-def chart(symbol: str, span: str, interval: str, now: float | None = None) -> dict | None:
+def chart(symbol: str, span: str, interval: str, now: float | None = None,
+          label: bool = True) -> dict | None:
     """The peso payload, or None when this is not a coin the page can price.
+
+    `label=False` leaves `trend` empty, for a scan judging the bars itself.
 
     Raises `RateError` when the newest bar has no current rate.
     """
@@ -300,8 +303,8 @@ def chart(symbol: str, span: str, interval: str, now: float | None = None) -> di
     volumes = [b["v"] for b in shown]
     try:
         closes = [p["c"] for p in points]
-        call = trend.classify(closes, volumes)
-        if interval == "1d":
+        call = trend.classify(closes, volumes) if label else None
+        if call and interval == "1d":
             call = reversal.apply(call, *reversal.series(points, tail), symbol, span)
     except ValueError:
         call = None

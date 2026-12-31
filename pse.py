@@ -156,11 +156,10 @@ BATCH_DEADLINE_MS = 50_000
 # Longer than SETTLE_MS: with forty sessions in flight the frames interleave, so
 # a gap in one symbol's stream is not evidence that its series is finished.
 BATCH_SETTLE_MS = 6_000
-# Bars per symbol. This is BAR_COUNT["1y"], which is what the labeling walk
-# needs: it must be able to redraw a 90-calendar-day window (~63 trading bars) at
-# each bar it steps back to, and 270 bars is four such windows of history behind
-# the latest bar.
-BATCH_BARS = 270
+# Bars per symbol: as many as the three-month chart reads. With 270 the sweep
+# replayed less history than the chart and dated some runs differently
+# (IMI and MWIDE, 2027-01-01).
+BATCH_BARS = HISTORY_BARS["3mo"]
 
 # Queries that name the market rather than a security. Few PSE company names
 # contain these words (only the exchange's own stock contains "PSE"), so without

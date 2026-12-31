@@ -33,6 +33,7 @@ import urllib.request
 import zlib
 
 import crypto
+import deepbars
 import diskcache
 import faults
 import market_days
@@ -339,6 +340,10 @@ def _share_history(ticker: str, span: str) -> list[dict] | None:
 
     The saved sweep year only has closes, so it cannot replace missing OHLC.
     """
+    # The range job reads every share once a day, many per browser run.
+    deep = deepbars.ohlc(ticker.replace(".", "-"))
+    if deep:
+        return deep
     if _share_fetcher is None:
         return None
     key = f"ondo:share-ohlc:{ticker}:{span}"
@@ -354,6 +359,59 @@ def _share_history(ticker: str, span: str) -> list[dict] | None:
         return None
     diskcache.store(key, result)
     return result
+
+
+RATIO_KEY = "ondo:share-ratios:v1"
+RATIO_TTL = 24 * 3600        # it moves when a dividend is paid or a share splits
+RATIO_SPREAD = 12 * 3600     # so the names do not all come due together
+RATIO_FIT = 0.05             # further off than this: read the page again
+_ratios: dict | None = None
+_ratio_lock = threading.Lock()
+
+
+def _saved_ratios() -> dict:
+    global _ratios
+    with _ratio_lock:
+        if _ratios is None:
+            stored = diskcache.load(RATIO_KEY)
+            _ratios = dict(stored[1]) if stored and isinstance(stored[1], dict) else {}
+        return _ratios
+
+
+def save_ratios() -> None:
+    ratios = _saved_ratios()
+    with _ratio_lock:
+        snapshot = dict(ratios)
+    if snapshot:
+        diskcache.store(RATIO_KEY, snapshot)
+
+
+def _share_ratio(ticker: str, slug: str, rows: list[list], span: str,
+                 now: float) -> float | None:
+    """Shares per token. A chart reads the page now. A scan of every asset
+    uses the saved figure for a day, unless the prices say it changed."""
+    ratios = _saved_ratios()
+    hit = ratios.get(slug)
+    if getattr(_local, "lease", None) is not None and hit:
+        lease = RATIO_TTL + zlib.crc32(slug.encode("utf-8")) % RATIO_SPREAD
+        if now - hit[1] <= lease and _ratio_fits(ticker, rows, span, hit[0]):
+            return hit[0]
+    ratio = _current_share_ratio(slug, now)
+    if ratio is not None:
+        with _ratio_lock:
+            ratios[slug] = [ratio, now]
+    return ratio
+
+
+def _ratio_fits(ticker: str, rows: list[list], span: str, ratio: float) -> bool:
+    """Does token price / share price on the newest shared day agree?"""
+    shares = {bar["t"] // DAY * DAY: bar.get("c")
+              for bar in (_share_history(ticker, span) or ())[-15:]}
+    for day, price in reversed(rows):
+        close = shares.get(day)
+        if close:
+            return abs(price / close / ratio - 1) <= RATIO_FIT
+    return False
 
 
 def _current_share_ratio(slug: str, now: float) -> float | None:
@@ -465,7 +523,7 @@ def bars(ticker: str, span: str, interval: str, now: float) -> tuple[dict, list]
         if span in PROXY_SPANS:
             first = rows[0][0]
             slug = entry[0].removeprefix("assets/")
-            ratio = _current_share_ratio(slug, now)
+            ratio = _share_ratio(ticker, slug, rows, span, now)
             if ratio is not None:
                 proxy = _share_proxy(ticker, first, deep, span, ratio)
             drawn = [bar for bar in proxy if bar["t"] >= cutoff]

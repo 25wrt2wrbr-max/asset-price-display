@@ -567,3 +567,32 @@ prices, failed, or the server cannot be reached.
   `nextScanAt`.
 - The count line names what it left out, such as series whose prices stopped
   updating, instead of ending short of the total.
+
+## One list per chart range (2027-01-01)
+
+The buttons over the table pick a list: 1mo, 3mo, 6mo, 1y, 2y or 5y. Each list
+holds the assets whose chart is bullish on the same range, judged with the
+window and rule the chart uses for it. A row click opens the chart on the
+list's range. Three months is the main list. Alarms, the leaning table and the
+bearish table still read three months only.
+
+- `ranges.py` builds the other five after every main scan, on its own thread.
+  Each list is shown as soon as it is ready, 1mo first.
+- `deepbars.py` reads ten years of daily bars for each US name once a day. The
+  main scan's fresh year is laid on top, so the newest price is current.
+- A name whose price history starts after the range does is left out, and the
+  note says how many. Philippine funds keep about 400 days, so none is on the
+  2y or 5y list.
+- Coins are judged on Binance bars. Their charts usually draw Yahoo's, so a
+  coin's 5y row and chart can differ. All other markets share one series.
+
+### Why the main scan got faster
+
+Measured 2027-01-01: 108 seconds before, 17 after.
+
+- The Ondo peso rows read the one-year chart, which needs a web page for each of
+  478 shares. They now read the three-month chart, the one a row opens.
+- The saved Ondo list was read from disk for every day of every walk. It is
+  read once per asset.
+- Days inside the newest run are not replayed again. 4,240 comparisons on saved
+  prices gave the same dates (`tests/test_ranges.py` keeps a smaller check).

@@ -162,6 +162,7 @@ function drawSweepPresets() {
   box.textContent = "";
   const presets = [
     { label: "Fresh bullish", href: "#recentHeading", prep: () => {
+      if (typeof showRangeList === "function") showRangeList("3mo");
       if (typeof recentView !== "undefined") {
         recentView.freshOnly = true;
         recentView.volSpikeOnly = false;
@@ -169,6 +170,7 @@ function drawSweepPresets() {
       if (typeof tableRenderers !== "undefined" && tableRenderers.rows) tableRenderers.rows();
     }},
     { label: "Volume spikes", href: "#recentHeading", prep: () => {
+      if (typeof showRangeList === "function") showRangeList("3mo");
       if (typeof recentView !== "undefined") {
         recentView.volSpikeOnly = true;
         recentView.freshOnly = false;

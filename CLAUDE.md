@@ -216,7 +216,8 @@ port it is on.
 
 1. **One definition of "bullish".** `reversal.py` for PSE/Ondo/coins, else `trend.classify`, on the window the chart
    draws (90 days / ~63 daily bars). There is no second classifier. A table row
-   and the chart its click opens must be the same series and the same verdict.
+   and the chart its click opens must be the same series, range and verdict.
+   Each range has its own bullish list (`ranges.py`); a row click sets its range.
    The chart's newest bar carries the extended-hours price where the source has
    one, patched in `yahoo_bars` so the badge and the row both score it. The chart
    also re-reads itself every 15 minutes (`CHART_TTL` in `index.html`).
@@ -242,14 +243,18 @@ every row dated to the day its current run began, sorted **newest-turn first**.
 
 - `recent.py` builds it, `server.py` sweeps it, `/api/recent` serves it,
   `index.html` draws it in `<section class="leaders recent">`.
+- **One list per range (2027-01-01)**: 3mo is the main scan; `ranges.py` builds
+  1mo, 6mo, 1y, 2y, 5y after it on its own thread (`/api/recent?range=1y`,
+  `static/tables-ranges.js`), same builders with `span=`. Old US bars:
+  `deepbars.py`, once a day. Histories shorter than the range are left out and
+  counted. Alarms, desk and digest read the 3mo list only.
+- **Scan speed**: peso rows read the chart of their own range. Never read the
+  `1y` one for the 3mo list: it costs one web page per share (108 s vs 17 s).
 - Columns: **Market · Asset · Direction · Since · Run · Price**.
 - `spark` (2026-11-23): `onset` ships the window's closes; rows carry them and
   the 3-month cell draws them (`sparkline` in `static/watchlist.js`); the
   leaning table (`onset.leaning`) draws its line in the price cell. A disk
   copy from before has none, and the row then draws no line.
-- The note line above the table is built server-side by `recent.summarize(payload)`
-  and shipped as `payload["note"]` — so the note and the rows cannot disagree
-  about what was scanned.
 
 ### How each market's bars are obtained
 
@@ -264,7 +269,7 @@ every row dated to the day its current run began, sorted **newest-turn first**.
 
 `recent.scan` takes `fetch_us_bars` as an **injected callable** (the browser lives
 in `server.py`, which imports `recent.py`) — that keeps the module testable
-without a browser. Legs run in 4 lanes (browser legs share one): ~11 s warm, was ~24 s.
+without a browser. Legs run in lanes (browser legs share one): ~17 s.
 
 ### Stored US year, and the closed-market pace (2026-11-16)
 
@@ -322,7 +327,6 @@ the usual price movement of an existing fixed-rate bond:
   (the note then reads "— source offline").
 - A failed refresh leaves the previous rows on screen with the failure in the note;
   it never clears the table. Same contract as the Philippine sweep.
-- The front end polls at the same 900 s (`RECENT_TTL` in `index.html`).
 
 ## Data-source gotchas (hard-won — re-read before changing any fetch)
 
@@ -351,9 +355,3 @@ node --check <extracted js>
 export PATH="$HOME/.local/bin:$PATH"
 moli fetch --eval-file /tmp/eval-recent.js --wait domstable "http://127.0.0.1:8000/"
 ```
-
-The Moli `--eval-file` route (not `--dump`) is how the rendered table is verified:
-it returns the live headings, row count and the bond rows' text. A full-page
-screenshot (`moli fetch --layout --dump screenshot_full`) confirms the layout; note
-that `--dump` and `--eval` cannot be combined in one call, so scroll-and-shoot
-needs two passes.

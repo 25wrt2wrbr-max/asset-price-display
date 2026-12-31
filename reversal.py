@@ -170,9 +170,18 @@ def replay(stamps, closes, end: int, span: str, rule: Rule, lookback: int,
 def apply(call: dict | None, stamps, closes, symbol: str, span: str,
           end: int | None = None, first: int | None = None) -> dict | None:
     """`call` with this label in place of the shared one, where a rule covers it."""
-    rule, lookback = rule_for(symbol, span)
-    if rule is None or not call:
+    if not call:
         return call
+    rule, lookback = rule_for(symbol, span)
+    if rule is None:
+        return call
+    return _dress(call, stamps, closes, span, rule, lookback, end, first)
+
+
+def _dress(call: dict, stamps, closes, span: str, rule: Rule, lookback: int,
+           end: int | None = None, first: int | None = None) -> dict:
+    """`apply` with the rule already looked up. The lookup reads the saved
+    Ondo list from disk, so a walk over many days must do it only once."""
     end = len(closes) - 1 if end is None else end
     if not 0 <= end < min(len(stamps), len(closes)) or any(not c > 0 for c in closes[:end + 1]):
         return call
@@ -191,13 +200,16 @@ def apply(call: dict | None, stamps, closes, symbol: str, span: str,
     return out
 
 
-def judge_for(stamps, symbol: str, span: str = "3mo"):
+def judge_for(stamps, symbol: str, span: str = "3mo", readings: bool = True):
     """A judge for `onset`: the same replay on each earlier day. None when the
     shared classifier should judge.
 
     Days inside the newest label's run are read from the newest day's own
     replay. With a start day of their own they can disagree with it about an
-    old price, and the run would then be dated to a day nothing turned."""
+    old price, and the run would then be dated to a day nothing turned.
+
+    `readings=False` leaves out the shared classifier's side readings, which
+    are slow on years of bars and never touch the label."""
     rule, lookback = rule_for(symbol, span)
     if rule is None:
         return None
@@ -225,12 +237,23 @@ def judge_for(stamps, symbol: str, span: str = "3mo"):
         if key not in memo:
             run, first = newest_run(closes)
             # The shared readings are shown only for the newest day.
-            call = (onset.window_call(closes, volumes, idx) if end == len(stamps) - 1
+            call = (onset.window_call(closes, volumes, idx)
+                    if readings and end == len(stamps) - 1
                     else {"label": "neutral", "score": 0.0, "bars": len(idx)})
-            memo[key] = apply(call, stamps, closes, symbol, span, end=end,
-                              first=first if end >= run else None)
+            memo[key] = _dress(call, stamps, closes, span, rule, lookback,
+                               end=end, first=first if end >= run else None)
         return memo[key]
 
+    def run_start(closes):
+        """The first bar already known to carry the newest label, or None.
+
+        A replay reads only the bars up to its own day. Days inside the newest
+        run share the newest day's start bar, so each one is a step the newest
+        replay already took, with the same label. `onset` starts its walk here."""
+        run, first = newest_run(closes)
+        return None if first is None else max(run, first + WARMUP + 1)
+
+    judge.run_start = run_start
     return judge
 
 

@@ -172,7 +172,27 @@ function syncTableStars() {
   }
 }
 
+/* The words each range's list uses. The payload names its range; the main
+   table has none and is the three-month list. */
+const LIST_SPANS = {
+  "1mo": { move: "1-mo change", high: "1M", adjective: "1-month", words: "one month" },
+  "3mo": { move: "3-mo change", high: "3M", adjective: "3-month", words: "three months" },
+  "6mo": { move: "6-mo change", high: "6M", adjective: "6-month", words: "six months" },
+  "1y": { move: "1-yr change", high: "1Y", adjective: "1-year", words: "one year" },
+  "2y": { move: "2-yr change", high: "2Y", adjective: "2-year", words: "two years" },
+  "5y": { move: "5-yr change", high: "5Y", adjective: "5-year", words: "five years" },
+};
+
+/* A row was judged on its own list's range, so its chart opens on it too. */
+function openListChart(row, span, scanCall) {
+  if (typeof setChartRange === "function") setChartRange(span, { quiet: true });
+  loadChart(row.chartSymbol, { scanCall });
+}
+
 function drawRecent(payload, listKey, view) {
+  const span = LIST_SPANS[payload.span] ? payload.span : "3mo";
+  const spanWords = LIST_SPANS[span];
+  const viewKey = span === "3mo" ? listKey : "range";
   const card = document.createElement("div");
   card.className = "card";
 
@@ -191,7 +211,7 @@ function drawRecent(payload, listKey, view) {
   const thead = document.createElement("thead");
   const hrow = document.createElement("tr");
   for (const heading of
-       ["Market", "Asset", "Direction", "Turn began", "Days in trend", "Price", "3-mo change",
+       ["Market", "Asset", "Direction", "Turn began", "Days in trend", "Price", spanWords.move,
         "Volume (5-day avg., ₱)"]) {
     const th = document.createElement("th");
     th.scope = "col";
@@ -199,7 +219,7 @@ function drawRecent(payload, listKey, view) {
     if (heading === "Asset") th.className = "pin-name";
     if (heading === "Turn began") th.title = "The day the current trend run began";
     if (heading === "Days in trend") th.title = "How many trading days the current trend has lasted";
-    if (heading === "3-mo change") {
+    if (heading === spanWords.move) {
       th.title = "Move from the window's first close to its newest close — the same bars the badge was scored on";
     }
     if (heading === "Volume (5-day avg., ₱)") {
@@ -331,8 +351,9 @@ function drawRecent(payload, listKey, view) {
     if (extreme) {
       const tag = document.createElement("span");
       tag.className = "pull extreme";
-      tag.textContent = extremePhrase(extreme, phrase.yield);
-      tag.title = extremeSentence(extreme, phrase.yield, Array.isArray(row.spark) ? row.spark.length : undefined);
+      tag.textContent = extremePhrase(extreme, phrase.yield, spanWords.adjective);
+      tag.title = extremeSentence(extreme, phrase.yield,
+        row.windowBars || (Array.isArray(row.spark) ? row.spark.length : undefined));
       dir.append(tag);
     }
     // Newest bar's volume against the window's median bar (`sparkVol`).
@@ -460,11 +481,11 @@ function drawRecent(payload, listKey, view) {
     if (row.chartable && row.chartSymbol) {
       tr.dataset.chart = row.chartSymbol;
       tr.addEventListener("click", () => {
-        const scan = loadRecent.last || payload;
-        loadChart(row.chartSymbol, { scanCall: {
+        const scan = (span === "3mo" && loadRecent.last) || payload;
+        openListChart(row, span, {
           label: listKey === "bearish" ? "bearish" : "bullish",
           at: scan.checkedAt || scan.fetchedAt,
-        } });
+        });
       });
     } else {
       tr.classList.add("no-chart");
@@ -535,7 +556,7 @@ function drawRecent(payload, listKey, view) {
   const extremeCheck = document.createElement("input");
   extremeCheck.type = "checkbox";
   extremeCheck.checked = Boolean(view.extremeOnly);
-  extremeLabel.append(extremeCheck, "At 3M high/low");
+  extremeLabel.append(extremeCheck, `At ${spanWords.high} high/low`);
 
   const reset = document.createElement("button");
   reset.type = "button";
@@ -556,7 +577,7 @@ function drawRecent(payload, listKey, view) {
     Asset: ["asset", 1, (r) => (r.ticker || r.symbol || "").toUpperCase()],
     "Turn began": ["since", -1, (r) => r.since],
     "Days in trend": ["run", -1, (r) => r.run],
-    "3-mo change": ["move", -1, (r) => r.windowMove],
+    [spanWords.move]: ["move", -1, (r) => r.windowMove],
     "Volume (5-day avg., ₱)": ["volume", -1, (r) => r.turnoverPhp],
   };
   const heads = [...hrow.children];
@@ -639,15 +660,15 @@ function drawRecent(payload, listKey, view) {
     watchedCheck.checked = false; volCheck.checked = false; extremeCheck.checked = false;
     render();
   });
-  tableViews[listKey] = view;
-  tableRenderers[listKey] = () => {
+  tableViews[viewKey] = view;
+  tableRenderers[viewKey] = () => {
     if (select.value !== view.market) select.value = view.market;
     render();
   };
   csvBtn.addEventListener("click", () => {
     const headers = [
       "Market", "Ticker", "Symbol", "Name", "Direction", "Pullback",
-      "Turn began", "Days in trend", "Price", "Currency", "3-mo change (%)", "5-day avg. trading volume (PHP)",
+      "Turn began", "Days in trend", "Price", "Currency", `${spanWords.move} (%)`, "5-day avg. trading volume (PHP)",
     ];
     const dataRows = lastShown.map(({ row }) => {
       const phrase = rowDirectionPhrase(row);
@@ -668,7 +689,8 @@ function drawRecent(payload, listKey, view) {
         Number.isFinite(row.turnoverPhp) ? Math.round(row.turnoverPhp) : "",
       ];
     });
-    const name = listKey === "bearish" ? "recently-bearish.csv" : "recently-bullish.csv";
+    const name = listKey === "bearish" ? "recently-bearish.csv"
+      : span === "3mo" ? "recently-bullish.csv" : `recently-bullish-${span}.csv`;
     downloadCsv(name, headers, dataRows);
   });
   render();

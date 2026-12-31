@@ -2556,3 +2556,17 @@ by code. Lazy, after the chart. Never touches `trend.classify`.
 ### Added 2026-11-26 (overview at a glance)
 
 `static/glance.js`; tests `test_glance.js`. Not `trend.classify`.
+
+## Moved from CLAUDE.md (2027-01-01)
+
+The Moli `--eval-file` route (not `--dump`) is how the rendered table is verified:
+it returns the live headings, row count and the bond rows' text. A full-page
+screenshot (`moli fetch --layout --dump screenshot_full`) confirms the layout; note:
+`--dump` and `--eval` cannot be combined in one call, so scroll-and-shoot
+needs two passes.
+
+- The front end polls at the same 900 s (`RECENT_TTL` in `index.html`).
+
+- The note line above the table is built server-side by `recent.summarize(payload)`
+  and shipped as `payload["note"]` — so the note and the rows cannot disagree
+  about what was scanned.

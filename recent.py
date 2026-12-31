@@ -237,6 +237,28 @@ BONDS = tv.BONDS
 WALK_SPAN = "1y"
 WALK_INTERVAL = "1d"
 
+# The range of the main table. The same scan builds one more bullish list per
+# range in `ranges.RANGES`, each judged on the window and rule its own chart
+# uses (`ranges.py`).
+SPAN = "3mo"
+
+
+def span_months(span: str) -> int:
+    """The calendar months a chart of this range draws (Yahoo, coins, Ondo pesos)."""
+    return crypto.RANGE_MONTHS[span]
+
+
+def span_days(span: str) -> int:
+    """The days a chart of this range draws (PSE, bonds, funds, portfolios)."""
+    return pse.RANGE_DAYS[span]
+
+
+too_short = onset_module.too_short
+
+
+def short_stat(short: list[str]) -> dict:
+    return {"short": sorted(short)} if short else {}
+
 # How far behind the clock a daily series may be before it stops being a price.
 #
 # The case it exists for, measured 2026-11-07 so the standing is on the record:
@@ -732,7 +754,9 @@ def scan(ph_sweep_rows: list[dict] | None = None,
          ondo_shelf: dict | None = None,
          ph_sweep_stats: dict | None = None,
          ph_sweep_bearish: list[dict] | None = None,
-         ph_sweep_interesting: list[dict] | None = None) -> dict:
+         ph_sweep_interesting: list[dict] | None = None,
+         span: str = SPAN, coin_chart=None,
+         bond_bars: dict | None = None) -> dict:
     """The whole table: every bullish instrument, the falling bond yields, the
     United States Treasury futures, and the funds.
 
@@ -753,6 +777,10 @@ def scan(ph_sweep_rows: list[dict] | None = None,
     scanned at all), and it filters the leaning list through `actionable`.
     With no shelf the United States leg falls back to the turnover ranking and
     says so in the note -- an outage must not empty the table.
+
+    `span` is the range judged. The main table is three months; `ranges.py`
+    asks for the others and hands over the longer bars it already read
+    (`coin_chart`, `bond_bars`), so one download serves every range.
 
     Raises `RecentError` when the table could not be assembled at all. One
     leg failing does not lose the others: a leg that failed is reported in
@@ -813,23 +841,28 @@ def scan(ph_sweep_rows: list[dict] | None = None,
     # legs (portfolios, yield funds, crypto, Philippine funds) each get their
     # own. Each leg keeps its own error, and stats/errors are filled in the old
     # order afterwards so the note reads the same.
+    ranged = {} if span == SPAN else {"span": span}
+    coins = {} if coin_chart is None else {"chart_for": coin_chart}
+    bonds = {} if bond_bars is None else {"given": bond_bars}
+
     def us_leg():
         if fetch_us_bars is None:
             raise RecentError("no bar fetcher was given")
-        return us_rows(fetch_us_bars, ondo_shelf)
+        return us_rows(fetch_us_bars, ondo_shelf, **ranged)
 
     def rate_leg():
         if fetch_us_bars is None:
             raise RecentError("no bar fetcher was given")
-        return rate_rows(fetch_us_bars)
+        return rate_rows(fetch_us_bars, **ranged)
 
     # The Ondo intelligent portfolios are plain HTTPS to DeFiLlama, so unlike
     # the two Yahoo legs they need nothing injected and fail alone.
     legs = [("US", us_leg), ("US Treasury", rate_leg),
-            ("Ondo portfolio", lambda: ondo_portfolio_rows(ondo_shelf)),
-            ("Ondo yield fund", lambda: ondo_yield_rows(ondo_shelf)),
-            ("Crypto", crypto_rows), ("Philippine bond", bond_rows),
-            ("Philippine fund", fund_rows)]
+            ("Ondo portfolio", lambda: ondo_portfolio_rows(ondo_shelf, **ranged)),
+            ("Ondo yield fund", lambda: ondo_yield_rows(ondo_shelf, **ranged)),
+            ("Crypto", lambda: crypto_rows(**ranged, **coins)),
+            ("Philippine bond", lambda: bond_rows(**ranged, **bonds)),
+            ("Philippine fund", lambda: fund_rows(**ranged))]
     lanes = [["US", "US Treasury", "Philippine bond"],
              ["Ondo portfolio"], ["Ondo yield fund"], ["Crypto"],
              ["Philippine fund"]]

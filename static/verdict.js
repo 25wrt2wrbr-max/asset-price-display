@@ -142,9 +142,9 @@ function volumeSentence(ratio) {
     + "A fact about the chart, not a signal; the label does not use it.";
 }
 
-function extremePhrase(kind, isYield) {
+function extremePhrase(kind, isYield, words) {
   if (kind !== "high" && kind !== "low") return "";
-  return `${isYield ? "yield at" : "at"} 3-month ${kind}`;
+  return `${isYield ? "yield at" : "at"} ${words || "3-month"} ${kind}`;
 }
 
 function extremeSentence(kind, isYield, bars) {

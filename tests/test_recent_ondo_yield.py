@@ -50,7 +50,7 @@ class OndoPesoRowsTests(unittest.TestCase):
         expected = {ticker + "PHP" for ticker in ondopeso.FUNDS}
         expected |= {"PGPHP", "MAG7XPHP"}
         self.assertEqual({call[0] for call in asked}, expected)
-        self.assertTrue(all(call[1:] == ("1y", "1d") for call in asked))
+        self.assertTrue(all(call[1:] == ("3mo", "1d") for call in asked))
         self.assertEqual({row["symbol"] for row in rows}, expected)
         self.assertEqual({row["chartSymbol"] for row in rows}, expected)
         self.assertIn("PGPHP", {row["ticker"] for row in rows})

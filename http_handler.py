@@ -50,6 +50,7 @@ import server as S
 import deskpack
 import moli_client
 import netwatch
+import ranges
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -652,6 +653,11 @@ class Handler(SimpleHTTPRequestHandler):
         browser-fetched bars, and a reader should not pay for that. The answer
         is whatever the sweeper produced, dated.
         """
+        span = (urllib.parse.parse_qs(query or "").get("range") or ["3mo"])[0]
+        if span != "3mo":
+            if span not in ranges.RANGES:
+                return self.fail(400, "Unsupported range")
+            return self.send_json(200, ranges.state(span))
         if "scan=1" in (query or ""):
             S.request_recent_scan()
         return self.send_json(200, S.recent_state())
@@ -991,6 +997,7 @@ def main() -> int:
     # and for one more: it reads the Philippine sweep's rows, so it must not
     # outrun the sweep it is built from.
     S.start_recent_refresh()
+    ranges.start()    # the 1mo, 6mo, 1y, 2y and 5y lists, after each main scan
     # Same reasoning for the caches the first paint reads, once instead of
     # forever: the browser round trips go after the port opens so binding is
     # never kept waiting, and a reader who arrives mid-warm-up waits only on

@@ -126,7 +126,7 @@ function drawLeaning(payload) {
       tr.dataset.chart = row.chartSymbol;
       tr.addEventListener("click", () => {
         const scan = loadRecent.last || payload;
-        loadChart(row.chartSymbol, { scanCall: { label: "neutral", at: scan.checkedAt || scan.fetchedAt } });
+        openListChart(row, "3mo", { label: "neutral", at: scan.checkedAt || scan.fetchedAt });
       });
     } else {
       tr.classList.add("no-chart");
@@ -607,8 +607,12 @@ async function loadRecent() {
         el.recentGrid.append(drawRecent(payload, "rows", recentView));
       }
     }
-    drawRecentNote(payload);
-    drawScanBadge(payload);
+    // Another range's list is on screen: its own note and badge stay.
+    const mainShown = typeof mainListShown !== "function" || mainListShown();
+    if (mainShown) {
+      drawRecentNote(payload);
+      drawScanBadge(payload);
+    }
     drawMarketStatus(payload);
     drawHealth(payload);
     if (typeof deskOnRecent === "function") deskOnRecent(payload);
@@ -646,10 +650,11 @@ async function loadRecent() {
   } catch (err) {
     clearTimeout(loadRecent.retry);
     loadRecent.retry = setTimeout(recentDue, Date.now() < loadRecent.waitUntil ? 4000 : 15000);
-    drawScanBadge(null, true);
+    const mainShown = typeof mainListShown !== "function" || mainListShown();
+    if (mainShown) drawScanBadge(null, true);
     // Same rule as the leaderboards: a failed refresh must not clear a table
     // already on screen.
-    el.recentNote.textContent = "Recently bullish table unavailable — " + err.message;
+    if (mainShown) el.recentNote.textContent = "Recently bullish table unavailable — " + err.message;
     el.bearishNote.textContent = "Recently bearish table unavailable — " + err.message;
     el.leaningNote.textContent = "Leaning table unavailable — " + err.message;
   }

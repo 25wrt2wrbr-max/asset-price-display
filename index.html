@@ -440,12 +440,14 @@
       <h2 id="recentHeading">Recently bullish assets</h2>
       <p class="leaders-note" id="recentNote">Loading… the first scan can take about half a minute.</p>
     </div>
+    <!-- One list per chart range. See static/tables-ranges.js. -->
+    <div class="range-chips list-ranges" id="recentRanges" role="group" aria-label="Chart range of this list"></div>
     <!-- Every market the page follows, in one list: Ondo stocks and ETFs, Ondo's
          intelligent portfolios, Philippine stocks, crypto, Treasury futures,
          bond yields and Philippine funds. The warning that used to sit over the
          Philippine table alone applies to all of them, so it sits here now. -->
     <p class="leaders-note">Past price trend only — not a forecast or a promise of
-      three months of gains. Borderline calls can change quickly.</p>
+      <span id="recentRangeWords">three months</span> of gains. Borderline calls can change quickly.</p>
     <!-- Market health: what share of every name each market judged carries
          each label right now. Counts of verdicts, not of table rows. -->
     <details id="scanCoverage" open hidden>
@@ -462,6 +464,7 @@
       <span class="scan-badge-bar" aria-hidden="true"></span>
     </div>
     <div id="recentGrid"></div>
+    <div id="recentRangeGrid" hidden></div>
   </section>
 
   <section class="leaders recent leaning" aria-labelledby="leaningHeading">
@@ -546,6 +549,7 @@
 <script src="static/scanbadge.js"></script>
 <script src="static/tables.js"></script>
 <script src="static/tables-leaning.js"></script>
+<script src="static/tables-ranges.js"></script>
 <script src="static/wika.js"></script>
 <script src="static/main.js"></script>
 <script src="static/install.js"></script>

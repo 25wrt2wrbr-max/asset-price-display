@@ -135,7 +135,8 @@ el.watchToggle.addEventListener("click", toggleCurrentWatch);
    t  toggle table view
    ?  show shortcuts in the status line */
 function scannableRows() {
-  const grids = [el.recentGrid, el.leaningGrid, el.bearishGrid, el.sectorGrid];
+  const grids = [el.recentGrid, document.getElementById("recentRangeGrid"),
+    el.leaningGrid, el.bearishGrid, el.sectorGrid];
   const rows = [];
   for (const g of grids) {
     if (!g) continue;

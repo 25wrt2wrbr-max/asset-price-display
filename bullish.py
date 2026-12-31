@@ -57,9 +57,9 @@ stock, which is `markets.minimum_investment` -- the one board-lot table in the
 project, the same one the Philippine leaderboard's column and the chart's own
 readout use, not a second copy of it.
 
-Two hundred and seventy bars are fetched per symbol because the walk needs to
+Four hundred bars are fetched per symbol because the walk needs to
 redraw a 90-calendar-day window at each bar it tests. Ninety days is ~63 trading
-bars, so 270 bars is four windows of history behind the latest bar -- enough that
+bars, so 400 bars is over six windows of history behind the latest bar -- enough that
 a run reaching the start of the data is reported as censored rather than
 silently dated to a bar that only happens to be the oldest one fetched.
 
@@ -181,7 +181,7 @@ def _finished_turnover(series: list) -> float | None:
                                    turnover_module.pse_cutoff(time.time()))
 
 
-def onset(rows: list) -> dict | None:
+def onset(rows: list, span: str = "3mo") -> dict | None:
     """When the current bullish run began, or None if the name is not bullish now.
 
     The returned `since` is the timestamp of the first bar of the run -- the bar
@@ -196,7 +196,7 @@ def onset(rows: list) -> dict | None:
 
     `censored` means the walk reached the oldest bar fetched while still bullish:
     the run is at least `run` bars long and its real start is off the end of the
-    data, so the date is a floor. With 270 bars fetched and a 90-day window, that
+    data, so the date is a floor. With 400 bars fetched and a 90-day window, that
     needs a run of well over a year's trading, and no PSE name has done it; the
     flag exists so that if one does, the date is not passed off as exact.
     """
@@ -208,7 +208,9 @@ def onset(rows: list) -> dict | None:
     # every other table that asks. What this module adds is the PSE cleaning of
     # the rows and the wording of what the run means for a Philippine stock.
     call = onset_module.onset(stamps, closes, volumes, want="bullish",
-                              judge=reversal.judge_for(stamps, "PSE:PSEI"))
+                              days=pse.RANGE_DAYS[span],
+                              judge=reversal.judge_for(stamps, "PSE:PSEI", span,
+                                                       readings=span == "3mo"))
     if call is None:
         return None
     return call
@@ -274,7 +276,32 @@ def _swept_row(symbol: str, record: dict, series, call: dict, is_index: bool) ->
     }
 
 
-def scan(count: int = pse.BATCH_BARS) -> dict:
+def fetch(count: int = pse.BATCH_BARS) -> tuple[list[dict], dict, dict]:
+    """`(universe, bars, edge)`: the names, their bars, and which came from PSE Edge."""
+    universe = _universe()
+    if not universe:
+        raise BullishError("the PSE universe is empty")
+    symbols = [record["symbol"] for record in universe]
+    try:
+        bars = pse.history_many(symbols, count=count)
+    except pse.PseError as exc:
+        faults.note("bullish.scan socket", exc)
+        bars = {}
+
+    # Names the socket did not answer -- all of them if TradingView refused --
+    # are read from the exchange's own site (`pse_edge`). Their rows say so,
+    # and open a chart drawn from those same bars (`EDGE:`), so a row and its
+    # chart stay one series. The index is not on PSE Edge.
+    gaps = [record["symbol"] for record in universe
+            if record["symbol"] not in bars and record.get("kind") != "INDEX"]
+    edge = pse_edge.history_many(gaps) if gaps else {}
+    bars.update(edge)
+    if not bars:
+        raise BullishError("no bars arrived for any PSE symbol")
+    return universe, bars, edge
+
+
+def scan(count: int = pse.BATCH_BARS, span: str = "3mo", fetched=None) -> dict:
     """The bullish table: every PSE security bullish now, newest onset first.
 
     The index is one of them since 2026-11-09 (see `_universe`); the leaning
@@ -284,29 +311,15 @@ def scan(count: int = pse.BATCH_BARS) -> dict:
     arrive at all. A symbol that does not answer is left out of the table and
     counted in `missing` -- the alternative, treating it as "not bullish", would
     put a fetch failure into the table as a fact about the stock.
+
+    `span` is the range judged and `fetched` the answer of `fetch`, for the
+    lists of the other ranges (`ranges.py`): one download serves them all.
     """
-    universe = _universe()
-    if not universe:
-        raise BullishError("the PSE universe is empty")
-
+    universe, bars, edge = fetched or fetch(count)
     by_symbol = {record["symbol"]: record for record in universe}
-    try:
-        bars = pse.history_many(list(by_symbol), count=count)
-    except pse.PseError as exc:
-        faults.note("bullish.scan socket", exc)
-        bars = {}
-
-    # Names the socket did not answer -- all of them if TradingView refused --
-    # are read from the exchange's own site (`pse_edge`). Their rows say so,
-    # and open a chart drawn from those same bars (`EDGE:`), so a row and its
-    # chart stay one series. The index is not on PSE Edge.
-    gaps = [symbol for symbol, record in by_symbol.items()
-            if symbol not in bars and record.get("kind") != "INDEX"]
-    edge = pse_edge.history_many(gaps) if gaps else {}
-    bars.update(edge)
-
-    if not bars:
-        raise BullishError("no bars arrived for any PSE symbol")
+    main = span == "3mo"
+    days = pse.RANGE_DAYS[span]
+    short = []
 
     rows = []
     bearish = []
@@ -322,7 +335,14 @@ def scan(count: int = pse.BATCH_BARS) -> dict:
         # fiction (the index is not purchasable in board lots), so it is not
         # asked for. Everything else reads the exchange's own board lot.
         is_index = record.get("kind") == "INDEX"
+        if not main:
+            # As many bars as the chart of this range reads, so both replay
+            # the same history.
+            series = series[-pse.HISTORY_BARS[span]:]
         stamps, closes, volumes = _series(series)
+        if onset_module.too_short(stamps, span):
+            short.append(symbol)
+            continue
         ranges_by_stamp = {}
         for bar in series:
             try:
@@ -338,16 +358,17 @@ def scan(count: int = pse.BATCH_BARS) -> dict:
         match = interesting.price_row(
             stamps, closes, volumes, "Philippines", symbol, record["ticker"],
             record["name"], CURRENCY, cutoff=cutoff, zone="Asia/Manila",
-            ranges=ranges, source="TradingView")
+            ranges=ranges, source="TradingView") if main else None
         if match:
             patterns.append(match)
-        call = onset(series)
+        call = onset(series, span)
         if call is None:
             # Same bars, the other run. Asked only when the name is not
             # bullish, so one name cannot land on both lists.
             swept = _series(series)
-            down = onset_module.onset(*swept, want="bearish",
-                                      judge=reversal.judge_for(swept[0], symbol))
+            down = onset_module.onset(*swept, want="bearish", days=days,
+                                      judge=reversal.judge_for(swept[0], symbol, span,
+                                                               readings=main))
             if down is not None:
                 bearish.append(_swept_row(symbol, record, series, down, is_index))
                 continue
@@ -355,7 +376,7 @@ def scan(count: int = pse.BATCH_BARS) -> dict:
             # listed apart and never as a bullish row (see `onset.leaning`).
             # `steady_lean` is the table's own filter on top of it -- clear of
             # the drift line and held for days, not flickering (2026-11-07).
-            lean = onset_module.steady_lean(*_series(series))
+            lean = onset_module.steady_lean(*_series(series)) if main else None
             if lean is not None:
                 lot, lot_cost = ((None, None) if is_index
                                  else markets.minimum_investment(lean["price"]))
@@ -427,6 +448,7 @@ def scan(count: int = pse.BATCH_BARS) -> dict:
         # than take a row count on trust.
         "kinds": _kinds(universe),
         "fetched": len(bars),
+        **({"short": sorted(short)} if short else {}),
         "missing": sorted(set(by_symbol) - set(bars)),
         # Rows where the anchored window and the badge's window disagreed about
         # the latest bar -- the boundary cases described in the docstring.

@@ -55,13 +55,14 @@ MAX_AGE = 30 * 24 * 3600
 # The recent sweep's peso histories add about 500 small files, so ~3000
 # payloads of ~30 KB is still a fraction of a gigabyte; past that the oldest
 # (by mtime, which is when they were written, which is when they were
-# retrieved) are the least likely to be asked for again.
-MAX_FILES = 3000
+# retrieved) are the least likely to be asked for again. The longer lists
+# keep one ten-year file per US name (`deepbars`), about 500 more.
+MAX_FILES = 3800
 
 # And a ceiling on the bytes they take, whatever their number: a few very large
 # payloads (a five-year chart, a whole-universe sweep) could stay under the file
 # cap and still fill a disk. Oldest go first, as with the file cap.
-MAX_BYTES = 256 * 1024 * 1024
+MAX_BYTES = 384 * 1024 * 1024
 
 # The sweep runs on this cadence from `store`, so pruning costs one directory
 # listing per few hundred writes rather than per request.

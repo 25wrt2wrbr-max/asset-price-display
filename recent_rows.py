@@ -68,7 +68,13 @@ def labeled_onset(stamps, closes, volumes, **kwargs):
     return None, None
 
 
-def us_rows(fetch_us_bars, shelf: dict | None = None) -> tuple[list[dict], dict]:
+def lean_for(span: str, *args, **kwargs):
+    """The leaning list is a three-month list only; other ranges skip it."""
+    return onset_module.steady_lean(*args, **kwargs) if span == R.SPAN else None
+
+
+def us_rows(fetch_us_bars, shelf: dict | None = None,
+            span: str = "3mo") -> tuple[list[dict], dict]:
     """The bullish Ondo stocks and ETFs, and what the scan could not say.
 
     `fetch_us_bars` is called with the tickers to judge and answers
@@ -123,6 +129,8 @@ def us_rows(fetch_us_bars, shelf: dict | None = None) -> tuple[list[dict], dict]
     missing: list[str] = []
     verdicts = new_tally()
     stale: list[dict] = []
+    short: list[str] = []
+    months = R.span_months(span)
     flags: dict[str, list] = {}
     fallback: set[str] = set()
     patterns = []
@@ -150,9 +158,12 @@ def us_rows(fetch_us_bars, shelf: dict | None = None) -> tuple[list[dict], dict]
         if gap is not None:
             stale.append(R.stale_entry(ticker, stamps, gap, symbol))
             continue
-        side, call = labeled_onset(stamps, closes, volumes,
-                                   months=onset_module.WINDOW_MONTHS,
-                                   judge=reversal.judge_for(stamps, symbol))
+        if R.too_short(stamps, span):
+            short.append(ticker)
+            continue
+        side, call = labeled_onset(stamps, closes, volumes, months=months,
+                                   judge=reversal.judge_for(stamps, symbol, span,
+                                                            readings=span == R.SPAN))
         verdicts[side or "neutral"] += 1
         name = meta.get("name") or record.get("name") or ticker
         kind = meta.get("kind") or record.get("kind") or "Common stock"
@@ -162,12 +173,12 @@ def us_rows(fetch_us_bars, shelf: dict | None = None) -> tuple[list[dict], dict]
             cutoff=us_cutoff, months=onset_module.WINDOW_MONTHS,
             regular_close=meta.get("regularClose"),
             ranges=meta.get("dailyRanges"),
-            source=nasdaq_bars.SOURCE if meta.get("fallback") else "Yahoo Finance")
+            source=nasdaq_bars.SOURCE if meta.get("fallback") else "Yahoo Finance"
+        ) if span == R.SPAN else None
         if match:
             patterns.append(match)
         if call is None:
-            lean = onset_module.steady_lean(
-                stamps, closes, volumes, months=onset_module.WINDOW_MONTHS)
+            lean = lean_for(span, stamps, closes, volumes, months=months)
             if lean is not None:
                 rows.append(R._lean_row(
                     "US", ticker, symbol, ticker, name, kind, currency, lean))
@@ -188,11 +199,12 @@ def us_rows(fetch_us_bars, shelf: dict | None = None) -> tuple[list[dict], dict]
             row["source"] = nasdaq_bars.SOURCE
     return rows, {"universe": len(records), "missing": sorted(missing),
                   "verdicts": verdicts, "stale": stale, "shelf": from_shelf,
-                  "fallback": sorted(fallback),
+                  "fallback": sorted(fallback), **R.short_stat(short),
                   **({"interesting": patterns} if patterns else {})}
 
 
-def ondo_portfolio_rows(shelf: dict | None = None) -> tuple[list[dict], dict]:
+def ondo_portfolio_rows(shelf: dict | None = None,
+                        span: str = "3mo") -> tuple[list[dict], dict]:
     """The bullish Ondo intelligent portfolios, and what the scan could not say.
 
     The seven baskets are tokens on the same shelf, so they belong in the same
@@ -224,6 +236,8 @@ def ondo_portfolio_rows(shelf: dict | None = None) -> tuple[list[dict], dict]:
     rows: list[dict] = []
     missing: list[str] = []
     judged = 0
+    short: list[str] = []
+    days = R.span_days(span)
     verdicts = new_tally()
     patterns = []
     cutoff = turnover_module.crypto_cutoff(time.time())
@@ -234,7 +248,7 @@ def ondo_portfolio_rows(shelf: dict | None = None) -> tuple[list[dict], dict]:
             # is not counted as either: the shop stopped listing it.
             continue
         try:
-            bars = ondo.bars_for(token, R.WALK_SPAN)
+            bars = ondo.bars_for(token, R.WALK_SPAN if span == R.SPAN else span)
         except ondo.OndoError:
             missing.append(ticker)
             continue
@@ -243,18 +257,24 @@ def ondo_portfolio_rows(shelf: dict | None = None) -> tuple[list[dict], dict]:
             missing.append(ticker)
             continue
         judged += 1
-        side, call = labeled_onset(stamps, closes, volumes,
-                                   judge=reversal.judge_for(stamps, ondo.symbol_for(ticker)))
+        if R.too_short(stamps, span):
+            short.append(ticker)
+            continue
+        side, call = labeled_onset(stamps, closes, volumes, days=days,
+                                   judge=reversal.judge_for(
+                                       stamps, ondo.symbol_for(ticker), span,
+                                       readings=span == R.SPAN))
         verdicts[side or "neutral"] += 1
         symbol = ondo.symbol_for(ticker)
         hint = ondo.price_hint(bars)
         match = interesting.price_row(
             stamps, closes, volumes, "Ondo portfolio", symbol, ticker,
-            token["name"], "USD", cutoff=cutoff, priceHint=hint, source=ondo.SOURCE)
+            token["name"], "USD", cutoff=cutoff, priceHint=hint,
+            source=ondo.SOURCE) if span == R.SPAN else None
         if match:
             patterns.append(match)
         if call is None:
-            lean = onset_module.steady_lean(stamps, closes, volumes)
+            lean = lean_for(span, stamps, closes, volumes, days=days)
             if lean is not None:
                 row = R._lean_row("Ondo portfolio", symbol, symbol, ticker,
                                 token["name"], token.get("kind"), "USD", lean)
@@ -268,16 +288,20 @@ def ondo_portfolio_rows(shelf: dict | None = None) -> tuple[list[dict], dict]:
         row.update({"turnover": None, "turnoverPhp": None, "priceHint": hint})
         rows.append(row)
     return rows, {"universe": judged + len(missing), "missing": sorted(missing),
-                   "verdicts": verdicts,
+                   "verdicts": verdicts, **R.short_stat(short),
                    **({"interesting": patterns} if patterns else {})}
 
 
-def ondo_yield_rows(shelf: dict | None = None) -> tuple[list[dict], dict]:
+def ondo_yield_rows(shelf: dict | None = None,
+                    span: str = "3mo") -> tuple[list[dict], dict]:
     """Scan every Ondo asset on its peso chart series, including the funds.
 
     Every listed asset can be charted as `<ticker>PHP` (PGPHP, MAG7XPHP,
     USDYPHP, ...), so the recently-bullish table judges each one on the exact
-    series its click opens. USDY and OUSG are bare fund entries; the stocks,
+    series its click opens, over the same range (`span`). The three-month list
+    used to read the one-year series, which needs one web page per share for
+    its shares-per-token figure: 478 pages and over a minute a scan, for bars
+    the three-month chart never uses. USDY and OUSG are bare fund entries; the stocks,
     ETFs and portfolios come from the shelf. A wrapped scan history lease keeps
     the full-shelf read within Ondo's hourly call allowance.
     """
@@ -302,12 +326,15 @@ def ondo_yield_rows(shelf: dict | None = None) -> tuple[list[dict], dict]:
         entry = listing.get(ticker) or ["", ticker, "Intelligent portfolio"]
         targets.append((ticker, entry[1], False))
 
+    months = R.span_months(span)
+
     def scan_one(target: tuple[str, str, bool]):
         ticker, fallback_name, is_fund = target
         symbol = ticker + "PHP"
         try:
             with ondopeso.scan_ttl():
-                chart = phpcoins.chart(symbol, R.WALK_SPAN, R.WALK_INTERVAL)
+                chart = phpcoins.chart(symbol, span, R.WALK_INTERVAL,
+                                       **({} if span == R.SPAN else {"label": False}))
             if not chart:
                 raise LookupError("the peso chart returned no price series")
         except Exception as exc:  # noqa: BLE001 - one failed asset must not hide the rest
@@ -321,17 +348,18 @@ def ondo_yield_rows(shelf: dict | None = None) -> tuple[list[dict], dict]:
         stamps, closes, volumes = R._series(points)
         if not closes:
             return ticker, None, None
-        side, call = labeled_onset(stamps, closes, volumes,
-                                   months=onset_module.WINDOW_MONTHS,
-                                   judge=reversal.judge_for(stamps, symbol))
+        if R.too_short(stamps, span):
+            return ticker, "short", None
+        side, call = labeled_onset(stamps, closes, volumes, months=months,
+                                   judge=reversal.judge_for(stamps, symbol, span,
+                                                            readings=span == R.SPAN))
         market = "Ondo yield fund" if is_fund else "Ondo peso"
         kind = ("Tokenized yield fund" if is_fund
                 else chart.get("type") or "Tokenized stock")
         name = chart.get("name") or fallback_name
         label = ticker if is_fund else symbol
         if call is None:
-            lean = onset_module.steady_lean(
-                stamps, closes, volumes, months=onset_module.WINDOW_MONTHS)
+            lean = lean_for(span, stamps, closes, volumes, months=months)
             if lean is not None:
                 row = R._lean_row(
                     market, symbol, symbol, label, name, kind, "PHP", lean)
@@ -348,6 +376,7 @@ def ondo_yield_rows(shelf: dict | None = None) -> tuple[list[dict], dict]:
     rows: list[dict] = []
     missing: list[str] = []
     stale: list[dict] = []
+    short: list[str] = []
     verdicts = new_tally()
     if not targets:
         return rows, {"universe": 0, "missing": missing, "verdicts": verdicts}
@@ -370,17 +399,20 @@ def ondo_yield_rows(shelf: dict | None = None) -> tuple[list[dict], dict]:
         if side is None:
             missing.append(ticker)
             continue
+        if side == "short":
+            short.append(ticker)
+            continue
         verdicts[side] += 1
         if row is not None:
             rows.append(row)
     stats = {"universe": len(targets), "missing": sorted(missing),
-             "verdicts": verdicts}
+             "verdicts": verdicts, **R.short_stat(short)}
     if stale:
         stats["stale"] = stale
     return rows, stats
 
 
-def rate_rows(fetch_us_bars) -> tuple[list[dict], dict]:
+def rate_rows(fetch_us_bars, span: str = "3mo") -> tuple[list[dict], dict]:
     """The bullish United States Treasury futures, and what the scan could not say.
 
     The curve is a fixed list (`rates.CONTRACTS`), not a ranking: the
@@ -429,6 +461,8 @@ def rate_rows(fetch_us_bars) -> tuple[list[dict], dict]:
     missing: list[str] = []
     verdicts = new_tally()
     stale: list[dict] = []
+    short: list[str] = []
+    months = R.span_months(span)
     flags: dict[str, list] = {}
     for contract in contracts:
         series = bars.get(contract["symbol"])
@@ -445,13 +479,14 @@ def rate_rows(fetch_us_bars) -> tuple[list[dict], dict]:
             continue
         flags[contract["symbol"]] = quality.check(stamps, closes, volumes, volume=False,
                                                    source="Yahoo Finance")
-        side, call = labeled_onset(stamps, closes, volumes,
-                                   months=onset_module.WINDOW_MONTHS)
+        if R.too_short(stamps, span):
+            short.append(contract["ticker"])
+            continue
+        side, call = labeled_onset(stamps, closes, volumes, months=months)
         verdicts[side or "neutral"] += 1
         hint = rates.price_hint(closes)
         if call is None:
-            lean = onset_module.steady_lean(
-                stamps, closes, volumes, months=onset_module.WINDOW_MONTHS)
+            lean = lean_for(span, stamps, closes, volumes, months=months)
             if lean is not None:
                 row = R._lean_row(
                     "US Treasury", contract["symbol"], contract["symbol"],
@@ -473,10 +508,10 @@ def rate_rows(fetch_us_bars) -> tuple[list[dict], dict]:
                                if not row.get("lean")
                                and row.get("direction") != "bearish"),
                   "missing": sorted(missing), "verdicts": verdicts,
-                  "stale": stale}
+                  "stale": stale, **R.short_stat(short)}
 
 
-def crypto_rows() -> tuple[list[dict], dict]:
+def crypto_rows(span: str = "3mo", chart_for=None) -> tuple[list[dict], dict]:
     """The bullish coins of the chartable USDT ranking.
 
     The ranking is the one the crypto table walked -- the chartable coins,
@@ -507,10 +542,14 @@ def crypto_rows() -> tuple[list[dict], dict]:
     verdicts = new_tally()
     flags: dict[str, list] = {}
     scanned = 0
+    short: list[str] = []
+    months = R.span_months(span)
     patterns = []
 
     def probe(candidate):
         try:
+            if chart_for is not None:
+                return chart_for(candidate["symbol"], span)
             return crypto.chart(candidate["symbol"], R.WALK_SPAN, R.WALK_INTERVAL)
         except crypto.CryptoNotTrading:
             return "not-trading"   # answered: delisted, not an outage
@@ -538,12 +577,16 @@ def crypto_rows() -> tuple[list[dict], dict]:
             stamps, closes, volumes, "Crypto", chart["symbol"], candidate["ticker"],
             candidate["name"], "USD", cutoff=coin_cutoff, ranges=ranges,
             months=R.CRYPTO_WINDOW_MONTHS, priceHint=chart.get("priceHint"),
-            source=chart.get("source")) if ranges else None
+            source=chart.get("source")) if ranges and span == R.SPAN else None
         if match:
             patterns.append(match)
-        side, call = labeled_onset(stamps, closes, volumes,
-                                   months=R.CRYPTO_WINDOW_MONTHS,
-                                   judge=reversal.judge_for(stamps, chart["symbol"]))
+        if R.too_short(stamps, span):
+            short.append(candidate["symbol"])
+            continue
+        side, call = labeled_onset(stamps, closes, volumes, months=months,
+                                   judge=reversal.judge_for(
+                                       stamps, chart["symbol"], span,
+                                       readings=span == R.SPAN))
         verdicts[side or "neutral"] += 1
         if call is not None:
             row = R._price_row(
@@ -570,8 +613,7 @@ def crypto_rows() -> tuple[list[dict], dict]:
             continue
         if index >= R.CRYPTO_LIMIT:
             continue
-        lean = onset_module.steady_lean(stamps, closes, volumes,
-                                        months=R.CRYPTO_WINDOW_MONTHS)
+        lean = lean_for(span, stamps, closes, volumes, months=months)
         if lean is not None:
             rows.append(R._lean_row(
                 "Crypto", chart["symbol"], chart["symbol"],
@@ -582,10 +624,11 @@ def crypto_rows() -> tuple[list[dict], dict]:
     quality.attach(rows, flags)
     return rows, {"universe": len(ranked), "scanned": scanned,
                   "missing": sorted(missing), "verdicts": verdicts,
+                  **R.short_stat(short),
                   **({"interesting": patterns} if patterns else {})}
 
 
-def bond_rows() -> tuple[list[dict], dict]:
+def bond_rows(span: str = "3mo", given: dict | None = None) -> tuple[list[dict], dict]:
     """The Philippine government bond yields, and how each is trending.
 
     The same classifier reads the yield; the displayed bond-price direction
@@ -608,6 +651,8 @@ def bond_rows() -> tuple[list[dict], dict]:
     missing: list[str] = []
     verdicts = new_tally()
 
+    short: list[str] = []
+    days = R.span_days(span)
     wanted = [symbol for symbol, _ in R.BONDS]
     series: dict[str, list[dict]] = {}
     ages: dict[str, float] = {}
@@ -618,6 +663,10 @@ def bond_rows() -> tuple[list[dict], dict]:
 
     # Fresh copies are used as they are, and the network is only asked for
     # the ones that have none.
+    if given is not None:
+        # A longer range: its bars are read by the range job (`ranges.py`).
+        series, wanted = dict(given), []
+        ages = {symbol: 0.0 for symbol in series}
     for symbol in wanted:
         bars, age = R._cached_bonds(symbol)
         if bars is not None and age <= R.BOND_CACHE_TTL:
@@ -653,7 +702,10 @@ def bond_rows() -> tuple[list[dict], dict]:
         stamps = [bar["t"] for bar in bars]
         closes = [bar["c"] for bar in bars]
         volumes = [0.0] * len(closes)
-        call = onset_module.current(stamps, closes, volumes)
+        if R.too_short(stamps, span):
+            short.append(symbol)
+            continue
+        call = onset_module.current(stamps, closes, volumes, days=days)
         if call is None:
             missing.append(symbol)
             continue
@@ -669,8 +721,7 @@ def bond_rows() -> tuple[list[dict], dict]:
         if label != "bearish":
             # A yield in the falling side's hold band is a bond price leaning
             # bullish: same window, same reversal as the row below.
-            lean = (onset_module.steady_lean(stamps, closes, volumes,
-                                             want="bearish")
+            lean = (lean_for(span, stamps, closes, volumes, want="bearish")
                     if label == "neutral" else None)
             if lean is not None:
                 row = R._lean_row("Philippine bond", symbol, symbol,
@@ -691,7 +742,8 @@ def bond_rows() -> tuple[list[dict], dict]:
 
         # The run of the direction the yield is actually in, which is the one
         # just checked: bearish, so a falling yield.
-        run = onset_module.onset(stamps, closes, volumes, want="bearish")
+        run = onset_module.onset(stamps, closes, volumes, want="bearish",
+                                 days=days)
         if run is None:
             # The badge and the walk disagreed on the latest bar; a row with no
             # date cannot say "since when", so it is counted rather than shown.
@@ -757,10 +809,11 @@ def bond_rows() -> tuple[list[dict], dict]:
         })
     return rows, {"universe": len(R.BONDS),
                   "count": sum(1 for row in rows if not row.get("lean")),
-                  "missing": missing, "verdicts": verdicts}
+                  "missing": missing, "verdicts": verdicts,
+                  **R.short_stat(short)}
 
 
-def fund_rows() -> tuple[list[dict], dict]:
+def fund_rows(span: str = "3mo") -> tuple[list[dict], dict]:
     """The bullish Philippine funds, judged on the NAVPU series they publish.
 
     A fund has no ticker, no exchange and no volume: what it has is one net
@@ -794,6 +847,8 @@ def fund_rows() -> tuple[list[dict], dict]:
     missing: list[str] = []
     verdicts = new_tally()
     flags: dict[str, list] = {}
+    short: list[str] = []
+    days = R.span_days(span)
     patterns = []
     for code in codes:
         answer = answers.get(code)
@@ -810,7 +865,10 @@ def fund_rows() -> tuple[list[dict], dict]:
         volumes = [0.0] * len(closes)
         publisher = phfunds.record(code)["source"]
         source = "UITF register (TOAP)" if publisher == "uitf" else phfunds.SOURCE_NAMES.get(publisher)
-        if not answer.get("stale"):
+        if R.too_short(stamps, span):
+            short.append(code)
+            continue
+        if not answer.get("stale") and span == R.SPAN:
             fund = phfunds.record(code)
             match = interesting.price_row(
                 stamps, closes, volumes, "Philippine fund", phfunds.symbol_for(code),
@@ -820,10 +878,10 @@ def fund_rows() -> tuple[list[dict], dict]:
                 patterns.append(match)
         flags[phfunds.symbol_for(code)] = quality.check(
             stamps, closes, volumes, volume=False, source=None if answer.get("stale") else source)
-        side, call = labeled_onset(stamps, closes, volumes)
+        side, call = labeled_onset(stamps, closes, volumes, days=days)
         verdicts[side or "neutral"] += 1
         if call is None:
-            lean = onset_module.steady_lean(stamps, closes, volumes)
+            lean = lean_for(span, stamps, closes, volumes, days=days)
             if lean is not None:
                 fund = phfunds.record(code)
                 row = R._lean_row(
@@ -895,6 +953,7 @@ def fund_rows() -> tuple[list[dict], dict]:
     quality.attach(rows, flags)
     return rows, {"universe": len(codes), "scanned": len(codes),
                   "missing": sorted(missing), "verdicts": verdicts,
+                  **R.short_stat(short),
                   **({"interesting": patterns} if patterns else {})}
 
 

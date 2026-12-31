@@ -77,9 +77,27 @@ class RecentScanOnLoad(unittest.TestCase):
         self.assertFalse(state["phWaiting"])
 
     def test_saved_philippine_copy_is_not_final(self):
-        pause, state = self._one_pass({"pending": True, "cached": True, "rows": [{}]})
+        with mock.patch.object(sweeps, "RECENT_PH_COPY_WAIT", 0):
+            pause, state = self._one_pass({"pending": True, "cached": True, "rows": [{}]})
         self.assertEqual(pause, 60)
         self.assertTrue(state["phWaiting"])
+
+    def test_a_sweep_about_to_land_is_waited_for(self):
+        reads = []
+
+        class Landing(dict):
+            """Pending for two reads of `pending`, then finished."""
+            def get(self, key, default=None):
+                if key == "pending":
+                    reads.append(1)
+                    return len(reads) < 3
+                if key == "cached":
+                    return len(reads) < 3
+                return dict.get(self, key, default)
+
+        pause, state = self._one_pass(Landing(rows=[{}]))
+        self.assertEqual(pause, S.RECENT_TTL)
+        self.assertFalse(state["phWaiting"])
 
     def test_sleep_ends_on_wake(self):
         threading.Timer(0.2, S._recent_wake.set).start()

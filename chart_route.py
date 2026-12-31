@@ -40,6 +40,7 @@ import tv
 import wise
 
 import server as S
+import ranges
 
 # Currencies shown with more decimals than their size alone would give.
 # KRW/PHP sits near 0.04, where the size rule gives four (0.0403); six
@@ -608,12 +609,13 @@ def chart_data(symbol: str, span: str, interval: str) -> dict:
         out["yieldTrend"] = call
         call = tv.bond_price_call(call)
         flip_levels = flip.for_bond(flip_levels)
-    # Cross-check swept 1-year onset when a cached 3-month chart lacked a long tail.
-    if (interval == "1d" and span == "3mo" and isinstance(call, dict)
+    # Cross-check the swept onset of this range's list when the chart's own
+    # history was too short to date the run.
+    if (interval == "1d" and isinstance(call, dict)
             and call.get("label") in ("bullish", "bearish")
             and (not out.get("onset") or out["onset"].get("censored"))):
         try:
-            rec = S.recent_state()
+            rec = S.recent_state() if span == "3mo" else ranges.state(span)
             sym_up = str(out.get("symbol") or symbol).strip().upper()
             bucket = "rows" if call["label"] == "bullish" else "bearish"
             for row in rec.get(bucket) or []:
