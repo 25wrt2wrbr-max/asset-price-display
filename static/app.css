@@ -2038,6 +2038,10 @@ button.overnight-chip:hover { border-color: var(--accent-solid); }
 .flip-line { stroke-width: 2; filter: drop-shadow(0 0 2px var(--new-gold-glow)); }
 .mark-tag.mark-flip rect { filter: drop-shadow(0 0 3px var(--new-gold-glow)); }
 .mark-tag.mark-flip text { fill: #2b1d00; }
+.mark-flip.to-bullish { color: var(--delta-up); }
+.mark-flip.to-bearish { color: var(--delta-down); }
+.flip-line.to-bullish, .flip-line.to-bearish, .mark-tag.to-bullish rect, .mark-tag.to-bearish rect { filter: none; }
+.mark-tag.mark-flip.to-bullish text, .mark-tag.mark-flip.to-bearish text { fill: var(--surface-1); }
 @media (prefers-color-scheme: dark) {
   :root:where(:not([data-theme="light"])) #togetherBox .together-head,
   :root:where(:not([data-theme="light"])) #installApp { color: var(--new-gold); }
@@ -2056,11 +2060,15 @@ button.overnight-chip:hover { border-color: var(--accent-solid); }
 .hovercard[hidden] { display: none; }
 .glance-pill.kind-holdout, .stay-pill, .together-tile, .together-head { cursor: help; }
 
-/* Flip price as words beside the badge (pricelines.js drawFlipChip). */
+/* The three label points beside the badge (pricelines.js drawFlipChip). */
+.level-pills { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.level-pills[hidden] { display: none; }
 .flip-chip { display: inline-flex; align-items: center; padding: 3px 10px; border-radius: 999px; font-size: 12.5px;
   font-variant-numeric: tabular-nums; border: 1px solid var(--new-gold); color: var(--text-primary);
   background: color-mix(in srgb, var(--new-gold) 14%, transparent); cursor: help; animation: new-shine 2.4s ease-in-out 1; }
-.flip-chip[hidden] { display: none; }
+.flip-chip.to-bullish { border-color: var(--delta-up); background: color-mix(in srgb, var(--delta-up) 10%, transparent); }
+.flip-chip.to-bearish { border-color: var(--delta-down); background: color-mix(in srgb, var(--delta-down) 10%, transparent); }
+.flip-chip.is-now { font-weight: 700; border-width: 2px; }
 .flip-bells { display: inline-flex; gap: 4px; }
 .flip-bells[hidden] { display: none; }
 .flip-bell { padding: 2px 8px; border-radius: 999px; font-size: 12px; cursor: pointer; background: transparent;

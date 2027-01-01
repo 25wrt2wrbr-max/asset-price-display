@@ -939,6 +939,8 @@ Buy when the label turns bullish; sell on the first day it is neutral or bearish
 - The buy point sits `rise` typical daily moves over the lowest close since the run ended. It only goes down.
 - A bullish turn also needs: a strong enough move over the range, a high of the last `high` bars, `confirm` closes in a row, and no one-day spike.
 - Each day is replayed from `LOOKBACK` days before it, from closes up to it only.
+- The chart payload's `levels` (`flip.levels`, 2027-01-01) says where all three labels sit. Three pills beside the badge and tags on the chart show them. The bullish and bearish points are read at the asset's present typical daily move (`reversal.ahead`), so they are estimates. On past 3-month charts the bearish point missed the real turn by 8% (Ondo shares) and 19% (Philippine stocks), median. A price found by moving one close alone missed by 21% and 31%, because a crash raises the typical move.
+- Other assets keep the shared classifier. A neutral chart already near a label gets its one-close level from `flip.nearby`. Where no single close turns the label, `flip.gradual` gives the price a steady move at half the usual daily pace would reach, with the days it takes. On 88 past currency turns it sat about 1.5% (median) from the real one.
 
 Mean net % per trade (trades), next-price fills, costs 1.2% Philippine, 0.2% others:
 

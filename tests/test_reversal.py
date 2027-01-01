@@ -183,6 +183,45 @@ class LiveUseTests(unittest.TestCase):
                         self.assertEqual(again["label"] == "bullish", bull)
         self.assertIn("bullish", seen)
 
+    def test_every_label_gets_its_point(self):
+        """Bullish and bearish points: right side, right order, and no turn
+        on the next close short of them."""
+        seen = set()
+        for symbol in ("PSE:GLO", "ONDO:OUSG", "BTC-USD"):
+            for span in reversal.SPAN_DAYS:
+                rule, back = reversal.rule_for(symbol, span)
+                for seed in range(8):
+                    days, closes = series(seed, drift=0.003 * (seed % 3 - 1), vol=0.012)
+                    last = len(closes) - 1
+                    call = reversal.apply({"label": "neutral", "score": 0.0}, days, closes, symbol, span)
+                    first = reversal.bisect_left(days, days[-1] - back * DAY)
+                    found = reversal.ahead(call)
+                    self.assertEqual(set(found), {"bullish", "bearish"} - {call["label"]})
+                    for want, level in found.items():
+                        seen.add((call["label"], want))
+                        short = level["price"] * (0.98 if want == "bullish" else 1.02)
+                        got = reversal.replay(days + [days[-1] + DAY], closes + [short], last + 1,
+                                              span, rule, back, first)
+                        if (short < closes[-1]) == (want == "bearish"):
+                            self.assertNotEqual(got["label"], want, (symbol, span, seed))
+                    if call["label"] == "bullish":
+                        self.assertLessEqual(found["bearish"]["price"], call["reversal"]["sellPoint"])
+                    else:
+                        self.assertGreaterEqual(found["bullish"]["price"],
+                                                call["reversal"]["buyPoint"] * 0.9999)
+        self.assertEqual(seen, {("bullish", "bearish"), ("bearish", "bullish"),
+                                ("neutral", "bullish"), ("neutral", "bearish")})
+
+    def test_the_chart_ships_all_three_points(self):
+        for drift in (0.006, -0.006, 0.0):
+            data, _days, _closes = self.payload("BTC-USD", drift)
+            out = self.chart("BTC-USD", data)
+            self.assertEqual(out["levels"][out["trend"]["label"]], {"now": True})
+            for name, level in out["levels"].items():
+                self.assertTrue(level.get("now") or level["price"] > 0, name)
+            if out["trend"]["label"] == "neutral":
+                self.assertEqual(out["flip"]["down"]["price"], out["levels"]["bearish"]["price"])
+
     def test_other_assets_keep_the_shared_label(self):
         data, _days, _closes = self.payload("EURUSD=X", 0.006)
         call = data["trend"]

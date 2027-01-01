@@ -554,6 +554,16 @@ def chart_data(symbol: str, span: str, interval: str) -> dict:
                 flip_levels = reversal.settle(flip_levels, call, int(points[-1]["t"]))
         except Exception as exc:
             faults.note("chart_route.flip", exc)
+    # Where all three labels sit, for the pills beside the badge.
+    label_levels = None
+    if call is not None and interval == "1d":
+        try:
+            label_levels = flip.levels(flip_levels, call, (
+                reversal.ahead(call) if label_read
+                else {**flip.gradual([p["c"] for p in points], call),
+                      **flip.nearby([p["c"] for p in points], call)}))
+        except Exception as exc:
+            faults.note("chart_route.levels", exc)
     # ... and then the one place the steady-lean rule is applied to a badge, so
     # the chart, the watchlist tag and the leaning table agree about the same
     # asset at the same moment (2026-11-07). The drawn window and the bars
@@ -609,6 +619,7 @@ def chart_data(symbol: str, span: str, interval: str) -> dict:
         out["yieldTrend"] = call
         call = tv.bond_price_call(call)
         flip_levels = flip.for_bond(flip_levels)
+        label_levels = flip.levels_for_bond(label_levels)
     # Cross-check the swept onset of this range's list when the chart's own
     # history was too short to date the run.
     if (interval == "1d" and isinstance(call, dict)
@@ -657,6 +668,7 @@ def chart_data(symbol: str, span: str, interval: str) -> dict:
     out["trend"] = call
     # A stale series has no badge (above), so no level either.
     out["flip"] = flip_levels if call is not None else None
+    out["levels"] = label_levels if call is not None else None
     out["range"] = span
     out["interval"] = interval
     out["coverage"] = coverage(points, span, interval, time.time())
@@ -713,6 +725,9 @@ def chart_data(symbol: str, span: str, interval: str) -> dict:
         if (len(after) != len(before)
                 or (after and before and after[-1].get("c") != before[-1].get("c"))):
             out["flip"] = None
+            # Moving points belong to the badge's own bars, like the badge.
+            if not (out.get("trend") or {}).get("reversal"):
+                out["levels"] = None
     out["lastBarBasis"] = S.last_bar_basis(out)
     # US overnight: Yahoo has no price, but the share's Ondo token trades. Its
     # price per share (token price / shares per token) is shown beside the

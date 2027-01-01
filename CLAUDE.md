@@ -73,12 +73,12 @@ measured from the supplied price series. Version 1 remains frozen in
 
 ## Feature notes (full text in `docs/agent-notes-history.md`)
 
-**Peso assets get the odds (2026-12-22):** `probability.asset_class` maps Ondo
+**Peso odds:** `probability.asset_class` maps Ondo
 `Tokenized stock` / `Tokenized ETF` (peso share tokens, NYSE-week bars) to
 `token_stock` (0.20% swap cost, weekday calendar), `Intelligent portfolio` to
 `token` (calendar days), and source `PSE Edge` to `pse` (1.20%). WENPHP, PGPHP,
 DISPHP, NEARPHP, MAG7XPHP, EDGE:GLO and EDGE:DDPR now carry `profitProbability`;
-short or gapped series still answer null.
+short series answer null.
 
 **Ondo peso scan (2026-12-23):** the recent-assets table scans every Ondo
 shelf asset on its PHP chart (`PGPHP`, `MAG7XPHP`, `USDYPHP`, `OUSGPHP`, ...),
@@ -86,7 +86,7 @@ not only the two yield funds. USDY is listed bare under `usdy`; never infer it
 is absent from the app from a literal source search. `ondopeso.scan_ttl` keeps
 a ticker-spread history lease (1–3 h) for the sweep and warmer while charts
 keep their ten-minute TTL; a 429 is remembered until its reset, scans keep a
-25-call reserve for charts, and one outage prints one quiet-failure line.
+25-call reserve for charts, and an outage prints one line.
 
 User rules first; keep them: **never draw an old chart** (invariant 6);
 **every price line and alarm is told apart** (own colour, own margin tag,
@@ -111,6 +111,7 @@ shows feedback** (`#chartNotice`).
   `static/sharecard.js` (chart PNG, drops price lines and alarms),
   `static/wika.js` (Filipino words, wraps phrase functions, English default),
   `static/movers.js` (top five 1D moves as bars).
+- Three label points: `flip.levels`, `reversal.ahead` (`docs/trend-call.md`).
 - None of these touch `trend.classify`.
 - **Save all (CSV)** (2026-12-13): `static/exportall.js`, one file with the
   watchlist, move-together pairs and price alarms.

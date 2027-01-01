@@ -63,6 +63,42 @@ class FlipTest(unittest.TestCase):
         self.assertIsNone(flip.flips([1, 2, 0, 4]))
         self.assertIsNone(flip.flips(["x", 1, 2, 3]))
 
+    def test_a_level_close_to_a_leaning_price_is_found(self):
+        hits = 0
+        for i in range(60):
+            c = walk(63, 0.0002 * i)
+            call = trend.classify(c)
+            for want, level in flip.nearby(c, call).items():
+                hits += 1
+                self.assertEqual(call["label"], "neutral")
+                self.assertEqual(trend.classify(c[:-1] + [level["price"]])["label"], want)
+        self.assertGreater(hits, 0)
+        self.assertEqual(flip.nearby(walk(63, 0.004), {"label": "bullish"}), {})
+
+    def test_a_steady_move_gives_every_other_label_a_price(self):
+        for step in (0.0, 0.004, -0.004):
+            c = walk(63, step)
+            call = trend.classify(c)
+            got = flip.gradual(c, call)
+            self.assertEqual(set(got), {"bullish", "neutral", "bearish"} - {call["label"]})
+            for want, level in got.items():
+                self.assertGreater(level["days"], 0)
+                self.assertEqual(level["price"] > c[-1], level["side"] == "up")
+                path = [c[-1] * (level["price"] / c[-1]) ** (k / level["days"])
+                        for k in range(1, level["days"] + 1)]
+                self.assertEqual(trend.classify((c + path)[-63:])["label"], want)
+        self.assertEqual(set(flip.gradual([5.0] * 63, {"label": "neutral"}).values()), {None})
+
+    def test_levels_name_all_three_labels(self):
+        got = flip.levels({"down": {"price": 90.0, "to": "neutral"}, "up": None},
+                          {"label": "bullish"}, {"bearish": {"price": 95.0, "side": "down", "closes": 1}})
+        self.assertEqual(got["bullish"], {"now": True})
+        self.assertEqual(got["neutral"]["price"], 90.0)
+        self.assertEqual(got["bearish"]["price"], 90.0)      # never before neutral
+        self.assertIsNone(flip.levels(got, {"label": "bullish"})["bearish"])
+        self.assertIsNone(flip.levels(None, None))
+        self.assertEqual(flip.levels_for_bond(got)["bearish"], {"now": True})
+
     def test_bond_reading_swaps_targets(self):
         f = {"label": "bearish", "down": None, "up": {"price": 6.1, "to": "neutral"}}
         self.assertEqual(flip.for_bond(f)["label"], "bullish")

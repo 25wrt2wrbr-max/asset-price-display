@@ -156,10 +156,24 @@ def replay(stamps, closes, end: int, span: str, rule: Rule, lookback: int,
     out = {"label": label, "changed": days[since], "move": math.expm1(move)}
     if label == "bullish":
         out["sellPoint"] = math.exp(sell)
+        # Never before neutral: a calmer market can pull this over the sell point.
+        out["bearPoint"] = math.exp(min(sell, high - BEAR_FACTOR * rule.trail * move))
         room = (price - sell) / (rule.trail * move)
         out["score"] = round(max(0.01, min(1.0, room)), 4)
     else:
         out["buyPoint"] = math.exp(buy)
+        # Where every price check in `Rule` is met, not the buy point alone.
+        bull = buy
+        if rule.strength is not None:
+            bull = max(bull, logs[base] + rule.strength * move * math.sqrt(bars))
+        if rule.high > 1:
+            bull = max(bull, max(logs[-(rule.high - 1):]))
+        out["bullPoint"] = math.exp(bull)
+        # Days in a row needed there. A jump too big for one day takes two.
+        need = max(1, rule.confirm - streak)
+        if need == 1 and rule.spike is not None and abs(bull - price) > rule.spike * move:
+            need = 2
+        out["bullDays"] = need
         depth = (high - price) / (BEAR_FACTOR * rule.trail * move)
         out["score"] = (round(-max(0.01, min(1.0, depth)), 4) if label == "bearish" else 0.0)
         if label == "neutral":
@@ -194,7 +208,7 @@ def _dress(call: dict, stamps, closes, span: str, rule: Rule, lookback: int,
     out.update(label=got["label"], score=got["score"],
                confidence="moderate" if got["label"] != "neutral" else "flat",
                reversal={k: got[k] for k in ("changed", "move", "sellPoint", "buyPoint",
-                                             "bearPoint") if k in got}
+                                             "bearPoint", "bullPoint", "bullDays") if k in got}
                | {"rule": dict(rule._asdict(), window=SPAN_DAYS[span],
                                lookback=lookback)})
     return out
@@ -281,6 +295,9 @@ def settle(levels, call, newest):
     the newest price, so the next day's line would fall in a bullish run, or
     rise in a bearish one."""
     turn = (call or {}).get("reversal")
+    if levels and turn and call.get("label") == "neutral" and "bearPoint" in turn:
+        # The line, its bell and the pill show one bearish point (see `ahead`).
+        return dict(levels, down={"price": turn["bearPoint"], "to": "bearish"})
     if not levels or not turn or turn.get("changed") != newest:
         return levels
     side, point = {"bullish": ("down", "sellPoint"),
@@ -288,6 +305,25 @@ def settle(levels, call, newest):
     if side is None:
         return levels
     return dict(levels, **{side: {"price": turn[point], "to": "neutral"}})
+
+
+def ahead(call) -> dict:
+    """The bullish and bearish points of `call`, without the label it has.
+
+    {"bullish"/"bearish": {"price", "side", "closes"}}, read at the asset's
+    present typical daily move. A price found by moving one close alone would
+    sit far off: a one-day crash raises the typical move, and so pushes the
+    point away from itself. On past Ondo shares and PSE 3-month charts such a
+    price missed the real bearish turn by 21% and 31% (median), these by 8%
+    and 19% (2027-01-01). `closes` is the days in a row a bullish turn needs."""
+    turn = (call or {}).get("reversal") or {}
+    out = {}
+    if "bearPoint" in turn:
+        out["bearish"] = {"price": turn["bearPoint"], "side": "down", "closes": 1}
+    if "bullPoint" in turn:
+        out["bullish"] = {"price": turn["bullPoint"], "side": "up",
+                          "closes": turn["bullDays"]}
+    return out
 
 
 def series(points, tail=None):

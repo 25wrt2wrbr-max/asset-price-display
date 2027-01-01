@@ -14,10 +14,10 @@ assert.equal(wika("▲ Bullish"), "▲ Pataas");
 assert.equal(wika("Bullishness"), "Bullishness");
 assert.equal(wika(""), "");
 const fmt = (p) => p.toFixed(2);
-const chip = wikaFlipChip({ trend: { label: "neutral" }, points: [{ c: 100 }],
-  flip: { down: { price: 90, to: "bearish" }, up: { price: 112.5, to: "bullish" } } }, fmt);
-assert.equal(chip.text, "Pihitan: ↓ Pababa sa 90.00 (−10.0%) · ↑ Pataas sa 112.50 (+12.5%)");
-assert.match(chip.hover, /90.00 o mas mababa, magiging Pababa ang label \(ngayon Patag\)/);
-assert.match(chip.hover, /Hindi ito hula/);
-assert.equal(wikaFlipChip({ trend: { label: "bullish" }, points: [{ c: 1 }] }, fmt), null);
+const chip = wikaFlipChip([{ name: "bullish", price: 112.5, side: "up", closes: 5, pct: 12.5 },
+  { name: "neutral", now: true }, { name: "bearish", price: 90, side: "down", closes: 1, pct: -10 }], {}, fmt);
+assert.equal(chip.text, "Pataas: 112.50 o mas mataas nang 5 araw (+12.5%) · Patag ngayon · Pababa: 90.00 o mas mababa (−10.0%)");
+assert.match(chip.pills[2].hover, /Magiging Pababa ang label kapag nagsara sa mga 90.00 o mas mababa/);
+assert.match(chip.pills[2].hover, /Hindi ito hula/);
+assert.equal(wikaFlipChip([], {}, fmt), null);
 console.log("test_wika ok");

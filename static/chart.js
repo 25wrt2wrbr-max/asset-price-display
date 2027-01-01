@@ -161,7 +161,7 @@ function drawTrend() {
   const techDetail = parts.length
     ? `Signals: ${parts.join(", ")}${fit}${sig ? " · " + sig : ""}. Score strength is not a probability.`
     : "";
-  const evidence = turn ? turnSentence(t, state.data.flip, (p) => formatPrice(p, state.data)) + " "
+  const evidence = turn ? turnSentence(t, state.data.flip, (p) => formatPrice(p, state.data), state.data.levels) + " "
     : t.label === "neutral"
     ? neutralExplanation(t) + " "
     : t.held
@@ -437,7 +437,13 @@ function drawChart(opts = {}) {
     marks.push(...flipMarks(state.data, (p) => formatPrice(p, state.data))
       .map((m) => ({ ...m, level: d.peso ? m.price * d.peso.rate : m.price })));
   }
-  if (marks.length) [lo, hi] = markRange(lo, hi, marks.map((m) => m.level));
+  // A far label point joins the scale only when it is close by; past a third of
+  // the price range it stays a tag at the edge, so the price keeps its shape.
+  const farRoom = (hi - lo) / 3;
+  if (marks.length) {
+    [lo, hi] = markRange(lo, hi, marks
+      .filter((m) => !m.far || (m.level >= lo - farRoom && m.level <= hi + farRoom)).map((m) => m.level));
+  }
 
   if (hi === lo) {                       // flat series still needs a band
     const pad = Math.abs(lo || 1) * 0.01;

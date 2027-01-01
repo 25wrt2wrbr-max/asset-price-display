@@ -110,7 +110,7 @@ function drawMarks(svg, marks, { lo, hi, yOf, endLabel }) {
   const sorted = marks.slice().sort((a, b) => b.level - a.level || a.alarm - b.alarm);
   let colorIdx = 0;
   sorted.forEach((m) => {
-    m.color = m.cost ? "mark-cost" : m.pullback ? "mark-pullback" : m.flip ? "mark-flip" : "mark-c" + (colorIdx++ % MARK_COLORS);
+    m.color = m.cost ? "mark-cost" : m.pullback ? "mark-pullback" : m.flip ? "mark-flip" + (m.to ? " to-" + m.to : "") : "mark-c" + (colorIdx++ % MARK_COLORS);
     m.off = m.level > hi ? "▲ " : m.level < lo ? "▼ " : "";
     m.y = m.off ? (m.level > hi ? M.top : M.top + IH) : yOf(m.level);
     // A line sharing its price with an alarm sits just under it, so both show.
@@ -135,7 +135,8 @@ function drawMarks(svg, marks, { lo, hi, yOf, endLabel }) {
     if (!m.off) g.append(svgEl("path", { class: "mark-leader", d: `M${x1} ${m.y} L${tagX} ${y}` }));
     const box = svgEl("rect", { x: tagX, y: y - 7.5, height: 15, rx: 4 });
     const text = svgEl("text", { x: tagX + 4, y, "dominant-baseline": "central" });
-    text.textContent = m.off + (m.alarm ? "🔔 " : "") + m.text;
+    // A label point has its own arrow; off the scale, the solid one takes its place.
+    text.textContent = m.off + (m.alarm ? "🔔 " : "") + (m.off && m.flip ? m.text.replace(/^[↑↓] /, "") : m.text);
     const title = svgEl("title");
     title.textContent = m.cost ? "Average buy price · " + m.text.slice(5) : m.flip || m.pullback ? m.hover : (m.alarm ? "Price alarm " : "Price line ") + m.text;
     g.append(title, box, text);
@@ -152,67 +153,121 @@ function drawMarks(svg, marks, { lo, hi, yOf, endLabel }) {
 
 /* ---- flip prices ----
    The server's `flip` field (flip.py): the level where the newest price
-   would change the badge. Drawn dotted and grey, with its own tag, so it never
-   reads as a price line or an alarm. */
+   would change the badge. Drawn dotted, in the colour of the label it leads to,
+   with its own tag, so it never reads as a price line or an alarm. */
 const FLIP_WORD = { bullish: "Bullish", bearish: "Bearish", neutral: "Neutral" };
 
 function flipMarks(data, fmt) {
   const f = data && data.flip;
   const now = data && data.trend && data.trend.label;
-  if (!f || !now) return [];
+  if (!now) return [];
   const out = [];
   for (const side of ["down", "up"]) {
-    const e = f[side];
+    const e = f && f[side];
     if (!e || !Number.isFinite(e.price) || !FLIP_WORD[e.to]) continue;
     const price = fmt(e.price);
     const what = data.yieldSeries ? "yield" : "price";
     out.push({
-      flip: true, alarm: false, price: e.price,
+      flip: true, alarm: false, price: e.price, to: e.to,
       text: (side === "down" ? "↓ " : "↑ ") + FLIP_WORD[e.to] + " " + price,
       hover: "Flip " + what + ": if the newest " + what + " is " + (side === "down" ? "at or below " : "at or above ") +
         price + ", the label turns " + FLIP_WORD[e.to] + " (now " + (FLIP_WORD[now] || now) +
         "). Same check as the badge, on the bars drawn. Not a forecast.",
     });
   }
+  // The points no flip level covers, such as bearish on a bullish chart.
+  // `far` keeps them from stretching the price scale (chart.js).
+  const chip = flipChipParts(data, fmt);
+  levelRows(data).forEach((r, i) => {
+    const drawn = out.find((m) => m.to === r.name);
+    if (drawn && data.levels) drawn.hover = chip.pills[i].hover;
+    if (r.now || r.price === null || out.some((m) => m.to === r.name)) return;
+    out.push({ flip: true, alarm: false, far: r.name !== "neutral", price: r.price, to: r.name,
+      text: (r.side === "down" ? "↓ " : "↑ ") + FLIP_WORD[r.name] + " " + fmt(r.price),
+      hover: chip.pills[i].hover });
+  });
   return out;
 }
 
-/* The same levels as words beside the badge, so they show even when the
-   level sits off the plotted range. Gold, like the line. */
-function flipChipParts(data, fmt) {
-  const f = data && data.flip;
+/* ---- the three label points ----
+   Where bullish, neutral and bearish sit on this chart, as three pills beside
+   the badge and as tags on the chart. The server's `levels` field (flip.levels)
+   holds them; an older payload has only the flip levels. */
+const LEVEL_NAMES = ["bullish", "neutral", "bearish"];
+
+function chartLevels(data) {
   const now = data && data.trend && data.trend.label;
+  if (!FLIP_WORD[now]) return null;
+  if (data.levels) return data.levels;
+  if (!data.flip) return null;
+  const out = { bullish: null, neutral: null, bearish: null, [now]: { now: true } };
+  for (const side of ["down", "up"]) {
+    const e = data.flip[side];
+    if (e && FLIP_WORD[e.to] && !out[e.to]) out[e.to] = { price: e.price, side, closes: 1 };
+  }
+  return out;
+}
+
+/* One entry per label: {name, now, price, side, closes, pct}. */
+function levelRows(data) {
+  const levels = chartLevels(data);
   const pts = data && data.points;
   const last = pts && pts.length ? pts[pts.length - 1].c : null;
-  if (!f || !FLIP_WORD[now] || !(last > 0)) return null;
-  const parts = [];
-  for (const side of ["down", "up"]) {
-    const e = f[side];
-    if (!e || !Number.isFinite(e.price) || !FLIP_WORD[e.to]) continue;
-    const pct = (e.price / last - 1) * 100;
-    parts.push((side === "down" ? "↓ " : "↑ ") + FLIP_WORD[e.to] + " at " + fmt(e.price) +
-      " (" + (pct >= 0 ? "+" : "−") + Math.abs(pct).toFixed(1) + "%)");
-  }
+  if (!levels || !(last > 0)) return [];
+  return LEVEL_NAMES.map((name) => {
+    const l = levels[name];
+    if (name === data.trend.label) return { name, now: true };
+    if (!l || !Number.isFinite(l.price)) return { name, now: false, price: null };
+    return { name, now: false, price: l.price, side: l.side, closes: l.closes || 1, days: l.days || 0,
+      pct: (l.price / last - 1) * 100 };
+  });
+}
+
+const levelPct = (pct) => (pct >= 0 ? "+" : "−") + Math.abs(pct).toFixed(1) + "%";
+
+function flipChipParts(data, fmt) {
+  const rows = levelRows(data);
+  if (!rows.length) return null;
   const what = data.yieldSeries ? "yield" : "price";
-  const text = parts.length ? "Flip: " + parts.join(" · ") : "Flip: none within half to double the " + what;
-  const hover = parts.length
-    ? flipMarks(data, fmt).map((m) => m.hover).join(" ")
-    : "No " + what + " between half and double today's would change the " + FLIP_WORD[now] +
-      " label, with every older bar kept as drawn. Not a forecast.";
-  return { text, hover };
+  const pills = rows.map((r) => {
+    const word = FLIP_WORD[r.name];
+    if (r.now) return { name: r.name, now: true, text: word + " now", hover: "The label on this chart now is " + word + "." };
+    if (r.price === null) return { name: r.name, now: false, text: word + ": no set " + what,
+      hover: "No single " + what + " turns this chart " + word + " yet. It depends on how the next days move." };
+    const past = r.side === "down" ? "or lower" : "or higher";
+    if (r.days) return { name: r.name, now: false,
+      text: word + ": about " + fmt(r.price) + " " + past + ", over ~" + r.days + " days (" + levelPct(r.pct) + ")",
+      hover: "No single day turns this chart " + word + ". A steady move to about " + fmt(r.price) + " over about " +
+        r.days + " trading days would. A faster or slower move changes this point. An estimate, not a forecast." };
+    const days = r.closes > 1 ? " for " + r.closes + " days" : "";
+    return { name: r.name, now: false,
+      text: word + ": " + fmt(r.price) + " " + past + days + " (" + levelPct(r.pct) + ")",
+      hover: (r.closes > 1
+        ? "The label turns " + word + " after " + r.closes + " daily closes in a row at about " + fmt(r.price) + " " + past + "."
+        : "The label turns " + word + " at a daily close of about " + fmt(r.price) + " " + past + ".") +
+        " This point can move each day. Not a forecast." };
+  });
+  return { pills, text: pills.map((p) => p.text).join(" · ") };
 }
 
 function drawFlipChip() {
-  const chip = document.getElementById("flipChip");
-  if (!chip) return;
+  const box = document.getElementById("flipChip");
+  if (!box) return;
   const d = typeof state !== "undefined" ? state.data : null;
   const parts = d ? flipChipParts(d, (p) => formatPrice(p, d)) : null;
   drawFlipBells();
-  chip.hidden = !parts;
-  if (!parts) { chip.textContent = ""; delete chip.dataset.hover; return; }
-  chip.textContent = parts.text;
-  chip.dataset.hover = parts.hover;
-  chip.setAttribute("aria-label", parts.text + ". " + parts.hover);
+  box.hidden = !parts;
+  box.textContent = "";
+  if (!parts) return;
+  for (const p of parts.pills) {
+    const pill = document.createElement("span");
+    pill.className = "flip-chip to-" + p.name + (p.now ? " is-now" : "");
+    pill.tabIndex = 0;
+    pill.textContent = p.text;
+    pill.dataset.hover = p.hover;
+    pill.setAttribute("aria-label", p.text + ". " + p.hover);
+    box.append(pill);
+  }
 }
 
 /* ---- alarm at the flip price ----
@@ -239,7 +294,7 @@ function flipBellSpecs(data, fmt, armed) {
       title: already
         ? "An alarm is already set at " + price + ". Remove it in the alarm list below the chart."
         : "Ring when a day closes " + (side === "down" ? "at or below " : "at or above ") + price +
-          ", where the label would turn " + FLIP_WORD[e.to] + ". The flip level moves each day; " +
+          ", about where the label would turn " + FLIP_WORD[e.to] + ". The flip level moves each day; " +
           "this alarm stays at " + price + ". Not a forecast.",
     });
   }

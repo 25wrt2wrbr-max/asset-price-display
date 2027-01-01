@@ -174,18 +174,23 @@ function withheldLeanSentence(trend) {
   return `The badge does not show a ${trend.leanRaw} lean because ${reasons.join(" and ") || "the lean has not met the steadiness checks"}.`;
 }
 
-/* Where a chart with moving points changes label, in plain words. */
-function turnSentence(t, flip, fmt) {
-  const r = t.reversal, down = flip && flip.down, up = flip && flip.up;
+/* Where a chart with moving points changes label, in plain words. `levels`
+   is the server's three points, the same ones the pills beside the badge show. */
+function turnSentence(t, flip, fmt, levels) {
+  const r = t.reversal, down = flip && flip.down;
+  const at = (name) => (levels && levels[name] && Number.isFinite(levels[name].price) ? levels[name] : null);
+  const bear = at("bearish");
+  const bearText = bear ? ` It turns bearish at about ${fmt(bear.price)} or lower.` : "";
   if (t.label === "bullish") {
-    return `Buy on bullish, sell when it stops. It stops at a close below ${fmt(down ? down.price : r.sellPoint)}. That point goes up when the price makes a new high and never comes down.`;
+    const stop = at("neutral");
+    return `Buy on bullish, sell when it stops. It stops at a close below ${fmt(stop ? stop.price : down ? down.price : r.sellPoint)}. This point goes up when the price makes a new high and never comes down.${bearText}`;
   }
-  const bearAt = down && down.to === "bearish" ? down.price : r.bearPoint;
-  const bear = Number.isFinite(bearAt) ? ` It turns bearish below ${fmt(bearAt)}.` : "";
-  const buy = up && up.to === "bullish"
-    ? ` It turns bullish at a close of ${fmt(up.price)} or higher. That point drops when the price makes a new low.`
-    : Number.isFinite(r.buyPoint) ? ` It can turn bullish from ${fmt(r.buyPoint)} up, once the rise is strong and steady enough. That point drops when the price makes a new low.` : "";
-  return `Not a buy now.${buy}${bear}`;
+  const bull = at("bullish"), neutral = at("neutral");
+  const neutralText = neutral ? ` It turns neutral at ${fmt(neutral.price)} or higher.` : "";
+  const buy = !bull ? ""
+    : bull.closes > 1 ? ` It turns bullish after ${bull.closes} closes in a row at about ${fmt(bull.price)} or higher.`
+    : ` It turns bullish at a close of about ${fmt(bull.price)} or higher.`;
+  return `Not a buy now.${neutralText}${buy}${bearText}`;
 }
 
 function neutralExplanation(t) {

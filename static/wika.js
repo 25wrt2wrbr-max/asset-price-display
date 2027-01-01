@@ -44,29 +44,27 @@ function wika(text) {
   return s.replace(/volume (\d+(?:\.\d+)?)× usual/g, "volume $1× ng karaniwan");
 }
 
-/* Flip chip in Filipino, built from the same server field. */
-function wikaFlipChip(data, fmt) {
-  const f = data && data.flip;
-  const now = data && data.trend && data.trend.label;
-  const pts = data && data.points;
-  const last = pts && pts.length ? pts[pts.length - 1].c : null;
-  if (!f || !WIKA_WORD[now] || !(last > 0)) return null;
+/* The three label points in Filipino, built from the same rows (levelRows). */
+function wikaFlipChip(rows, data, fmt) {
+  if (!rows || !rows.length) return null;
   const what = data.yieldSeries ? "yield" : "presyo";
-  const parts = [], hovers = [];
-  for (const side of ["down", "up"]) {
-    const e = f[side];
-    if (!e || !Number.isFinite(e.price) || !WIKA_WORD[e.to]) continue;
-    const pct = (e.price / last - 1) * 100;
-    parts.push((side === "down" ? "↓ " : "↑ ") + WIKA_WORD[e.to] + " sa " + fmt(e.price) +
-      " (" + (pct >= 0 ? "+" : "−") + Math.abs(pct).toFixed(1) + "%)");
-    hovers.push("Kung ang pinakabagong " + what + " ay " + fmt(e.price) + (side === "down" ? " o mas mababa" : " o mas mataas") +
-      ", magiging " + WIKA_WORD[e.to] + " ang label (ngayon " + WIKA_WORD[now] + ").");
-  }
-  return parts.length
-    ? { text: "Pihitan: " + parts.join(" · "), hover: hovers.join(" ") + " Parehong sukat ng badge. Hindi ito hula." }
-    : { text: "Pihitan: wala mula kalahati hanggang doble ng " + what,
-        hover: "Walang " + what + " mula kalahati hanggang doble ng ngayon ang magpapabago sa label na " +
-          WIKA_WORD[now] + ". Hindi ito hula." };
+  const pills = rows.map((r) => {
+    const word = WIKA_WORD[r.name];
+    if (r.now) return { name: r.name, now: true, text: word + " ngayon", hover: "Ang label ng tsart ngayon ay " + word + "." };
+    if (r.price === null) return { name: r.name, now: false, text: word + ": walang tiyak na " + what,
+      hover: "Wala pang iisang " + what + " na gagawing " + word + " ang tsart. Depende ito sa galaw ng mga susunod na araw." };
+    const past = r.side === "down" ? "o mas mababa" : "o mas mataas";
+    const pct = (r.pct >= 0 ? "+" : "−") + Math.abs(r.pct).toFixed(1) + "%";
+    if (r.days) return { name: r.name, now: false,
+      text: word + ": mga " + fmt(r.price) + " " + past + ", sa loob ng ~" + r.days + " araw (" + pct + ")",
+      hover: "Walang iisang araw na gagawing " + word + " ang tsart. Kailangan ng tuloy-tuloy na galaw hanggang mga " +
+        fmt(r.price) + " sa loob ng mga " + r.days + " araw ng kalakalan. Tantiya lang ito, hindi hula." };
+    return { name: r.name, now: false,
+      text: word + ": " + fmt(r.price) + " " + past + (r.closes > 1 ? " nang " + r.closes + " araw" : "") + " (" + pct + ")",
+      hover: "Magiging " + word + " ang label kapag nagsara " + (r.closes > 1 ? "nang " + r.closes + " sunod na araw " : "") +
+        "sa mga " + fmt(r.price) + " " + past + ". Puwedeng gumalaw ang antas na ito araw-araw. Hindi ito hula." };
+  });
+  return { pills, text: pills.map((p) => p.text).join(" · ") };
 }
 
 function wikaWrap(name, after) {
@@ -87,7 +85,7 @@ function wikaInstall() {
   wikaWrap("volumePhrase", (s) => wika(s));
   wikaWrap("rowDirectionPhrase", (r) => r && { ...r, text: wika(r.text), pull: wika(r.pull) });
   wikaWrap("watchTagPhrase", (r) => r && { ...r, text: wika(r.text) });
-  wikaWrap("flipChipParts", (r, args) => (r ? wikaFlipChip(args[0], args[1]) : r));
+  wikaWrap("flipChipParts", (r, args) => (r ? wikaFlipChip(levelRows(args[0]), args[0], args[1]) : r));
   wikaWrap("flipBellSpecs", (list) => (list || []).map((s) => ({
     ...s,
     title: s.already
