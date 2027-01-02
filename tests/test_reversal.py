@@ -89,6 +89,29 @@ class ReplayTests(unittest.TestCase):
         days, closes = series(1, n=8)
         self.assertIsNone(label(days, closes))
 
+    def test_weekend_bars_never_move_a_weekday_rule(self):
+        days, closes = series(2, drift=0.002)
+        for span in reversal.SPAN_DAYS:
+            rule, back = reversal.rule_for("USDPHP=X", span)
+            week = [i for i, t in enumerate(days) if not reversal._weekend(t)]
+            last = week[-1]
+            wild = [c * (1 if i in set(week) else 1.3) for i, c in enumerate(closes)]
+            want = reversal.replay([days[i] for i in week], [closes[i] for i in week],
+                                   len(week) - 1, span, rule, back)
+            self.assertEqual(reversal.replay(days, wild, last, span, rule, back), want)
+
+    def test_a_weekend_chart_still_shows_the_sell_price(self):
+        days = [DAY * (i + 4) for i in range(419)]          # starts on a Monday
+        closes = [50 * 1.002 ** i * (1 + 0.001 * (i % 2)) for i in range(len(days))]
+        while not reversal._weekend(days[-1]):
+            days, closes = days[:-1], closes[:-1]
+        rows = [{"t": t, "c": c} for t, c in zip(days, closes)]
+        read = reversal.read_for(rows[-90:], rows[:-90], "USDPHP=X", "3mo")
+        self.assertEqual(read(closes[-90:]), "bullish")
+        rule, back = reversal.rule_for("USDPHP=X", "3mo")
+        point = reversal.replay(days, closes, len(days) - 1, "3mo", rule, back)["sellPoint"]
+        self.assertAlmostEqual(flip.flips(closes[-90:], read)["down"]["price"] / point, 1, 2)
+
     def test_browser_twin_matches(self):
         cases = []
         rules = [RULE, reversal.Rule(4, 10, 1.3, 63, 3, 1.5), reversal.Rule(14, 4, 0, 200, 5, 3)]
@@ -134,14 +157,19 @@ class RunDateTests(unittest.TestCase):
 class RuleTableTests(unittest.TestCase):
     def test_every_market_and_range_has_a_rule(self):
         self.assertEqual(set(reversal.RULES),
-                         {(m, s) for m in ("pse", "ondo", "crypto") for s in reversal.SPAN_DAYS})
+                         {(m, s) for m in ("pse", "ondo", "crypto", "usdphp", "dis", "zapr", "zaprphp", "cnyphp", "sgdphp", "wenphp",
+                                                   "pgphp", "wen", "pg") for s in reversal.SPAN_DAYS})
 
     def test_markets(self):
         for symbol, want in (("PSE:GLO", "pse"), ("EDGE:GLO", "pse"), ("ONDO:OUSG", "ondo"),
                              ("BTC-USD", "crypto"), ("BTC-PHP", "crypto"), ("USDT-USD", None),
+                             ("DIS", "dis"), ("ZAPR", "zapr"), ("ZAPRPHP", "zaprphp"), ("PHP=X", "usdphp"), ("USDPHP=X", "usdphp"), ("JPYPHP=X", None), ("CNYPHP=X", "cnyphp"), ("SGDPHP=X", "sgdphp"), ("WENPHP", "wenphp"), ("PGPHP", "pgphp"), ("WEN", "wen"), ("PG", "pg"), ("SGD=X", None), ("CNY=X", None), ("CNYJPY=X", None),
                              ("EURUSD=X", None), ("ZN=F", None), ("", None),
                              ("FUND:ALFM-USD", None), ("FUND:ALFM-GMAI-USD", None)):
             self.assertEqual(reversal.market_of(symbol), want, symbol)
+        for symbol in ("DISPHP", "ONDO:DIS", "WBD", "PSE:DIS", "DIS-USD",
+                       "WEN-USD", "ONDO:WEN", "PG-USD", "ONDO:PG", "ZMAYPHP", "ONDO:ZAPR", "ZMAY", "ZAPR.NE", "ZAPR-USD"):
+            self.assertNotIn(reversal.market_of(symbol), ("dis", "zapr", "zaprphp", "wenphp", "pgphp", "wen", "pg"), symbol)
 
 
 class LiveUseTests(unittest.TestCase):

@@ -940,7 +940,7 @@ Buy when the label turns bullish; sell on the first day it is neutral or bearish
 - A bullish turn also needs: a strong enough move over the range, a high of the last `high` bars, `confirm` closes in a row, and no one-day spike.
 - Each day is replayed from `LOOKBACK` days before it, from closes up to it only.
 - The chart payload's `levels` (`flip.levels`, 2027-01-01) says where all three labels sit. Three pills beside the badge and tags on the chart show them. The bullish and bearish points are read at the asset's present typical daily move (`reversal.ahead`), so they are estimates. On past 3-month charts the bearish point missed the real turn by 8% (Ondo shares) and 19% (Philippine stocks), median. A price found by moving one close alone missed by 21% and 31%, because a crash raises the typical move.
-- Other assets keep the shared classifier. A neutral chart already near a label gets its one-close level from `flip.nearby`. Where no single close turns the label, `flip.gradual` gives the price a steady move at half the usual daily pace would reach, with the days it takes. On 88 past currency turns it sat about 1.5% (median) from the real one.
+- USD/PHP, CNY/PHP, SGD/PHP, the shares DIS, WEN and PG and the fund ZAPR (and `ZAPRPHP`) and `WENPHP` / `PGPHP` use it too, each with its own rules (below). Other assets keep the shared classifier. A neutral chart already near a label gets its one-close level from `flip.nearby`. Where no single close turns the label, `flip.gradual` gives the price a steady move at half the usual daily pace would reach, with the days it takes. On 88 past currency turns it sat about 1.5% (median) from the real one.
 
 Mean net % per trade (trades), next-price fills, costs 1.2% Philippine, 0.2% others:
 
@@ -984,5 +984,155 @@ Mean net % per trade (trades), next-price fills, costs 1.2% Philippine, 0.2% oth
 | tokenphp | 5y | none | none | none | none |
 
 `share` / `sharephp` are share-price proxies for Ondo tokens; `token` / `tokenphp` are real token prices.
+
+### USD/PHP (2027-01-02)
+
+`USDPHP=X` / `PHP=X` has its own rules (`("usdphp", range)`). Weekend bars are left out of the label. Wise is read for five years on every range. Settings were picked from 7,560 per range on trades bought 2004-2016 only, by the mean of each setting and its neighbours, then checked on trades bought 2017-2026. Fills at the next weekday close, cost 0.05% per round trip, trades still open on 2027-01-01 counted at that day's close. Mean net % per trade (trades):
+
+| Range | All | Bought 2004-2016 | Bought 2017-2026 | Without the best trade |
+|---|---|---|---|---|
+| 1mo | +4.49 (10) | +6.39 (5) | +2.59 (5) | +3.35 |
+| 3mo | +3.80 (12) | +4.35 (7) | +3.04 (5) | +2.65 |
+| 6mo | +4.62 (7) | +3.91 (4) | +5.58 (3) | +1.91 |
+| 1y | +2.98 (8) | +2.09 (4) | +3.86 (4) | +0.70 |
+| 2y | +4.81 (7) | +3.89 (4) | +6.02 (3) | +2.35 |
+| 5y | +3.91 (9) | +5.30 (4) | +2.80 (5) | +1.91 |
+
+Few trades, and the six ranges share the same big dollar rises, so they are not six separate proofs.
+
+### DIS (2027-01-02)
+
+The share `DIS` has its own rules (`("dis", range)`, listed in `reversal.OWN`). No other symbol reads them: `rule_for` was compared before and after on 1,450 symbols and only `DIS` changed. Next-open fills, cost 0.2% per round trip, no dividends, trades bought from 2004, open trades counted at the 2026-12-31 close. Mean net % per trade (trades):
+
+| Range | Before | Now | Without the best trade | Bought 2017-2026 |
+|---|---|---|---|---|
+| 1mo | +3.42 (22) | +20.19 (16) | +8.88 | +9.74 (8) |
+| 3mo | -1.48 (24) | +8.53 (22) | +7.32 | +7.63 (8) |
+| 6mo | +2.33 (13) | +9.77 (23) | +8.32 | +7.65 (9) |
+| 1y | +4.08 (59) | +5.56 (30) | +4.85 | +5.10 (13) |
+| 2y | +15.37 (11) | +9.51 (30) | +5.94 | +6.24 (13) |
+| 5y | +16.01 (10) | +30.57 (10) | +12.48 | +5.76 (5) |
+
+The last column comes from a walk begun in 1996. Settings picked on trades bought 1996-2016 alone missed 2% on 2017-2026 for every range but 5y. The 5y rule is that untouched pick. The other five were picked after seeing both eras, so they have no untouched test.
+
+### ZAPR (2027-01-02)
+
+The fund `ZAPR` has its own rules (`("zapr", range)`, in `reversal.OWN`); no other symbol reads them. It has traded only since 2025-04-01, so settings were picked on 24 older sister funds (Innovator Power and Ultra Buffer, `P`/`U` + month) using prices before that date, by the pooled mean of each setting and its neighbours, then read on ZAPR. 2y and 5y were picked from each sister fund's launch day, because ZAPR's own 2y and 5y charts are short. Next-open fills, cost 0.2% per round trip, open trades counted at the 2026-12-31 close. Mean net % per trade (trades):
+
+| Range | ZAPR before | ZAPR now | Sister funds before 2025-04 |
+|---|---|---|---|
+| 1mo | +4.74 (2) | +9.92 (1) | +5.96 (118) |
+| 3mo | +8.39 (1) | +8.78 (1) | +11.76 (75) |
+| 6mo | +2.49 (2) | +7.00 (1) | +11.59 (65) |
+| 1y | +0.45 (4) | +4.23 (1) | +12.07 (56) |
+| 2y, short history | +3.79 (2) | +9.43 (1) | +11.80 (77) |
+| 5y, short history | +3.79 (2) | +9.74 (1) | +15.53 (64) |
+
+Each ZAPR figure is one trade, still open. The sister funds move about three times as much a day and can gain more.
+
+### ZAPRPHP (2027-01-02)
+
+The peso token chart `ZAPRPHP` has its own rules (`("zaprphp", range)`, in `reversal.OWN`), separate from `ZAPR`. Same method as ZAPR, on the same 24 sister funds turned into pesos, prices before 2025-04-01. Fills at the next daily price, cost 0.2% per round trip, open trades counted at 2026-12-31. Ondo's own token prices start 2026-10-26; earlier days are share-price proxies in pesos. Mean net % per trade (trades):
+
+| Range | Before | Now | Sister funds before 2025-04 |
+|---|---|---|---|
+| 1mo | +5.35 (3) | +27.34 (1) | +21.50 (62) |
+| 3mo | +20.91 (1) | +22.30 (1) | +35.11 (38) |
+| 6mo | +1.87 (3) | +18.43 (1) | +44.90 (27) |
+| 1y | +2.94 (3) | +11.14 (1) | +39.77 (34) |
+| 2y, short history | +21.46 (1) | +22.37 (1) | +34.61 (39) |
+| 5y, short history | +21.46 (1) | +22.37 (1) | +38.59 (36) |
+
+Each ZAPRPHP figure is one trade, still open. On real token prices alone (bought 2026-10-27) the same trade is +0.80%. Much of every figure is the dollar's rise against the peso.
+
+### CNY/PHP (2027-01-02)
+
+`CNYPHP=X` has its own rules (`("cnyphp", range)`, in `reversal.OWN`); USD/PHP and the other peso pairs do not read them. Weekend bars are left out of the label and Wise is read for five years on every range. Settings were picked on trades bought 2008-06 to 2016 by the mean of each setting and its neighbours, then checked on trades bought from 2017. The 5y pick missed 2% there (+1.73), so 5y uses a steadier setting chosen after seeing both periods. Fills at the next weekday close, cost 0.05% per round trip, trades bought from 2012-06, open trades counted at the 2027-01-01 close. Five bad TradingView prints were dropped. Mean net % per trade (trades):
+
+| Range | Before | Now | Without the best trade | Bought from 2017 |
+|---|---|---|---|---|
+| 1mo | -0.04 (30) | +3.74 (8) | +1.73 | +5.41 (5) |
+| 3mo | +0.38 (11) | +6.29 (5) | +3.97 | +6.40 (4) |
+| 6mo | +0.12 (11) | +4.51 (8) | +1.66 | +5.91 (4) |
+| 1y | +0.56 (7) | +5.40 (7) | +2.25 | +6.20 (4) |
+| 2y | -0.91 (6) | +5.17 (7) | +1.95 | +5.87 (4) |
+| 5y | none (0) | +3.15 (10) | +1.47 | +3.67 (7) |
+
+In every range the best trade is the open 2025-2026 rise.
+
+### SGD/PHP (2027-01-02)
+
+`SGDPHP=X` has its own rules (`("sgdphp", range)`, in `reversal.OWN`); no other pair reads them. Same method, cost, fills and dates as CNY/PHP. The top picks from 2008-06 to 2016 passed 2% on trades bought from 2017 in every range. The 6mo top pick made only one trade there, so 6mo uses a steadier setting chosen after seeing both periods. Mean net % per trade (trades):
+
+| Range | Before | Now | Without the best trade | Bought from 2017 |
+|---|---|---|---|---|
+| 1mo | -0.05 (23) | +5.65 (7) | +4.33 | +4.10 (5) |
+| 3mo | -0.04 (8) | +6.92 (7) | +1.97 | +7.63 (4) |
+| 6mo | -0.02 (5) | +7.36 (6) | +5.13 | +9.57 (3) |
+| 1y | -0.23 (9) | +8.72 (5) | +6.72 | +9.08 (3) |
+| 2y | -0.39 (7) | +7.52 (6) | +5.21 | +6.77 (4) |
+| 5y | +0.20 (2) | +7.54 (6) | +5.25 | +6.95 (4) |
+
+On 3mo the trades bought from 2017 lose 2.03% on average without the open one that began in 2020-12.
+
+### WENPHP (2027-01-02)
+
+The peso token chart `WENPHP` has its own rules (`("wenphp", range)`, in `reversal.OWN`); `WEN` and every other symbol keep theirs. Prices are WEN share closes x Ondo's shares per token x the peso rate, and Ondo's own token price from 2026-09-09. The unadjusted September 2003 stock dividend (3 for 1) was corrected. Fills at the next daily price, cost 0.2% per round trip, no dividends, trades bought from 2004, open trades counted at 2026-12-31. Mean net % per trade (trades):
+
+| Range | Before | Now | Without the best trade | Bought from 2017 |
+|---|---|---|---|---|
+| 1mo | +1.91 (20) | +5.22 (27) | +1.50 | +3.65 (11) |
+| 3mo | +5.03 (18) | +12.10 (19) | +7.58 | +11.44 (8) |
+| 6mo | +1.50 (8) | +13.98 (18) | +9.46 | +11.99 (8) |
+| 1y | +0.60 (60) | +17.40 (13) | +8.53 | +7.06 (5) |
+| 2y | +9.74 (10) | +12.13 (14) | +7.13 | +5.84 (6) |
+| 5y | +12.76 (9) | +9.00 (14) | +6.16 | +8.24 (5) |
+
+Weak proof: settings picked on trades bought 2001-2016 alone missed 2% on trades bought from 2017 in every range but 1y, and only 2-6% of all settings tried passed there. The 1y rule is that untouched pick; the other five were picked after seeing both periods. Trades bought from 2024 lose on 1y and 2y, and 5y has not traded since 2021.
+
+### PGPHP (2027-01-02)
+
+The peso token chart `PGPHP` has its own rules (`("pgphp", range)`, in `reversal.OWN`); `PG` and every other symbol keep theirs. Same prices, fills, cost and dates as WENPHP; Ondo's own token price starts 2025-06-17. Every rule is the top pick from trades bought 2001-2016, and each passed 2% on trades bought from 2017. Mean net % per trade (trades):
+
+| Range | Before | Now | Without the best trade | Bought from 2017 |
+|---|---|---|---|---|
+| 1mo | +0.21 (22) | +10.70 (14) | +8.10 | +14.21 (6) |
+| 3mo | +1.00 (23) | +12.55 (13) | +9.32 | +22.62 (5) |
+| 6mo | +1.13 (11) | +9.93 (11) | +8.36 | +16.86 (3) |
+| 1y | +0.98 (59) | +10.98 (15) | +8.11 | +17.70 (6) |
+| 2y | -0.01 (13) | +8.13 (17) | +5.39 | +12.77 (7) |
+| 5y | +3.28 (11) | +10.57 (15) | +7.76 | +14.94 (7) |
+
+On real token prices alone the 6mo rule loses 1.65% on average (2 trades).
+
+### WEN (2027-01-02)
+
+The share `WEN` has its own rules (`("wen", range)`, in `reversal.OWN`), separate from `WENPHP`. The unadjusted September 2003 stock dividend (3 for 1) was corrected. Next-open fills, cost 0.2% per round trip, no dividends, trades bought from 2004, open trades counted at the 2026-12-31 close. Mean net % per trade (trades):
+
+| Range | Before | Now | Without the best trade | Bought from 2017 |
+|---|---|---|---|---|
+| 1mo | -1.23 (23) | +9.36 (16) | +5.35 | +7.01 (5) |
+| 3mo | +6.74 (19) | +12.15 (11) | +6.84 | +4.65 (5) |
+| 6mo | -1.88 (10) | +13.52 (17) | +10.55 | +9.50 (8) |
+| 1y | +0.67 (57) | +7.90 (21) | +4.95 | +2.98 (9) |
+| 2y | +3.13 (12) | +11.28 (15) | +7.43 | +9.19 (6) |
+| 5y | +2.38 (11) | +4.55 (17) | +2.21 | +6.76 (5) |
+
+Weak proof: the top picks from trades bought 1996-2016 missed 2% on trades bought from 2017 in every range but 1y (+2.30), and only 1-4% of all settings tried passed there. All six rules were picked after seeing both periods. Trades bought from 2024 lose on 2y, and 5y has not traded since 2021.
+
+### PG (2027-01-02)
+
+The share `PG` has its own rules (`("pg", range)`, in `reversal.OWN`), separate from `PGPHP`. Fills, cost and dates as for WEN. Every rule is the top pick from trades bought 1996-2016, and each passed 2% on trades bought from 2017. Mean net % per trade (trades):
+
+| Range | Before | Now | Without the best trade | Bought from 2017 |
+|---|---|---|---|---|
+| 1mo | -0.85 (33) | +7.33 (17) | +5.82 | +8.62 (8) |
+| 3mo | +0.11 (23) | +7.31 (15) | +5.61 | +6.43 (9) |
+| 6mo | -1.07 (13) | +13.02 (10) | +6.83 | +17.08 (4) |
+| 1y | +1.02 (67) | +9.78 (15) | +7.30 | +14.19 (6) |
+| 2y | +0.99 (13) | +13.40 (10) | +7.72 | +16.23 (4) |
+| 5y | +5.03 (10) | +13.47 (10) | +7.74 | +16.12 (4) |
+
+The trailing point is wide, so a trade can sit through a big fall: the 2008-2009 trades lost 30.2% (1mo) and 32.0% (6mo). The five 3mo trades bought from 2024 average +1.67%.
 
 **How far to trust it.** Thousands of settings per range were searched, and the winners were picked after seeing both periods, so no cell has an untouched test. Failed companies are missing from the share and coin lists. Real tokens lost money on 1mo and 3mo trades opened from October 2026, and lose on the 1y range. Most Philippine means depend on a few big winners: most trades lose.

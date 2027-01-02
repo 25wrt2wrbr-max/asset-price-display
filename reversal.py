@@ -41,12 +41,17 @@ class Rule(NamedTuple):
     high: int              # close must be the highest of this many bars (0: off)
     confirm: int           # closes in a row at or over the buy point
     spike: float | None    # largest move allowed on the turning day
+    weekdays: bool = False  # leave Saturday and Sunday bars (Manila) out
 
 
 SPAN_DAYS = {"1mo": 30, "3mo": 90, "6mo": 180, "1y": 365, "2y": 730, "5y": 1825}
 LOOKBACK = {"1mo": 365, "3mo": 365, "6mo": 730, "1y": 1825, "2y": 1825, "5y": 3650}
 # TradingView gives 1,300 daily bars in one call, about 5.2 years.
 PSE_LOOKBACK = dict(LOOKBACK, **{"5y": 1880})
+# Wise keeps five years of daily rates.
+USDPHP_LOOKBACK = dict(LOOKBACK, **{"5y": 1825})
+LOOKBACKS = {"pse": PSE_LOOKBACK, "usdphp": USDPHP_LOOKBACK, "cnyphp": USDPHP_LOOKBACK,
+             "sgdphp": USDPHP_LOOKBACK}
 
 # Tuned per market and range; see docs/trend-call.md for how and how far to trust it.
 RULES: dict[tuple[str, str], Rule] = {
@@ -68,11 +73,89 @@ RULES: dict[tuple[str, str], Rule] = {
     ("crypto", "1y"): Rule(4, 12, 1.3, 63, 3, 3),
     ("crypto", "2y"): Rule(8, 12, 0.7, 63, 3, 1.5),
     ("crypto", "5y"): Rule(8, 12, 0, 0, 3, 1.5),
+    # Dollars in pesos (2027-01-02). Weekend bars are Coins.ph prices, not the
+    # bank rate, so they never move this label.
+    ("usdphp", "1mo"): Rule(14, 26, 1.3, 126, 5, 1.5, True),
+    ("usdphp", "3mo"): Rule(14, 26, 1.3, 200, 5, None, True),
+    ("usdphp", "6mo"): Rule(14, 26, 1.3, 63, 5, None, True),
+    ("usdphp", "1y"): Rule(14, 26, 0, 0, 5, 1.5, True),
+    ("usdphp", "2y"): Rule(14, 26, None, 126, 5, 3, True),
+    ("usdphp", "5y"): Rule(14, 20, None, 200, 5, 1.5, True),
+    # Disney's own share only (2027-01-02); `DISPHP` and DISon stay "ondo".
+    ("dis", "1mo"): Rule(2, 26, None, 0, 3, 1.5),
+    ("dis", "3mo"): Rule(4, 10, 1.3, 63, 3, None),
+    ("dis", "6mo"): Rule(14, 8, 0, 0, 5, None),
+    ("dis", "1y"): Rule(10, 8, 0, 0, 3, 1.5),
+    ("dis", "2y"): Rule(10, 10, None, 0, 3, 3),
+    ("dis", "5y"): Rule(4, 26, None, 0, 3, 1.5),
+    # The ZAPR fund only (2027-01-02); ZAPRon stays "ondo".
+    ("zapr", "1mo"): Rule(10, 26, 0, 0, 5, 1.5),
+    ("zapr", "3mo"): Rule(14, 26, None, 0, 5, 1.5),
+    ("zapr", "6mo"): Rule(6, 26, None, 63, 5, 1.5),
+    ("zapr", "1y"): Rule(10, 26, None, 63, 3, 1.5),
+    ("zapr", "2y"): Rule(10, 26, None, 0, 3, 3),
+    ("zapr", "5y"): Rule(6, 26, None, 0, 5, 1.5),
+    # The ZAPR token in pesos, `ZAPRPHP` only (2027-01-02).
+    ("zaprphp", "1mo"): Rule(2, 26, 0, 0, 3, 1.5),
+    ("zaprphp", "3mo"): Rule(14, 26, None, 0, 5, 1.5),
+    ("zaprphp", "6mo"): Rule(14, 26, 1.3, 63, 3, 3),
+    ("zaprphp", "1y"): Rule(6, 26, None, 0, 5, 1.5),
+    ("zaprphp", "2y"): Rule(14, 26, None, 0, 5, 1.5),
+    ("zaprphp", "5y"): Rule(14, 26, None, 0, 5, 1.5),
+    # Yuan in pesos, `CNYPHP=X` only (2027-01-02). Weekends left out, as for USD/PHP.
+    ("cnyphp", "1mo"): Rule(4, 20, 0, 200, 3, 1.5, True),
+    ("cnyphp", "3mo"): Rule(10, 16, 2, 200, 5, 1.5, True),
+    ("cnyphp", "6mo"): Rule(2, 26, None, 0, 1, None, True),
+    ("cnyphp", "1y"): Rule(2, 26, None, 0, 1, 1.5, True),
+    ("cnyphp", "2y"): Rule(2, 26, None, 0, 1, None, True),
+    ("cnyphp", "5y"): Rule(4, 12, 0, 200, 3, None, True),
+    # Singapore dollar in pesos, `SGDPHP=X` only (2027-01-02).
+    ("sgdphp", "1mo"): Rule(14, 20, 2, 63, 1, None, True),
+    ("sgdphp", "3mo"): Rule(14, 26, 0, 0, 1, None, True),
+    ("sgdphp", "6mo"): Rule(6, 20, 0, 0, 1, 1.5, True),
+    ("sgdphp", "1y"): Rule(4, 20, None, 0, 3, 1.5, True),
+    ("sgdphp", "2y"): Rule(8, 16, None, 0, 1, 1.5, True),
+    ("sgdphp", "5y"): Rule(4, 16, None, 0, 3, 1.5, True),
+    # Wendy's token in pesos, `WENPHP` only (2027-01-02).
+    ("wenphp", "1mo"): Rule(10, 12, None, 0, 3, 1.5),
+    ("wenphp", "3mo"): Rule(8, 16, None, 0, 3, 1.5),
+    ("wenphp", "6mo"): Rule(8, 16, None, 0, 3, 1.5),
+    ("wenphp", "1y"): Rule(10, 20, None, 0, 3, 1.5),
+    ("wenphp", "2y"): Rule(14, 16, None, 0, 3, 1.5),
+    ("wenphp", "5y"): Rule(6, 12, 1.3, 0, 3, 3),
+    # Procter & Gamble token in pesos, `PGPHP` only (2027-01-02).
+    ("pgphp", "1mo"): Rule(2, 26, None, 0, 3, 3),
+    ("pgphp", "3mo"): Rule(4, 26, None, 0, 5, 1.5),
+    ("pgphp", "6mo"): Rule(8, 26, 2, 0, 5, 1.5),
+    ("pgphp", "1y"): Rule(4, 20, None, 0, 1, None),
+    ("pgphp", "2y"): Rule(2, 20, None, 0, 3, 1.5),
+    ("pgphp", "5y"): Rule(10, 16, None, 0, 1, None),
+    # Wendy's own share, `WEN` only (2027-01-02).
+    ("wen", "1mo"): Rule(14, 20, 0.7, 0, 1, None),
+    ("wen", "3mo"): Rule(14, 16, 2, 126, 5, 1.5),
+    ("wen", "6mo"): Rule(8, 16, None, 0, 3, 1.5),
+    ("wen", "1y"): Rule(6, 12, 0, 0, 3, None),
+    ("wen", "2y"): Rule(14, 16, None, 0, 1, 1.5),
+    ("wen", "5y"): Rule(6, 12, 1.3, 0, 3, 3),
+    # Procter & Gamble's own share, `PG` only (2027-01-02).
+    ("pg", "1mo"): Rule(2, 26, None, 0, 1, None),
+    ("pg", "3mo"): Rule(2, 26, None, 0, 1, 1.5),
+    ("pg", "6mo"): Rule(2, 26, None, 0, 1, 1.5),
+    ("pg", "1y"): Rule(4, 20, None, 0, 1, None),
+    ("pg", "2y"): Rule(4, 26, None, 0, 3, 1.5),
+    ("pg", "5y"): Rule(4, 26, None, 0, 3, 3),
 }
 
 
+# Tickers with rules of their own, shared with no other asset.
+OWN = {"DIS": "dis", "ZAPR": "zapr", "ZAPRPHP": "zaprphp", "CNYPHP=X": "cnyphp",
+       "SGDPHP=X": "sgdphp", "WENPHP": "wenphp",
+       "PGPHP": "pgphp", "WEN": "wen", "PG": "pg"}
+
+
 def market_of(symbol: str) -> str | None:
-    """"pse", "ondo" or "crypto"; None keeps the shared classifier."""
+    """"pse", "ondo", "crypto", "usdphp" or a name in `OWN`; None keeps the shared classifier."""
+    import coinsph
     import ondo
     import ondolist
     import ondopeso
@@ -81,6 +164,10 @@ def market_of(symbol: str) -> str | None:
     text = (symbol or "").strip().upper()
     if not text or text.startswith("FUND:"):
         return None        # `FUND:ALFM-USD` is a fund priced in dollars, not a coin
+    if text in OWN:
+        return OWN[text]
+    if coinsph.is_usd_php(text):
+        return "usdphp"
     if pse.is_pse_symbol(text) or pse_edge.is_edge_symbol(text):
         return "pse"
     if ondo.is_ondo_symbol(text) or ondopeso.ticker_of(text) is not None:
@@ -99,7 +186,12 @@ def rule_for(symbol: str, span: str):
     rule = RULES.get((market, span)) if market else None
     if rule is None:
         return None, None
-    return rule, (PSE_LOOKBACK if market == "pse" else LOOKBACK)[span]
+    return rule, LOOKBACKS.get(market, LOOKBACK)[span]
+
+
+def _weekend(stamp) -> bool:
+    """Saturday or Sunday in Manila (day 0, 1970-01-01, was a Thursday)."""
+    return ((int(stamp) + 8 * 3600) // DAY + 3) % 7 >= 5
 
 
 def replay(stamps, closes, end: int, span: str, rule: Rule, lookback: int,
@@ -108,10 +200,13 @@ def replay(stamps, closes, end: int, span: str, rule: Rule, lookback: int,
     `first` fixes the bar the replay starts from, in place of the look-back."""
     start = (bisect_left(stamps, stamps[end] - lookback * DAY, 0, end + 1)
              if first is None else first)
-    if end - start < WARMUP + 1:
+    used = range(start, end + 1)
+    if rule.weekdays:
+        used = [i for i in used if not _weekend(stamps[i])]
+    if len(used) < WARMUP + 2:
         return None
-    logs = [math.log(c) for c in closes[start:end + 1]]
-    days = stamps[start:end + 1]
+    logs = [math.log(closes[i]) for i in used]
+    days = [stamps[i] for i in used]
     total = [0.0]
     for i in range(1, len(logs)):
         total.append(total[-1] + abs(logs[i] - logs[i - 1]))
@@ -281,6 +376,14 @@ def read_for(points, tail, symbol: str, span: str):
     def read(drawn):
         if not closes or not drawn:
             return None
+        if rule.weekdays and _weekend(stamps[-1]) and float(drawn[-1]) != closes[-1]:
+            # A weekend price moves nothing: ask about Monday's close instead.
+            monday = stamps[-1]
+            while _weekend(monday):
+                monday += DAY
+            got = replay(stamps + [monday], closes + [float(drawn[-1])], len(closes),
+                         span, rule, lookback)
+            return got["label"] if got else "neutral"
         got = replay(stamps, closes[:-1] + [float(drawn[-1])], len(closes) - 1,
                      span, rule, lookback)
         return got["label"] if got else "neutral"

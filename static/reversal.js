@@ -8,8 +8,10 @@ const Reversal = (() => {
     if (last < 0) return null;
     let start = 0;
     while (allDays[start] < allDays[last] - r.lookback * DAY) start += 1;
-    if (last - start < WARMUP + 1) return null;
-    const days = allDays.slice(start), logs = allCloses.slice(start).map(Math.log);
+    // Saturday and Sunday in Manila, left out where the rule says so.
+    const used = (_, i) => !r.weekdays || (Math.floor((allDays[start + i] + 8 * 3600) / DAY) + 3) % 7 < 5;
+    const days = allDays.slice(start).filter(used), logs = allCloses.slice(start).filter(used).map(Math.log);
+    if (days.length < WARMUP + 2) return null;
     if (logs.some((v) => !Number.isFinite(v))) return null;
     const total = [0];
     for (let i = 1; i < logs.length; i++) total.push(total[i - 1] + Math.abs(logs[i] - logs[i - 1]));

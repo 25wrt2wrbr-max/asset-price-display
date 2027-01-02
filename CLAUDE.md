@@ -61,8 +61,8 @@ measured from the supplied price series. Version 1 remains frozen in
   (`forecast_validation`, `market_forecasts`, `pse_backtest`,
   `pse_bull_fund_bear_research`, `research_judgment`), whose fitted bins are
   on its score scale. Never use it for a label.
-- **One label, moving points (2026-12-28, `reversal.py`)**: PSE, Ondo shelf
-  and coin charts use `reversal.apply`, not the version 6 label; others keep
+- **One label, moving points (2026-12-28, `reversal.py`)**: PSE, Ondo, coin,
+  `OWN`, USD/PHP charts use `reversal.apply`, not the version 6 label; others keep
   `trend.classify`. Buy on bullish, sell at the first other label. Rules per
   market and range in `RULES`; every label site and `static/reversal.js` share
   one replay. No 2nd signal line. User rule: bullish, the neutral point
@@ -215,7 +215,7 @@ port it is on.
 
 ## Invariants — do not break these
 
-1. **One definition of "bullish".** `reversal.py` for PSE/Ondo/coins, else `trend.classify`, on the window the chart
+1. **One definition of "bullish".** `reversal.py` for those four, else `trend.classify`, on the window the chart
    draws (90 days / ~63 daily bars). There is no second classifier. A table row
    and the chart its click opens must be the same series, range and verdict.
    Each range has its own bullish list (`ranges.py`); a row click sets its range.

@@ -603,6 +603,14 @@ def chart_data(symbol: str, span: str, interval: str) -> dict:
                     stamps, closes, volumes,
                     want=call["label"], months=yahoo_months, days=span_days,
                     judge=label_judge)
+                turned = call.get("reversal") or {}
+                if (onset_res is not None and onset_res["censored"]
+                        and (turned.get("rule") or {}).get("weekdays")
+                        and turned["changed"] < onset_res["since"]):
+                    # USD, CNY and SGD in pesos on 5y: Wise has no bars behind the window, so the
+                    # walk stops today. The replay itself knows the turning day.
+                    onset_res = dict(onset_res, since=turned["changed"], censored=False,
+                                     run=sum(t >= turned["changed"] for t in stamps))
                 if onset_res is not None:
                     out["onset"] = {
                         "since": onset_res["since"],

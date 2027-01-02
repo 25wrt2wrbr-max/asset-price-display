@@ -183,6 +183,8 @@ def chart(symbol: str, span: str, interval: str,
     if base is None:
         return None
     length, unit = LENGTHS.get(S.FETCH_SPAN.get(span, span), LENGTHS["6mo"])
+    if base in ("USD", "CNY", "SGD"):
+        length, unit = LENGTHS["5y"]      # their labels look back years (`reversal`)
     rows = _read(URL % (base, quote, length, unit))
     now = time.time() if now is None else now
     try:
